@@ -243,6 +243,25 @@ pub fn command() -> Command {
                     .action(ArgAction::Append),
                 ),
         )));
+    let ids = Command::new("ids")
+        .about("Inspect and purge the reference map of persistent item ids")
+        .subcommand_required(true)
+        .subcommand(json(
+            Command::new("list").about("List reference-map entries with their dates"),
+        ))
+        .subcommand(json(
+            Command::new("purge")
+                .about("Remove orphaned entries (items gone, files missing)")
+                .arg(flag(
+                    "dry-run",
+                    "List what would be removed without writing.",
+                ))
+                .arg(value(
+                    "older-than",
+                    "days",
+                    "Only remove entries orphaned for at least this many days. Defaults to 0.",
+                )),
+        ));
     let me = Command::new("me")
         .about("Run human-oriented review commands")
         .subcommand_required(true)
@@ -467,6 +486,7 @@ pub fn command() -> Command {
                 ]),
         )
         .subcommand(reference)
+        .subcommand(ids)
         .subcommand(session)
         .subcommand(agent)
         .subcommand(me)

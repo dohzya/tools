@@ -71,7 +71,7 @@ impl Ctx<'_> {
             .map_err(|e| CliError(format!("{file}: {e}")))
     }
 
-    fn read_map(&self) -> Result<ReferenceMap> {
+    pub(crate) fn read_map(&self) -> Result<ReferenceMap> {
         let path = config::file_in(
             &config::state_dir(self.host, &self.settings),
             config::MAP_FILE,
@@ -84,7 +84,7 @@ impl Ctx<'_> {
             .map_err(|e| CliError(format!("Invalid reference map {path}: {e}")))
     }
 
-    fn write_map(&self, map: &ReferenceMap) -> Result<()> {
+    pub(crate) fn write_map(&self, map: &ReferenceMap) -> Result<()> {
         let dir = config::state_dir(self.host, &self.settings);
         self.host.create_dir_all(&paths::slashes(&dir))?;
         self.host
@@ -145,7 +145,7 @@ impl Ctx<'_> {
     /// Upkeep run whenever the map is written: entries of missing files are
     /// marked orphaned, and orphans older than the TTL are dropped.
     fn maintain(&self, mut map: ReferenceMap, now: u64) -> Result<ReferenceMap> {
-        refmap::mark_missing_files(&mut map, |f| self.host.exists(f), now);
+        refmap::mark_missing_files(&mut map, |f| self.host.is_file(f), now);
         let ttl = self.ids_ttl_days()?;
         if ttl == 0 {
             return Ok(map);

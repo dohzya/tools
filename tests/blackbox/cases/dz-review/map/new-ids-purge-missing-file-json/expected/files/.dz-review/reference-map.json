@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "entries": {
+    "rvw_1PnqPcOg656": {
+      "createdAt": 1767225600,
+      "file": "doc.md",
+      "range": {
+        "startLine": 1,
+        "endLine": 1
+      },
+      "mrfi": "~{v0;r=1:1-1:10;p=p[1];fh=xxh64:5vEsqNUj;hh=smh64:8cb401c3022a6ca8;ctx=suf:rzWtdMwJ;doc=smh64:8cb401c3022a6ca8}"
+    }
+  }
+}

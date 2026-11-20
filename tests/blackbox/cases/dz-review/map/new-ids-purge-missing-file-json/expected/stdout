@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "dryRun": false,
+  "purged": [
+    {
+      "id": "rvw_9WGuND2KniC",
+      "file": "other.md",
+      "lineStart": 1,
+      "lineEnd": 1,
+      "createdAt": 1767225600,
+      "orphanedAt": 1767398400
+    }
+  ]
+}

@@ -109,6 +109,19 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &[String]) -> Result<i32> {
         }
         return Ok(0);
     }
+    if first == "ids" {
+        let Some(sub) = args.get(1) else {
+            return Err(CliError(format!(
+                "{program} ids: a subcommand is required."
+            )));
+        };
+        if !commands::ids::run(ctx, sub, &args[2..])? {
+            return Err(CliError(format!(
+                "Unknown command \"{sub}\" for {program} ids."
+            )));
+        }
+        return Ok(0);
+    }
     if first == "ref" {
         let Some(sub) = args.get(1) else {
             return Err(CliError(format!(

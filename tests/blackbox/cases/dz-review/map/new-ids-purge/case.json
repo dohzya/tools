@@ -1,0 +1,17 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "ids",
+    "purge"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1767398400"
+  },
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: ids purge assigns ids over every file of the map, then removes every orphaned entry at once (no TTL) and lists them."
+}

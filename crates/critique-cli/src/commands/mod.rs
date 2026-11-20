@@ -1,5 +1,6 @@
 //! Command handlers.
 
+pub mod ids;
 pub mod list;
 pub mod now;
 pub mod refs;
