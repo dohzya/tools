@@ -71,9 +71,13 @@ function ensureInitialized(): void {
   }
 }
 
-/** Clock of the reference-map dates, in unix seconds. */
+/**
+ * Clock of the reference-map dates, in unix seconds, and TTL in days of the
+ * orphaned entries a written map drops (default 90, 0: never).
+ */
 export interface IdsClock {
   now: number;
+  ttlDays?: number;
 }
 
 /**
@@ -100,6 +104,7 @@ export function reviewItems(
         summary.source,
         summary.width,
         clock?.now,
+        clock?.ttlDays,
       ),
     ),
   );

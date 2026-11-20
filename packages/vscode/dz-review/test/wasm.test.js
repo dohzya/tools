@@ -129,6 +129,38 @@ test("critique wasm dates reference-map entries with a clock", () => {
   );
 });
 
+test("critique wasm purges orphans older than the TTL when writing", () => {
+  const critique = loadCritique();
+  const day = 86400;
+  const created = critique.reviewItems(
+    "a.md",
+    "{>> a <<}\n\n{>> b <<}\n",
+    null,
+    SUMMARY,
+    { now: 100 },
+  ).map;
+  const orphaned =
+    critique.reviewItems("a.md", "{>> a <<}\n", created, SUMMARY, {
+      now: 100,
+    }).map;
+  // A new item makes the call write the map, which runs the purge.
+  const count = (ttlDays) =>
+    Object.keys(
+      JSON.parse(
+        critique.reviewItems(
+          "a.md",
+          "{>> a <<}\n\nOther.\n\n{>> c <<}\n",
+          orphaned,
+          SUMMARY,
+          { now: 100 + 90 * day, ttlDays },
+        ).map,
+      ).entries,
+    ).length;
+  assert.equal(count(undefined), 2);
+  assert.equal(count(91), 3);
+  assert.equal(count(0), 3);
+});
+
 test("critique wasm rejects an invalid reference map", () => {
   assert.throws(() =>
     loadCritique().reviewItems("a.md", "{>> x <<}", "{", SUMMARY)

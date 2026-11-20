@@ -31,6 +31,8 @@ pub struct Global {
     pub state_dir: Option<String>,
     /// `--ignore-file`
     pub ignore_file: Option<String>,
+    /// `--ids-ttl`
+    pub ids_ttl: Option<u64>,
 }
 
 fn take_value(args: &[String], i: &mut usize, name: &str, what: &str) -> Result<String> {
@@ -56,6 +58,11 @@ pub fn split_global(args: &[String]) -> Result<(Global, Vec<String>)> {
             global.state_dir = Some(take_value(args, &mut i, a, "a directory")?);
         } else if let Some(v) = a.strip_prefix("--state-dir=") {
             global.state_dir = Some(v.to_string());
+        } else if a == "--ids-ttl" {
+            let v = take_value(args, &mut i, a, "a number of days")?;
+            global.ids_ttl = Some(crate::config::parse_days(a, &v)?);
+        } else if let Some(v) = a.strip_prefix("--ids-ttl=") {
+            global.ids_ttl = Some(crate::config::parse_days("--ids-ttl", v)?);
         } else if a == "--ignore-file" {
             global.ignore_file = Some(take_value(args, &mut i, a, "a file")?);
         } else if let Some(v) = a.strip_prefix("--ignore-file=") {

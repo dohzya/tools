@@ -562,7 +562,7 @@ function readReviewItems(document: vscode.TextDocument): critique.ReviewItem[] {
     document.getText(),
     map,
     REVIEW_PANEL_SUMMARY,
-    { now: Math.floor(Date.now() / 1000) },
+    { now: Math.floor(Date.now() / 1000), ttlDays: getIdsTtlDays() },
   );
   if (result.map !== null) {
     fs.mkdirSync(path.dirname(mapFile), { recursive: true });
@@ -3220,6 +3220,23 @@ function getTimestampFormat(): ExtensionTimestampFormat {
   }
 
   return "compact";
+}
+
+/**
+ * TTL of orphaned reference-map entries: the `dzMdReview.idsTtlDays` setting,
+ * else `CRITIQUE_IDS_TTL_DAYS` as the CLI reads it, else the core default.
+ */
+function getIdsTtlDays(): number | undefined {
+  const days = (value: unknown) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+      ? value
+      : undefined;
+  const env = process.env.CRITIQUE_IDS_TTL_DAYS;
+  return days(
+    vscode.workspace.getConfiguration("dzMdReview").get<number | null>(
+      "idsTtlDays",
+    ),
+  ) ?? (env && /^\d+$/.test(env) ? days(Number(env)) : undefined);
 }
 
 function getReferenceSnapshotLines(): number {

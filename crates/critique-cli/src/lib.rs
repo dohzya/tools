@@ -209,6 +209,7 @@ pub fn run(args: Vec<String>, io: &mut Io<'_>, host: &mut dyn Host) -> i32 {
     let settings = config::Settings {
         state_dir_option: global.state_dir,
         ignore_file_option: global.ignore_file,
+        ids_ttl_option: global.ids_ttl,
     };
     let host: &dyn Host = host;
     let mut ctx = Ctx {

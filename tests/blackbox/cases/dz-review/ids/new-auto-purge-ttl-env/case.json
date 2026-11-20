@@ -1,0 +1,19 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "list",
+    "doc.md",
+    "--json"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1775088000",
+    "CRITIQUE_IDS_TTL_DAYS": "91"
+  },
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: CRITIQUE_IDS_TTL_DAYS sets the TTL of orphaned entries; at 91 days the entry orphaned 90 days ago is kept."
+}

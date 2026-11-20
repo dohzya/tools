@@ -9,7 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Added
 
 - **critique:** Entries of the reference map (`reference-map.json`) record when they were created (`createdAt`) and since when no item of their file uses them any more (`orphanedAt`, removed if the item comes back), in unix seconds. Existing entries get no creation date. A command run after items were removed (`agent apply`, `agent clean`) now writes the map to record this.
-- **vscode:** The review panel records the same reference-map dates for the open file.
+- **critique:** Stale reference-map entries are purged automatically: whenever a command writes the map, entries of files that no longer exist are marked orphaned, and entries orphaned for 90 days or more are dropped. `--ids-ttl <days>` or `CRITIQUE_IDS_TTL_DAYS` changes the delay; 0 disables the purge.
+- **vscode:** The review panel records the same reference-map dates for the open file and purges orphaned entries the same way when it writes the map; the new `dzMdReview.idsTtlDays` setting (else `CRITIQUE_IDS_TTL_DAYS`, else 90 days, 0: never) sets the delay.
 - **critique:** `critique agent apply <id> --remove` deletes an annotation and the blank space around it, without applying or cancelling it. `--remove` cannot be combined with `--replace`; `--replace ""` is still refused.
 
 ### Changed

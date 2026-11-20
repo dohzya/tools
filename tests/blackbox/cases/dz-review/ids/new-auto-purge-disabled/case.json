@@ -1,0 +1,21 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "--ids-ttl",
+    "0",
+    "list",
+    "doc.md",
+    "--json"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1775088000",
+    "CRITIQUE_IDS_TTL_DAYS": "1"
+  },
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: --ids-ttl 0 disables the automatic purge (it beats CRITIQUE_IDS_TTL_DAYS)."
+}

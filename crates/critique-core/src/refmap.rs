@@ -387,6 +387,45 @@ fn mark_orphans(
     changed
 }
 
+/// Seconds in a day, the unit of the purge TTL.
+pub const DAY: u64 = 86_400;
+
+/// Default TTL of orphaned entries before an automatic purge (decided
+/// 2026-11-20).
+pub const DEFAULT_TTL_DAYS: u64 = 90;
+
+/// `map` without the entries orphaned for at least `older_than` seconds at
+/// `now` (0: every orphan), and the removed entries. Adopted entries (no
+/// `orphanedAt`) are never removed.
+pub fn purge_orphans(
+    map: &ReferenceMap,
+    now: u64,
+    older_than: u64,
+) -> (ReferenceMap, Vec<(String, Entry)>) {
+    let (removed, kept): (Vec<_>, Vec<_>) = map.entries.0.iter().cloned().partition(|(_, e)| {
+        e.orphaned_at
+            .is_some_and(|t| now.saturating_sub(t) >= older_than)
+    });
+    let map = ReferenceMap {
+        version: map.version.clone(),
+        entries: Entries(kept),
+    };
+    (map, removed)
+}
+
+/// Marks the entries whose file `exists` rejects as orphaned since `now`
+/// (first date kept). Returns whether anything changed.
+pub fn mark_missing_files(map: &mut ReferenceMap, exists: impl Fn(&str) -> bool, now: u64) -> bool {
+    let mut changed = false;
+    for (_, e) in &mut map.entries.0 {
+        if e.orphaned_at.is_none() && !exists(&e.file) {
+            e.orphaned_at = Some(now);
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// Every id of the project, the set display ids are shortened over: those
 /// of `map` (all files) and `ids` themselves (not persisted yet, or no map).
 pub fn project_ids(map: &ReferenceMap, ids: &[String]) -> Vec<String> {
@@ -592,5 +631,34 @@ mod tests {
                 .iter()
                 .all(|(_, e)| e.created_at.is_none())
         );
+    }
+
+    #[test]
+    fn purge_removes_orphans_older_than_the_threshold_only() {
+        let mut map = assign_at(DOC, &ReferenceMap::default(), NOW).write.unwrap();
+        map.entries.0[1].1.orphaned_at = Some(NOW);
+        let day = 86_400;
+        let (kept, removed) = purge_orphans(&map, NOW + 90 * day - 1, 90 * day);
+        assert!(removed.is_empty());
+        assert_eq!(kept, map);
+        let (kept, removed) = purge_orphans(&map, NOW + 90 * day, 90 * day);
+        assert_eq!(removed, [map.entries.0[1].clone()]);
+        assert_eq!(kept.entries.0, [map.entries.0[0].clone()]);
+        // A zero threshold removes every orphan, never an adopted entry.
+        let (kept, removed) = purge_orphans(&map, NOW, 0);
+        assert_eq!((kept.entries.0.len(), removed.len()), (1, 1));
+    }
+
+    #[test]
+    fn entries_of_missing_files_are_marked_orphaned_once() {
+        let mut map = assign_at(DOC, &ReferenceMap::default(), NOW).write.unwrap();
+        map.entries
+            .0
+            .push(("rvw_gone".into(), stale_entry("gone.md", String::new())));
+        let exists = |f: &str| f == "doc.md";
+        assert!(mark_missing_files(&mut map, exists, NOW + 1));
+        assert_eq!(orphan_marks(&map), [None, None, Some(NOW + 1)]);
+        assert!(!mark_missing_files(&mut map, exists, NOW + 2));
+        assert_eq!(orphan_marks(&map), [None, None, Some(NOW + 1)]);
     }
 }

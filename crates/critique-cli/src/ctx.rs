@@ -113,19 +113,44 @@ impl Ctx<'_> {
         items: &[ReviewItem],
         complete: bool,
     ) -> Result<Vec<String>> {
-        let now = if complete {
-            Some(self.ids_now()?)
-        } else if items.is_empty() {
+        if !complete && items.is_empty() {
             return Ok(Vec::new());
-        } else {
-            None
-        };
+        }
+        let now = self.ids_now()?;
         let anns: Vec<_> = items.iter().map(|i| i.ann.clone()).collect();
-        let assigned = refmap::assign_persistent_ids(file, text, &anns, &self.read_map()?, now);
-        if let Some(map) = &assigned.write {
-            self.write_map(map)?;
+        let clock = complete.then_some(now);
+        let assigned = refmap::assign_persistent_ids(file, text, &anns, &self.read_map()?, clock);
+        if let Some(map) = assigned.write {
+            self.write_map(&self.maintain(map, now)?)?;
         }
         Ok(assigned.ids)
+    }
+
+    /// TTL of orphaned map entries in days (0: no automatic purge):
+    /// `--ids-ttl`, then `CRITIQUE_IDS_TTL_DAYS`, then 90.
+    pub fn ids_ttl_days(&self) -> Result<u64> {
+        if let Some(days) = self.settings.ids_ttl_option {
+            return Ok(days);
+        }
+        match self
+            .host
+            .env("CRITIQUE_IDS_TTL_DAYS")
+            .filter(|v| !v.is_empty())
+        {
+            Some(v) => config::parse_days("CRITIQUE_IDS_TTL_DAYS", &v),
+            None => Ok(refmap::DEFAULT_TTL_DAYS),
+        }
+    }
+
+    /// Upkeep run whenever the map is written: entries of missing files are
+    /// marked orphaned, and orphans older than the TTL are dropped.
+    fn maintain(&self, mut map: ReferenceMap, now: u64) -> Result<ReferenceMap> {
+        refmap::mark_missing_files(&mut map, |f| self.host.exists(f), now);
+        let ttl = self.ids_ttl_days()?;
+        if ttl == 0 {
+            return Ok(map);
+        }
+        Ok(refmap::purge_orphans(&map, now, ttl.saturating_mul(refmap::DAY)).0)
     }
 
     /// Ids that the display ids of `ids` are shortened over: every id of the

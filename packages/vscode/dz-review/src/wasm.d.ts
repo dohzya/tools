@@ -16,6 +16,7 @@ declare module "*/critique_wasm.js" {
     summarySource: string,
     summaryWidth: number,
     now?: number,
+    ttlDays?: number,
   ): string;
   export function stateDir(base: string | null, configured: string[]): string;
   export function parseTimestamp(value: string): string | undefined;

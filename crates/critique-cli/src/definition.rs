@@ -317,6 +317,15 @@ pub fn command() -> Command {
                 ),
         )
         .arg(
+            Arg::new("ids-ttl")
+                .long("ids-ttl")
+                .value_name("days")
+                .global(true)
+                .help(
+                    "Days before orphaned reference-map entries are purged (0: never). Defaults to CRITIQUE_IDS_TTL_DAYS or 90.",
+                ),
+        )
+        .arg(
             Arg::new("ignore-file")
                 .long("ignore-file")
                 .value_name("file")

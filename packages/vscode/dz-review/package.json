@@ -334,6 +334,15 @@
           "minimum": 0,
           "description": "Maximum source lines shown in reference hover previews. Use 0 for unlimited."
         },
+        "dzMdReview.idsTtlDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "minimum": 0,
+          "description": "Days after which a reference-map entry that no item uses any more is dropped when the map is next written, like the critique CLI's --ids-ttl. 0: never. Empty: CRITIQUE_IDS_TTL_DAYS, else 90."
+        },
         "dzMdReview.stateDir": {
           "type": "string",
           "default": "",

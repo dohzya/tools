@@ -24,6 +24,17 @@ pub struct Settings {
     pub state_dir_option: Option<String>,
     /// `--ignore-file`
     pub ignore_file_option: Option<String>,
+    /// `--ids-ttl`, in days.
+    pub ids_ttl_option: Option<u64>,
+}
+
+/// Whole number of days given by `name`.
+pub fn parse_days(name: &str, value: &str) -> Result<u64, crate::args::CliError> {
+    value.parse().map_err(|_| {
+        crate::args::CliError(format!(
+            "{name} expects a whole number of days, got {value}"
+        ))
+    })
 }
 
 /// Whether legacy names are forced.
