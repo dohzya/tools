@@ -52,12 +52,13 @@ cases/<tool>/<group>/<name>/
 | `spec_row`                      | for `new-spec`: row number(s) of `docs/specs/markdown-sections.md`                                                    |
 | `check_stdout` / `check_stderr` | `false` to skip: no-op writes (message unspecified), usage errors (only exit code 2 is portable across CLI libraries) |
 | `note`                          | free text                                                                                                             |
+| `keep_map_dates`                | `true`: keep `createdAt` / `orphanedAt` in compared `reference-map.json` files (see Environment)                      |
 
 What is asserted for every case: stdout bytes, exit code, first stderr line containing `error` (case-insensitive; banners, hints and stack traces are not part of the contract), the declared `files`, and that **nothing else** changed in the work dir (compared with a snapshot taken after `setup.sh`). Read-only commands therefore also prove they do not write.
 
 ## Environment given to the command
 
-Fresh temp dir per case: `work/` (fixture copy, cwd) and `home/` (`HOME`). `TZ=UTC`, `LC_ALL=C.UTF-8`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CEILING_DIRECTORIES` set (no git discovery above the run dir). Unset: `NO_COLOR`, `FORCE_COLOR`, `WORKLOG_TASK_ID`, `XDG_CONFIG_HOME`, `CLAUDECODE`, `AGENT`, `CODEX_HOME`. stdin is `/dev/null` or the `stdin` file; stdout/stderr are pipes (no TTY, so no pager, no prompt, no colors). 60 s timeout. `setup.sh` sees `CMD_*`, so it can prepare state with the tools themselves (see `wl/smoke-*`).
+Fresh temp dir per case: `work/` (fixture copy, cwd) and `home/` (`HOME`). `TZ=UTC`, `LC_ALL=C.UTF-8`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CEILING_DIRECTORIES` set (no git discovery above the run dir). Unset: `NO_COLOR`, `FORCE_COLOR`, `WORKLOG_TASK_ID`, `XDG_CONFIG_HOME`, `CLAUDECODE`, `AGENT`, `CODEX_HOME`. `CRITIQUE_NOW=1767225600` (2026-01-01T00:00:00Z) fixes the clock of the `createdAt` / `orphanedAt` dates of `critique`'s reference map, and the runner drops these two keys from every compared `reference-map.json` (parsed and re-printed with `jq`, which reproduces the Deno formatting byte for byte; a file without them, or not valid JSON, is left untouched): the Deno tool writes no dates, so the rest of the map stays a parity check. A case that asserts the dates sets `"keep_map_dates": true`. stdin is `/dev/null` or the `stdin` file; stdout/stderr are pipes (no TTY, so no pager, no prompt, no colors). 60 s timeout. `setup.sh` sees `CMD_*`, so it can prepare state with the tools themselves (see `wl/smoke-*`).
 
 ## Normalizers
 

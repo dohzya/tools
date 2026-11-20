@@ -47,6 +47,22 @@ tool_cmd() { # sets CMD_ARR for a tool, or returns 1
   read -ra CMD_ARR <<<"$var"
 }
 
+# strip_map_dates <case_dir> <file>: stdin -> stdout. Drops the createdAt /
+# orphanedAt keys of reference-map.json entries (critique only; the Deno tool
+# writes none), unless the case sets "keep_map_dates": true. A file holding
+# neither key, or that is not valid JSON, passes through byte for byte.
+strip_map_dates() {
+  local data; data="$(cat; printf x)"; data="${data%x}"
+  if [ "$(basename "$2")" = reference-map.json ] \
+    && [ "$(jq -r '.keep_map_dates // false' "$1/case.json")" != true ] \
+    && grep -qE '"(createdAt|orphanedAt)":' <<<"$data" \
+    && jq -e . <<<"$data" >/dev/null 2>&1; then
+    jq '.entries |= map_values(del(.createdAt, .orphanedAt))' <<<"$data"
+  else
+    printf '%s' "$data"
+  fi
+}
+
 # execute_case <case_dir> <run_dir>: runs the case, leaves actual/{stdout,exit,stderr1,files/*}
 execute_case() {
   local cdir="$1" run="$2" tool fixture cwd
@@ -57,7 +73,9 @@ execute_case() {
   [ -n "$fixture" ] && cp -a "$ROOT/fixtures/$fixture/." "$run/work/"
   local envs=() line
   while IFS= read -r line; do envs+=("$line"); done < <(jq -r '.env // {} | to_entries[] | "\(.key)=\(.value)"' "$cdir/case.json")
+  # CRITIQUE_NOW: fixed clock of the reference-map dates (critique only).
   local base_env=(HOME="$run/home" TZ=UTC LC_ALL=C.UTF-8 GIT_CEILING_DIRECTORIES="$run"
+    CRITIQUE_NOW=1767225600
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 BB_REAL_HOME="$HOME"
     # No background git maintenance: it races with the undeclared-change check.
     GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0
@@ -87,7 +105,7 @@ execute_case() {
   # Files: those declared, plus anything that changed vs the post-setup snapshot (undeclared => FAIL).
   local f
   while IFS= read -r f; do
-    [ -f "$run/work/$f" ] && { mkdir -p "$run/actual/files/$(dirname "$f")"; normalize "$run" "${norm[@]}" <"$run/work/$f" >"$run/actual/files/$f"; }
+    [ -f "$run/work/$f" ] && { mkdir -p "$run/actual/files/$(dirname "$f")"; strip_map_dates "$cdir" "$f" <"$run/work/$f" | normalize "$run" "${norm[@]}" >"$run/actual/files/$f"; }
   done < <(jq -r '(.files // [])[]' "$cdir/case.json")
   : >"$run/changed"
   # .worklog/.lock: empty file `wl` leaves behind for its inter-process lock; not state.
