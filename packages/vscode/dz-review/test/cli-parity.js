@@ -97,11 +97,15 @@ function run(cwd, args, input) {
       GIT_CEILING_DIRECTORIES: path.dirname(cwd),
       TZ: "UTC",
       NO_COLOR: "1",
+      CRITIQUE_NOW: String(NOW),
     },
   });
   if (result.error) throw result.error;
   return result;
 }
+
+// Same clock on both sides: the reference maps carry entry dates.
+const NOW = 1767225600;
 
 const NO_ITEMS = "No review annotations found.\n";
 
@@ -311,7 +315,7 @@ function main() {
       const wasm = critique.reviewItems(file, text, null, {
         source: "payload",
         width: 80,
-      });
+      }, { now: NOW });
       compareItems(report, rel, text, wasm, cli, critique);
       compareRefs(report, rel, cwd, file, text, critique);
       compareTimestamps(report, rel, cwd, file, critique);

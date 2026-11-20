@@ -45,7 +45,7 @@ pub fn collect_located(
         };
         let text = ctx.read_file(file)?;
         let items = review::collect_review_items(&text, conversation_only, Filter::All);
-        let ids = ctx.assign_ids(&slash(file), &text, &items)?;
+        let ids = ctx.assign_ids(&slash(file), &text, &items, !conversation_only)?;
         for (item, id) in items.into_iter().zip(ids) {
             if !review::matches_filter(&item, filter)
                 || !review::matches_since(&item, since, true)

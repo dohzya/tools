@@ -15,6 +15,7 @@ declare module "*/critique_wasm.js" {
     mapJson: string | null,
     summarySource: string,
     summaryWidth: number,
+    now?: number,
   ): string;
   export function stateDir(base: string | null, configured: string[]): string;
   export function parseTimestamp(value: string): string | undefined;

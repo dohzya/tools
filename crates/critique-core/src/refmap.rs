@@ -41,8 +41,20 @@ pub struct LineRange {
 }
 
 /// Locator of one assigned id.
+///
+/// The dates come first so that a reader dropping them (black-box suite)
+/// gets the exact layout of a map without them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Entry {
+    /// Unix seconds when the entry was created; absent on entries created
+    /// before dates were recorded (never invented afterwards).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<u64>,
+    /// Unix seconds since when no item of its file adopts the entry (item
+    /// gone, file emptied or missing); cleared when an item adopts it again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orphaned_at: Option<u64>,
     /// File the item belongs to (`/` separators).
     pub file: String,
     /// Last known lines.
@@ -167,18 +179,18 @@ pub struct Assigned {
 }
 
 /// Assigns a persistent id to every item of `file` (all items must belong to it).
+///
+/// With a clock (`now`, unix seconds), new entries get `createdAt` and the
+/// entries of `file` no item adopts get `orphanedAt` (kept at its first
+/// date), cleared when an item adopts them again. `items` must be every item
+/// of the file, or present items would be marked orphaned.
 pub fn assign_persistent_ids(
     file: &str,
     content: &str,
     items: &[Annotation],
     map: &ReferenceMap,
+    now: Option<u64>,
 ) -> Assigned {
-    if items.is_empty() {
-        return Assigned {
-            ids: Vec::new(),
-            write: None,
-        };
-    }
     let normalized = normalize_file(file);
     let mut entries = map.entries.clone();
     let ids_for_file: Vec<String> = entries
@@ -187,6 +199,17 @@ pub fn assign_persistent_ids(
         .filter(|(_, e)| normalize_file(&e.file) == normalized)
         .map(|(k, _)| k.clone())
         .collect();
+    if items.is_empty() {
+        let marked =
+            now.is_some_and(|t| mark_orphans(&mut entries, &ids_for_file, &HashSet::new(), t));
+        return Assigned {
+            ids: Vec::new(),
+            write: marked.then(|| ReferenceMap {
+                version: map.version.clone(),
+                entries,
+            }),
+        };
+    }
     let mut results: Vec<Option<String>> = vec![None; items.len()];
     let mut consumed: HashSet<String> = HashSet::new();
 
@@ -230,9 +253,13 @@ pub fn assign_persistent_ids(
     }
     let unresolved: Vec<usize> = (0..items.len()).filter(|&i| results[i].is_none()).collect();
     if unresolved.is_empty() {
+        let marked = now.is_some_and(|t| mark_orphans(&mut entries, &ids_for_file, &consumed, t));
         return Assigned {
             ids: results.into_iter().flatten().collect(),
-            write: None,
+            write: marked.then(|| ReferenceMap {
+                version: map.version.clone(),
+                entries,
+            }),
         };
     }
 
@@ -271,6 +298,8 @@ pub fn assign_persistent_ids(
             consumed.insert(id.clone());
             results[i] = Some(id.clone());
             entries.0[pos].1 = Entry {
+                created_at: entries.0[pos].1.created_at,
+                orphaned_at: None,
                 file: normalized.clone(),
                 range: LineRange {
                     start_line: rs,
@@ -297,6 +326,12 @@ pub fn assign_persistent_ids(
             let item = &items[i];
             let (s, e) = (item.line_start as i64, item.line_end as i64);
             let entry = Entry {
+                // A reminted id keeps the creation date of its stale entry.
+                created_at: match entries.position(&id) {
+                    Some(pos) => entries.0[pos].1.created_at,
+                    None => now,
+                },
+                orphaned_at: None,
                 file: normalized.clone(),
                 range: LineRange {
                     start_line: s,
@@ -308,8 +343,12 @@ pub fn assign_persistent_ids(
                 Some(pos) => entries.0[pos].1 = entry,
                 None => entries.0.push((id.clone(), entry)),
             }
+            consumed.insert(id.clone());
             results[i] = Some(id);
         }
+    }
+    if let Some(t) = now {
+        mark_orphans(&mut entries, &ids_for_file, &consumed, t);
     }
     Assigned {
         ids: results.into_iter().flatten().collect(),
@@ -318,6 +357,34 @@ pub fn assign_persistent_ids(
             entries,
         }),
     }
+}
+
+/// Marks the entries `file_ids` not in `adopted` as orphaned since `now`
+/// (first date kept) and clears the mark of adopted ones. Returns whether
+/// anything changed.
+fn mark_orphans(
+    entries: &mut Entries,
+    file_ids: &[String],
+    adopted: &HashSet<String>,
+    now: u64,
+) -> bool {
+    let mut changed = false;
+    for id in file_ids {
+        let Some(pos) = entries.position(id) else {
+            continue;
+        };
+        let mark = &mut entries.0[pos].1.orphaned_at;
+        let wanted = if adopted.contains(id) {
+            None
+        } else {
+            Some(mark.unwrap_or(now))
+        };
+        if *mark != wanted {
+            *mark = wanted;
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Every id of the project, the set display ids are shortened over: those
@@ -342,7 +409,23 @@ mod tests {
     const DOC: &str = "# T\n\nfirst {>> a <<}\n\nsecond {>> b <<}\n";
 
     fn assign(content: &str, map: &ReferenceMap) -> Assigned {
-        assign_persistent_ids("doc.md", content, &collect_annotations(content), map)
+        assign_persistent_ids("doc.md", content, &collect_annotations(content), map, None)
+    }
+
+    const NOW: u64 = 1_767_225_600;
+
+    fn assign_at(content: &str, map: &ReferenceMap, now: u64) -> Assigned {
+        assign_persistent_ids(
+            "doc.md",
+            content,
+            &collect_annotations(content),
+            map,
+            Some(now),
+        )
+    }
+
+    fn orphan_marks(map: &ReferenceMap) -> Vec<Option<u64>> {
+        map.entries.0.iter().map(|(_, e)| e.orphaned_at).collect()
     }
 
     #[test]
@@ -390,6 +473,8 @@ mod tests {
     fn stale_entry(file: &str, mrfi: String) -> Entry {
         // Stale range: pass 1 must not adopt it, only the locator can.
         Entry {
+            created_at: None,
+            orphaned_at: None,
             file: file.to_owned(),
             range: LineRange {
                 start_line: 100,
@@ -439,5 +524,73 @@ mod tests {
         assert!(json.starts_with("{\n  \"version\": 1,\n  \"entries\": {\n    \"rvw_"));
         assert_eq!(ReferenceMap::parse(&json).unwrap().to_json(), json);
         assert!(ReferenceMap::parse("{\"nope\":1}").is_err());
+    }
+
+    #[test]
+    fn new_entries_record_their_creation_only_with_a_clock() {
+        let map = assign_at(DOC, &ReferenceMap::default(), NOW).write.unwrap();
+        assert!(map.entries.0.iter().all(|(_, e)| e.created_at == Some(NOW)));
+        assert_eq!(orphan_marks(&map), [None, None]);
+        assert!(
+            map.to_json()
+                .contains("{\n      \"createdAt\": 1767225600,\n      \"file\"")
+        );
+        let undated = assign(DOC, &ReferenceMap::default()).write.unwrap();
+        assert!(
+            undated
+                .entries
+                .0
+                .iter()
+                .all(|(_, e)| e.created_at.is_none())
+        );
+    }
+
+    #[test]
+    fn an_entry_no_item_adopts_is_orphaned_until_an_item_adopts_it_again() {
+        let map = assign_at(DOC, &ReferenceMap::default(), NOW).write.unwrap();
+        let without_b = DOC.replace("second {>> b <<}\n", "");
+        let marked = assign_at(&without_b, &map, NOW + 10)
+            .write
+            .expect("mark persisted");
+        assert_eq!(orphan_marks(&marked), [None, Some(NOW + 10)]);
+        // Still absent later: the first date is kept, nothing to write.
+        assert_eq!(assign_at(&without_b, &marked, NOW + 20).write, None);
+        let back = assign_at(DOC, &marked, NOW + 30);
+        assert_eq!(back.ids, assign(DOC, &map).ids);
+        let back = back.write.expect("cleared mark persisted");
+        assert_eq!(orphan_marks(&back), [None, None]);
+        assert!(
+            back.entries
+                .0
+                .iter()
+                .all(|(_, e)| e.created_at == Some(NOW))
+        );
+    }
+
+    #[test]
+    fn a_file_without_items_orphans_its_entries_only() {
+        let mut map = assign_at(DOC, &ReferenceMap::default(), NOW).write.unwrap();
+        let other = stale_entry("other.md", String::new());
+        map.entries.0.push(("rvw_other".into(), other));
+        let got = assign_at("# T\n", &map, NOW + 5);
+        assert!(got.ids.is_empty());
+        let marks = orphan_marks(&got.write.expect("marks persisted"));
+        assert_eq!(marks, [Some(NOW + 5), Some(NOW + 5), None]);
+        // Without a clock nothing is marked, as before.
+        assert_eq!(assign("# T\n", &map).write, None);
+    }
+
+    #[test]
+    fn entries_without_a_creation_date_never_get_one() {
+        let legacy = assign(DOC, &ReferenceMap::default()).write.unwrap();
+        let moved = assign_at(&format!("intro line\n\n{DOC}"), &legacy, NOW);
+        let written = moved.write.unwrap();
+        assert!(
+            written
+                .entries
+                .0
+                .iter()
+                .all(|(_, e)| e.created_at.is_none())
+        );
     }
 }

@@ -1,0 +1,18 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "list",
+    "doc.md",
+    "--json"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1767398400"
+  },
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: when an item adopts an orphaned entry again (here the deleted item is restored), its orphanedAt is removed and its id and createdAt are kept."
+}

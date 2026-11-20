@@ -92,13 +92,36 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    /// Persistent ids of `items` of `file` (`file` already normalized), updating the map file.
-    pub fn assign_ids(&self, file: &str, text: &str, items: &[ReviewItem]) -> Result<Vec<String>> {
-        if items.is_empty() {
-            return Ok(Vec::new());
+    /// Clock of the reference-map dates: `CRITIQUE_NOW` (unix seconds, for
+    /// tests), else the system clock.
+    pub fn ids_now(&self) -> Result<u64> {
+        match self.host.env("CRITIQUE_NOW").filter(|v| !v.is_empty()) {
+            Some(v) => v
+                .parse()
+                .map_err(|_| CliError(format!("CRITIQUE_NOW must be unix seconds, got {v}"))),
+            None => Ok(self.host.now().unix_seconds),
         }
+    }
+
+    /// Persistent ids of `items` of `file` (`file` already normalized), updating the map file.
+    /// `complete`: `items` are every item of the file, so the entries of the
+    /// file none of them adopts can be marked orphaned.
+    pub fn assign_ids(
+        &self,
+        file: &str,
+        text: &str,
+        items: &[ReviewItem],
+        complete: bool,
+    ) -> Result<Vec<String>> {
+        let now = if complete {
+            Some(self.ids_now()?)
+        } else if items.is_empty() {
+            return Ok(Vec::new());
+        } else {
+            None
+        };
         let anns: Vec<_> = items.iter().map(|i| i.ann.clone()).collect();
-        let assigned = refmap::assign_persistent_ids(file, text, &anns, &self.read_map()?);
+        let assigned = refmap::assign_persistent_ids(file, text, &anns, &self.read_map()?, now);
         if let Some(map) = &assigned.write {
             self.write_map(map)?;
         }

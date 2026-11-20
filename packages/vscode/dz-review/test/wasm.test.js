@@ -103,6 +103,32 @@ test("critique wasm summarizes items with the given options", () => {
   ]);
 });
 
+test("critique wasm dates reference-map entries with a clock", () => {
+  const critique = loadCritique();
+  const text = "{>> a <<}\n\n{>> b <<}\n";
+  const created = JSON.parse(
+    critique.reviewItems("a.md", text, null, SUMMARY, { now: 100 }).map,
+  );
+  assert.deepEqual(
+    Object.values(created.entries).map((e) => [e.createdAt, e.orphanedAt]),
+    [[100, undefined], [100, undefined]],
+  );
+  const { map } = critique.reviewItems(
+    "a.md",
+    "{>> a <<}\n",
+    JSON.stringify(created),
+    SUMMARY,
+    { now: 200 },
+  );
+  assert.deepEqual(
+    Object.values(JSON.parse(map).entries).map((e) => e.orphanedAt),
+    [undefined, 200],
+  );
+  assert.throws(() =>
+    critique.reviewItems("a.md", text, null, SUMMARY, { now: 1.5 })
+  );
+});
+
 test("critique wasm rejects an invalid reference map", () => {
   assert.throws(() =>
     loadCritique().reviewItems("a.md", "{>> x <<}", "{", SUMMARY)

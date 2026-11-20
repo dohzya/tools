@@ -100,7 +100,7 @@ fn collect_state(ctx: &Ctx<'_>, file_list: &[String], include_empty: bool) -> Re
         }
         let text = ctx.read_file(file)?;
         let collected = review::collect_review_items(&text, false, Filter::All);
-        let ids = ctx.assign_ids(&path, &text, &collected)?;
+        let ids = ctx.assign_ids(&path, &text, &collected, true)?;
         let items: Vec<AgentItem> = collected
             .iter()
             .zip(&ids)
@@ -431,7 +431,7 @@ fn guardrails(
             continue;
         };
         let items = review::collect_review_items(text, false, Filter::All);
-        let ids = ctx.assign_ids(&file.path, text, &items)?;
+        let ids = ctx.assign_ids(&file.path, text, &items, true)?;
         for (item, id) in items.iter().zip(ids) {
             let line = item.ann.line_start;
             let failure = |message: &str| Guardrail {

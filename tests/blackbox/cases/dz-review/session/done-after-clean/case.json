@@ -6,6 +6,7 @@
     "done"
   ],
   "files": [
+    ".dz-review/reference-map.json",
     "doc.md"
   ],
   "normalize": [
@@ -14,5 +15,7 @@
   "sed": [
     "s/\"contentHash\": \"[0-9a-f]+\"/\"contentHash\": \"<H>\"/"
   ],
-  "behavior": "parity"
+  "behavior": "new-spec",
+  "keep_map_dates": true,
+  "note": "New spec: once items were removed (agent apply, agent clean), the command marks their reference-map entries orphanedAt (CRITIQUE_NOW in the suite), so it writes the map where the Deno tool left it unchanged; output otherwise identical to the Deno recording."
 }

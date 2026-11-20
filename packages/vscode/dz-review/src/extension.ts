@@ -562,6 +562,7 @@ function readReviewItems(document: vscode.TextDocument): critique.ReviewItem[] {
     document.getText(),
     map,
     REVIEW_PANEL_SUMMARY,
+    { now: Math.floor(Date.now() / 1000) },
   );
   if (result.map !== null) {
     fs.mkdirSync(path.dirname(mapFile), { recursive: true });

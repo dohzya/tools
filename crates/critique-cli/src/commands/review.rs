@@ -109,7 +109,7 @@ fn process_file(
     let initial = ctx.read_file(file)?;
     let filter_lines = files::lines_of(added, &slash(file));
     let all = review::collect_review_items(&initial, options.conversation_only, Filter::All);
-    let ids = ctx.assign_ids(&slash(file), &initial, &all)?;
+    let ids = ctx.assign_ids(&slash(file), &initial, &all, !options.conversation_only)?;
     let selected: Vec<(String, ReviewItem)> = ids
         .into_iter()
         .zip(all)

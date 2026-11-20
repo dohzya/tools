@@ -57,6 +57,8 @@ struct Items {
 /// `{ items, map }` where `map` is the new file content to write, or `null`
 /// when nothing changed. Summaries show `summary_source` (`display` or
 /// `payload`, see [`SummarySource`]) cut at `summary_width` UTF-16 units.
+/// With `now` (unix seconds), the map records entry dates as the CLI does
+/// (`createdAt`, `orphanedAt` for the entries of `file` no item adopts).
 ///
 /// Ids are assigned over every item, before any filtering, like `critique
 /// list`, `session start` and the `agent` commands: an id must not depend on
@@ -67,6 +69,7 @@ pub fn review_items_json(
     map_json: Option<&str>,
     summary_source: &str,
     summary_width: usize,
+    now: Option<u64>,
 ) -> Result<String, String> {
     let summary = SummaryOptions {
         source: match summary_source {
@@ -82,7 +85,7 @@ pub fn review_items_json(
     };
     let collected = review::collect_review_items(text, false, Filter::All);
     let anns: Vec<_> = collected.iter().map(|i| i.ann.clone()).collect();
-    let assigned = refmap::assign_persistent_ids(file, text, &anns, &map);
+    let assigned = refmap::assign_persistent_ids(file, text, &anns, &map, now);
     let short_ids = refmap::display_ids(assigned.write.as_ref().unwrap_or(&map), &assigned.ids);
     let items = collected
         .iter()
@@ -130,13 +133,19 @@ pub fn review_items(
     map_json: Option<String>,
     summary_source: &str,
     summary_width: usize,
+    now: Option<f64>,
 ) -> Result<String, JsError> {
+    let now = now
+        .map(|n| whole_seconds("now", n))
+        .transpose()
+        .map_err(|e| JsError::new(&e))?;
     review_items_json(
         file,
         text,
         map_json.as_deref(),
         summary_source,
         summary_width,
+        now,
     )
     .map_err(|e| JsError::new(&e))
 }
@@ -178,6 +187,18 @@ fn format(name: &str) -> Result<Format, String> {
     }
 }
 
+/// `value` as whole seconds: a JS number rather than a `u64`, which
+/// wasm-bindgen maps to a `BigInt`; anything but a safe non-negative integer
+/// is an error.
+fn whole_seconds(name: &str, value: f64) -> Result<u64, String> {
+    const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+    if !(0.0..=MAX_SAFE_INTEGER).contains(&value) || value.fract() != 0.0 {
+        return Err(format!("{name} is not a valid instant: {value}"));
+    }
+    // Exact: checked above to be an integer in 0..=2^53-1.
+    Ok(value as u64)
+}
+
 /// The instant `unix_seconds` (offset `offset_minutes`) rendered in `format`
 /// (`compact`, `hangul` or `iso`).
 ///
@@ -188,14 +209,7 @@ pub fn encode_timestamp_value(
     offset_minutes: i32,
     format_name: &str,
 ) -> Result<String, String> {
-    const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
-    if !(0.0..=MAX_SAFE_INTEGER).contains(&unix_seconds) || unix_seconds.fract() != 0.0 {
-        return Err(format!(
-            "unixSeconds is not a valid instant: {unix_seconds}"
-        ));
-    }
-    // Exact: checked above to be an integer in 0..=2^53-1.
-    let unix_seconds = unix_seconds as u64;
+    let unix_seconds = whole_seconds("unixSeconds", unix_seconds)?;
     timestamp::encode(
         ReviewTimestamp {
             unix_seconds,
@@ -296,6 +310,8 @@ mod tests {
     use critique_core::refmap::{Entry, LineRange, ReferenceMap, assign_persistent_ids};
     use critique_core::scan::collect_annotations;
 
+    const NOW: u64 = 1_767_225_600;
+
     const TEXT: &str = "intro @me hi\n<!-- @agent%1VB66I0Y question\n@me answer -->\n{++%1VB66I0Y|add++} {>> note <<} {?? plain ??} {~~a~>b~~}\n";
 
     fn parse(json: &str) -> serde_json::Value {
@@ -313,7 +329,7 @@ mod tests {
 
     #[test]
     fn ids_without_a_map_are_the_historical_ts_values() {
-        let out = parse(&review_items_json("doc.md", TEXT, None, "payload", 80).unwrap());
+        let out = parse(&review_items_json("doc.md", TEXT, None, "payload", 80, None).unwrap());
         assert_eq!(
             ids(&out),
             [
@@ -328,19 +344,24 @@ mod tests {
 
     #[test]
     fn ids_and_map_equal_the_core_assignment_used_by_the_cli() {
+        // With a clock, entry dates included.
         let text = "😀 {>> é <<} and {?? @me 🎉 ??}\n{>> é <<}";
         let core = assign_persistent_ids(
             "a/b.md",
             text,
             &collect_annotations(text),
             &ReferenceMap::default(),
+            Some(NOW),
         );
-        let out = parse(&review_items_json("a/b.md", text, None, "payload", 80).unwrap());
+        let out =
+            parse(&review_items_json("a/b.md", text, None, "payload", 80, Some(NOW)).unwrap());
         assert_eq!(ids(&out), core.ids);
-        assert_eq!(
-            out["map"].as_str(),
-            core.write.map(|m| m.to_json()).as_deref()
+        let map = core.write.map(|m| m.to_json());
+        assert!(
+            map.as_deref()
+                .is_some_and(|m| m.contains("\"createdAt\": 1767225600"))
         );
+        assert_eq!(out["map"].as_str(), map.as_deref());
     }
 
     /// `map` plus an id of `other.md` sharing the 6 first characters of `id`.
@@ -348,6 +369,8 @@ mod tests {
         let mut map = map;
         let lookalike = format!("{}zzzzzz", &id[..critique_core::ids::PREFIX.len() + 6]);
         let entry = Entry {
+            created_at: None,
+            orphaned_at: None,
             file: "other.md".into(),
             range: LineRange {
                 start_line: 1,
@@ -361,7 +384,7 @@ mod tests {
 
     #[test]
     fn short_ids_are_unique_across_the_files_of_the_map() {
-        let alone = parse(&review_items_json("doc.md", TEXT, None, "payload", 80).unwrap());
+        let alone = parse(&review_items_json("doc.md", TEXT, None, "payload", 80, None).unwrap());
         let id = alone["items"][0]["id"].as_str().unwrap().to_string();
         assert_eq!(alone["items"][0]["shortId"].as_str().unwrap().len(), 6);
         let written = ReferenceMap::parse(alone["map"].as_str().unwrap()).unwrap();
@@ -374,6 +397,7 @@ mod tests {
                 Some(&with_lookalike(map, &id)),
                 "payload",
                 80,
+                None,
             )
             .unwrap();
             let out = parse(&out);
@@ -388,7 +412,7 @@ mod tests {
     #[test]
     fn offsets_are_utf16_units() {
         let text = "😀 {>> é <<}";
-        let out = parse(&review_items_json("a.md", text, None, "payload", 80).unwrap());
+        let out = parse(&review_items_json("a.md", text, None, "payload", 80, None).unwrap());
         let item = &out["items"][0];
         let (start, end) = (
             item["start"].as_u64().unwrap() as usize,
@@ -401,7 +425,7 @@ mod tests {
 
     #[test]
     fn items_carry_kind_state_lines_timestamp_and_messages() {
-        let out = parse(&review_items_json("doc.md", TEXT, None, "payload", 80).unwrap());
+        let out = parse(&review_items_json("doc.md", TEXT, None, "payload", 80, None).unwrap());
         let conversation = &out["items"][0];
         assert_eq!(conversation["kind"], "conversation");
         assert_eq!(conversation["state"], "handled");
@@ -419,9 +443,10 @@ mod tests {
 
     #[test]
     fn map_is_null_once_written_back() {
-        let first = parse(&review_items_json("doc.md", TEXT, None, "payload", 80).unwrap());
+        let first = parse(&review_items_json("doc.md", TEXT, None, "payload", 80, None).unwrap());
         let map = first["map"].as_str().unwrap().to_string();
-        let again = parse(&review_items_json("doc.md", TEXT, Some(&map), "payload", 80).unwrap());
+        let again =
+            parse(&review_items_json("doc.md", TEXT, Some(&map), "payload", 80, None).unwrap());
         assert_eq!(ids(&again), ids(&first));
         assert!(again["map"].is_null());
     }
@@ -431,7 +456,7 @@ mod tests {
         // Before ref%ts: was stripped from the anchor, this item (no own
         // timestamp) hashed to rvw_H8Lsc07bJNL; a map written then keeps it.
         let text = "x {>> see <!-- ref%1VB66I0Y: a.md:1 --> <<}\n";
-        let first = parse(&review_items_json("doc.md", text, None, "payload", 80).unwrap());
+        let first = parse(&review_items_json("doc.md", text, None, "payload", 80, None).unwrap());
         let fresh = ids(&first)[0].clone();
         assert_ne!(fresh, "rvw_H8Lsc07bJNL");
         let old_map = first["map"]
@@ -441,8 +466,9 @@ mod tests {
         let converted = convert_timestamps_text(text, "iso").unwrap();
         assert_ne!(converted, text);
         for doc in [text, converted.as_str()] {
-            let out =
-                parse(&review_items_json("doc.md", doc, Some(&old_map), "payload", 80).unwrap());
+            let out = parse(
+                &review_items_json("doc.md", doc, Some(&old_map), "payload", 80, None).unwrap(),
+            );
             assert_eq!(ids(&out), ["rvw_H8Lsc07bJNL"]);
         }
     }
@@ -452,7 +478,7 @@ mod tests {
         // Before ref%ts: was stripped from the first message, this
         // untimestamped conversation hashed to rvw_CH8cOiYo4z7.
         let text = "{?? @me see <!-- ref%1VB66I0Y: a.md:1 --> ??}\n";
-        let first = parse(&review_items_json("doc.md", text, None, "payload", 80).unwrap());
+        let first = parse(&review_items_json("doc.md", text, None, "payload", 80, None).unwrap());
         let fresh = ids(&first)[0].clone();
         assert_ne!(fresh, "rvw_CH8cOiYo4z7");
         let old_map = first["map"]
@@ -462,8 +488,9 @@ mod tests {
         let converted = convert_timestamps_text(text, "iso").unwrap();
         assert_ne!(converted, text);
         for doc in [text, converted.as_str()] {
-            let out =
-                parse(&review_items_json("doc.md", doc, Some(&old_map), "payload", 80).unwrap());
+            let out = parse(
+                &review_items_json("doc.md", doc, Some(&old_map), "payload", 80, None).unwrap(),
+            );
             assert_eq!(ids(&out), ["rvw_CH8cOiYo4z7"]);
         }
     }
@@ -471,8 +498,8 @@ mod tests {
     #[test]
     fn a_blank_map_is_no_map() {
         assert_eq!(
-            review_items_json("doc.md", TEXT, Some("  "), "payload", 80),
-            review_items_json("doc.md", TEXT, None, "payload", 80)
+            review_items_json("doc.md", TEXT, Some("  "), "payload", 80, None),
+            review_items_json("doc.md", TEXT, None, "payload", 80, None)
         );
     }
 
@@ -489,6 +516,7 @@ mod tests {
                 Some(map),
                 "payload",
                 80,
+                None,
             )
             .unwrap(),
         );
@@ -499,11 +527,11 @@ mod tests {
     #[test]
     fn crlf_and_lone_cr_give_the_lf_lines_and_ids() {
         let lf = parse(
-            &review_items_json("d.md", "a\nb\n{?? @me x ??}\n", None, "payload", 80).unwrap(),
+            &review_items_json("d.md", "a\nb\n{?? @me x ??}\n", None, "payload", 80, None).unwrap(),
         );
         for eol in ["\r\n", "\r"] {
             let text = format!("a{eol}b{eol}{{?? @me x ??}}{eol}");
-            let out = parse(&review_items_json("d.md", &text, None, "payload", 80).unwrap());
+            let out = parse(&review_items_json("d.md", &text, None, "payload", 80, None).unwrap());
             assert_eq!(out["items"][0]["lineStart"], 3);
             assert_eq!(out["items"][0]["id"], lf["items"][0]["id"]);
             let start = out["items"][0]["start"].as_u64().unwrap() as usize;
@@ -514,7 +542,7 @@ mod tests {
     #[test]
     fn summaries_follow_the_given_options() {
         let summaries = |source, width| {
-            let out = parse(&review_items_json("doc.md", TEXT, None, source, width).unwrap());
+            let out = parse(&review_items_json("doc.md", TEXT, None, source, width, None).unwrap());
             out["items"]
                 .as_array()
                 .unwrap()
@@ -537,20 +565,21 @@ mod tests {
 
     #[test]
     fn an_unknown_summary_source_is_an_error() {
-        assert!(review_items_json("doc.md", TEXT, None, "raw", 80).is_err());
+        assert!(review_items_json("doc.md", TEXT, None, "raw", 80, None).is_err());
     }
 
     #[test]
     fn ids_already_in_the_map_are_kept() {
         // Earlier extension builds minted plain `{?? ??}` ids as conversations,
         // so they differ from what the core mints today.
-        let first = parse(&review_items_json("doc.md", TEXT, None, "payload", 80).unwrap());
+        let first = parse(&review_items_json("doc.md", TEXT, None, "payload", 80, None).unwrap());
         let minted = first["items"][3]["id"].as_str().unwrap();
         let map = first["map"]
             .as_str()
             .unwrap()
             .replace(minted, "rvw_fromOldPanel");
-        let out = parse(&review_items_json("doc.md", TEXT, Some(&map), "payload", 80).unwrap());
+        let out =
+            parse(&review_items_json("doc.md", TEXT, Some(&map), "payload", 80, None).unwrap());
         assert_eq!(out["items"][3]["kind"], "discussion");
         assert_eq!(out["items"][3]["id"], "rvw_fromOldPanel");
         assert!(out["map"].is_null());
@@ -558,7 +587,7 @@ mod tests {
 
     #[test]
     fn an_invalid_map_is_an_error() {
-        assert!(review_items_json("doc.md", TEXT, Some("{not json"), "payload", 80).is_err());
+        assert!(review_items_json("doc.md", TEXT, Some("{not json"), "payload", 80, None).is_err());
     }
 
     #[test]

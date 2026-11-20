@@ -71,21 +71,36 @@ function ensureInitialized(): void {
   }
 }
 
+/** Clock of the reference-map dates, in unix seconds. */
+export interface IdsClock {
+  now: number;
+}
+
 /**
  * Review items of `text` (as the file `file`) with persistent ids, offsets in
  * UTF-16 units. `mapJson` is the current `reference-map.json` content (`null`
- * for none); `map` is the content to write back, `null` when unchanged.
+ * for none); `map` is the content to write back, `null` when unchanged. With
+ * a `clock`, the map records entry dates like the CLI (`createdAt`, and
+ * `orphanedAt` for this file's entries no item adopts any more).
  */
 export function reviewItems(
   file: string,
   text: string,
   mapJson: string | null,
   summary: SummaryOptions,
+  clock?: IdsClock,
 ): ReviewItems {
   ensureInitialized();
   return reviewItemsSchema.parse(
     JSON.parse(
-      reviewItemsJson(file, text, mapJson, summary.source, summary.width),
+      reviewItemsJson(
+        file,
+        text,
+        mapJson,
+        summary.source,
+        summary.width,
+        clock?.now,
+      ),
     ),
   );
 }

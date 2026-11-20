@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- **critique:** Entries of the reference map (`reference-map.json`) record when they were created (`createdAt`) and since when no item of their file uses them any more (`orphanedAt`, removed if the item comes back), in unix seconds. Existing entries get no creation date. A command run after items were removed (`agent apply`, `agent clean`) now writes the map to record this.
+- **vscode:** The review panel records the same reference-map dates for the open file.
 - **critique:** `critique agent apply <id> --remove` deletes an annotation and the blank space around it, without applying or cancelling it. `--remove` cannot be combined with `--replace`; `--replace ""` is still refused.
 
 ### Changed
