@@ -11,7 +11,25 @@ const REFERENCE_MAP_FILE = "reference-map.json";
  * (as the extension host received it), else the default.
  */
 export function referenceMapFile(): string {
+  return path.join(resolveStateDir(resolveCwd()), REFERENCE_MAP_FILE);
+}
+
+/**
+ * `file` (absolute) as the reference map names it, like the CLI: relative to
+ * the Git root of the workspace, else to the folder holding the state
+ * directory. `undefined` for a file outside that root.
+ */
+export function referenceMapPath(file: string): string | undefined {
   const cwd = resolveCwd();
+  const root = findGitRoot(cwd) ?? path.dirname(resolveStateDir(cwd));
+  const relative = path.relative(root, file);
+  return relative === "" || relative.startsWith("..") ||
+      path.isAbsolute(relative)
+    ? undefined
+    : relative.split(path.sep).join("/");
+}
+
+function resolveStateDir(cwd: string): string {
   const setting = vscode.workspace.getConfiguration("dzMdReview").get<string>(
     "stateDir",
   );
@@ -20,7 +38,7 @@ export function referenceMapFile(): string {
     process.env.CRITIQUE_STATE_DIR ?? "",
   ]);
   // The CLI resolves a relative directory against its cwd.
-  return path.join(path.resolve(cwd, dir), REFERENCE_MAP_FILE);
+  return path.resolve(cwd, dir);
 }
 
 function findGitRoot(cwd: string): string | undefined {

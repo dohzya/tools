@@ -3,7 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { encodeDate } from "./timestamp";
 import * as critique from "./critique";
-import { referenceMapFile } from "./state-dir";
+import { referenceMapFile, referenceMapPath } from "./state-dir";
 
 declare const TextDecoder: {
   new (): { decode(input: Uint8Array): string };
@@ -557,8 +557,13 @@ async function collectReviewPanelItems(
 function readReviewItems(document: vscode.TextDocument): critique.ReviewItem[] {
   const mapFile = referenceMapFile();
   const map = fs.existsSync(mapFile) ? fs.readFileSync(mapFile, "utf8") : null;
+  // Outside the project (or unsaved): the workspace-relative name.
+  const mapped = document.uri?.fsPath
+    ? referenceMapPath(document.uri.fsPath)
+    : undefined;
+  const file = mapped ?? getReviewPanelDocumentPath(document);
   const result = critique.reviewItems(
-    getReviewPanelDocumentPath(document),
+    file,
     document.getText(),
     map,
     REVIEW_PANEL_SUMMARY,

@@ -1043,6 +1043,34 @@ test("review panel default state directory stays at the Git root", async () => {
   );
 });
 
+test("review panel names a document relative to the Git root, as the CLI", async () => {
+  // The workspace is a subfolder of the repository: map paths and ids must
+  // not depend on it, like the CLI's do not depend on its cwd.
+  const harness = createHarness();
+  const workspace = path.join(harness.stateDir, "sub");
+  fs.mkdirSync(workspace);
+  harness.workspace.workspaceFolders = [{ uri: { fsPath: workspace } }];
+  const text = "{++a++}\n";
+  const editor = harness.createEditor(text, { line: 0, character: 0 });
+  editor.document.uri = { fsPath: path.join(workspace, "doc.md") };
+  editor.document.fileName = path.join(workspace, "doc.md");
+
+  const [item] = await harness.api.collectReviewPanelItems(editor.document);
+
+  const expected = harness.api.critique.reviewItems("sub/doc.md", text, null, {
+    source: "payload",
+    width: 80,
+  });
+  assert.equal(item.id, expected.items[0].id);
+  const map = JSON.parse(
+    fs.readFileSync(
+      path.join(harness.stateDir, ".critique", "reference-map.json"),
+      "utf8",
+    ),
+  );
+  assert.equal(map.entries[item.id].file, "sub/doc.md");
+});
+
 test("review panel webview can mark a conversation ok", async () => {
   const harness = createHarness();
   const editor = harness.createEditor(
