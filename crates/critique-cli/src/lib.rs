@@ -230,6 +230,7 @@ pub fn run(args: Vec<String>, io: &mut Io<'_>, host: &mut dyn Host) -> i32 {
         settings,
         out: io.stdout,
         errw: io.stderr,
+        root: std::cell::OnceCell::new(),
     };
     match dispatch(&mut ctx, &rest) {
         Ok(code) => code,

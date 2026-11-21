@@ -1,7 +1,6 @@
 //! `ids list` / `ids purge`: inspect and clean the reference map.
 
 use crate::args::{Result, err};
-use crate::commands::list::slash;
 use crate::ctx::Ctx;
 use crate::subargs::{self, Parsed, Spec};
 use critique_core::refmap::{self, Entry, ReferenceMap};
@@ -91,26 +90,32 @@ fn list(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
     Ok(())
 }
 
-/// The map after assigning ids over every existing file it names, so that
-/// entries no item adopts (or of missing files) are marked orphaned.
+/// The map after assigning ids over every existing file it names (map paths
+/// resolved from the project root), so that entries no item adopts, or of
+/// missing files, are marked orphaned.
 fn refreshed(ctx: &Ctx<'_>, now: u64) -> Result<ReferenceMap> {
     let mut map = ctx.read_map()?;
     let mut files: Vec<String> = map.entries.0.iter().map(|(_, e)| e.file.clone()).collect();
     files.sort();
     files.dedup();
     for file in files {
-        if !ctx.host.is_file(&file) {
+        let path = ctx.resolve_map_path(&file);
+        if !ctx.host.is_file(&path) {
             continue;
         }
-        let text = ctx.read_file(&file)?;
+        let text = ctx.read_file(&path)?;
         let items = review::collect_review_items(&text, false, Filter::All);
         let anns: Vec<_> = items.into_iter().map(|i| i.ann).collect();
-        let assigned = refmap::assign_persistent_ids(&slash(&file), &text, &anns, &map, Some(now));
+        let assigned = refmap::assign_persistent_ids(&file, &text, &anns, &map, Some(now));
         if let Some(written) = assigned.write {
             map = written;
         }
     }
-    refmap::mark_missing_files(&mut map, |f| ctx.host.is_file(f), now);
+    refmap::mark_missing_files(
+        &mut map,
+        |f| ctx.host.is_file(&ctx.resolve_map_path(f)),
+        now,
+    );
     Ok(map)
 }
 

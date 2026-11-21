@@ -19,6 +19,8 @@ pub struct Ctx<'a> {
     pub out: &'a mut dyn Write,
     /// Standard error.
     pub errw: &'a mut dyn Write,
+    /// Cache of [`Ctx::project_root`].
+    pub root: std::cell::OnceCell<std::path::PathBuf>,
 }
 
 impl Ctx<'_> {
@@ -103,7 +105,38 @@ impl Ctx<'_> {
         }
     }
 
-    /// Persistent ids of `items` of `file` (`file` already normalized), updating the map file.
+    /// Directory the reference-map paths (and the paths ids hash) are
+    /// relative to, so that ids do not depend on the cwd: the Git root, else
+    /// the folder holding the state directory (the cwd for the default one).
+    pub fn project_root(&self) -> std::path::PathBuf {
+        self.root
+            .get_or_init(|| {
+                let cwd = self.host.cwd();
+                let dir = config::git_root(self.host).unwrap_or_else(|| {
+                    let state =
+                        paths::normalize(&cwd.join(config::state_dir(self.host, &self.settings)));
+                    state
+                        .parent()
+                        .map_or(cwd.clone(), std::path::Path::to_path_buf)
+                });
+                paths::normalize(&dir)
+            })
+            .clone()
+    }
+
+    /// `file` (cwd-relative or absolute) as the reference map names it:
+    /// relative to [`Self::project_root`].
+    pub fn map_path(&self, file: &str) -> String {
+        let absolute = paths::normalize(&self.host.cwd().join(file));
+        paths::relative_to(&self.project_root(), &paths::slashes(&absolute))
+    }
+
+    /// Path the host resolves for a reference-map path.
+    pub fn resolve_map_path(&self, file: &str) -> String {
+        paths::slashes(&paths::normalize(&self.project_root().join(file)))
+    }
+
+    /// Persistent ids of `items` of `file` (cwd-relative or absolute), updating the map file.
     /// `complete`: `items` are every item of the file, so the entries of the
     /// file none of them adopts can be marked orphaned.
     pub fn assign_ids(
@@ -119,7 +152,8 @@ impl Ctx<'_> {
         let now = self.ids_now()?;
         let anns: Vec<_> = items.iter().map(|i| i.ann.clone()).collect();
         let clock = complete.then_some(now);
-        let assigned = refmap::assign_persistent_ids(file, text, &anns, &self.read_map()?, clock);
+        let key = self.map_path(file);
+        let assigned = refmap::assign_persistent_ids(&key, text, &anns, &self.read_map()?, clock);
         if let Some(map) = assigned.write {
             self.write_map(&self.maintain(map, now)?)?;
         }
@@ -142,10 +176,15 @@ impl Ctx<'_> {
         }
     }
 
-    /// Upkeep run whenever the map is written: entries of missing files are
+    /// Upkeep run whenever the map is written: entries of missing files (map
+    /// paths resolved from the project root) are
     /// marked orphaned, and orphans older than the TTL are dropped.
     fn maintain(&self, mut map: ReferenceMap, now: u64) -> Result<ReferenceMap> {
-        refmap::mark_missing_files(&mut map, |f| self.host.is_file(f), now);
+        refmap::mark_missing_files(
+            &mut map,
+            |f| self.host.is_file(&self.resolve_map_path(f)),
+            now,
+        );
         let ttl = self.ids_ttl_days()?;
         if ttl == 0 {
             return Ok(map);

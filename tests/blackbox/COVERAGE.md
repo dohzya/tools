@@ -21,7 +21,7 @@ Needs before starting: normalizers `wl-id`, `short-ts`, `iso-ts` (exist); `claud
 
 ## dz-review
 
-548 `parity` cases under `cases/dz-review/<group>/` recorded from the Deno reference, plus 70 `md ref`/`md resolve` MRFI cases under `cases/md/ref|resolve/` (these use the `dz-review-refs` fixture). Run: `tests/blackbox/run.sh --ref deno --tool dz-review`.
+547 `parity` cases under `cases/dz-review/<group>/` recorded from the Deno reference, plus 70 `md ref`/`md resolve` MRFI cases under `cases/md/ref|resolve/` (these use the `dz-review-refs` fixture). Run: `tests/blackbox/run.sh --ref deno --tool dz-review`.
 
 | Group        | Cases | What it pins                                                                                                                                                                                                        |
 | ------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,7 +35,7 @@ Needs before starting: normalizers `wl-id`, `short-ts`, `iso-ts` (exist); `claud
 | `agent`      | 91    | `list/inbox`, `show`, `respond`, `apply` (each annotation kind, `--replace`), `clean`, `diff`, `status`, error paths                                                                                                |
 | `ref`        | 86    | `ref check/list/show/snapshots` over ok/bad/stale/nested snapshot fixtures, `--json`, `--snapshot-lines`, `--ref`, target drift, target paths in a Git repo                                                         |
 | `review`     | 31    | Interactive `review`/`me review` driven through stdin (reply, ok, delete, apply, cancel, next, quit, help), `--list`                                                                                                |
-| `git`        | 40    | `diff`, `--git/--diff`, `--diff-conversations`, implicit file discovery in a git worktree, ignore files, state dir at the git root (repos built in `setup.sh` with fixed dates)                                     |
+| `git`        | 39    | `diff`, `--git/--diff`, `--diff-conversations`, implicit file discovery in a git worktree, ignore files, state dir at the git root (repos built in `setup.sh` with fixed dates)                                     |
 | `drift`      | 31    | `reference-map.json` persistence: id adoption after edits (typo, insert above, delete, swap, rename, duplicate), corrupt / foreign map, stamping, state-dir isolation                                               |
 | `global`     | 10    | `-C`, `--state-dir`, `DZ_REVIEW_STATE_DIR`, `DZ_REVIEW_IGNORE_FILE`, unknown command                                                                                                                                |
 | `md ref`     | 36    | MRFI generation (hangul/debug/base62, profiles, `--quote`), conversion between encodings, scalar-value columns, CRLF normalisation, errors                                                                          |

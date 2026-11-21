@@ -1,0 +1,12 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "cwd": "sub",
+  "args": [
+    "ids",
+    "purge",
+    "--dry-run"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec: ids purge resolves map paths from the project root: run from sub/, it finds sub/a.md and purges nothing live."
+}
