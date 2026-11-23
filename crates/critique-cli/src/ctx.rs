@@ -62,8 +62,42 @@ impl Ctx<'_> {
             ));
         }
         let text = self.host.read_to_string(&path)?;
-        serde_json::from_str(&text)
-            .map_err(|e| CliError(format!("Invalid agent session snapshot {path}: {e}")))
+        let snapshot: SessionSnapshot = serde_json::from_str(&text)
+            .map_err(|e| CliError(format!("Invalid agent session snapshot {path}: {e}")))?;
+        Ok(self.session_paths(snapshot, |p| self.rel(&self.resolve_map_path(p))))
+    }
+
+    /// Writes the session snapshot. Its paths (cwd-relative or absolute in
+    /// memory) are stored relative to [`Self::project_root`], like the
+    /// reference map, so that session commands work from any directory;
+    /// [`Self::read_session`] turns them back into cwd-relative paths.
+    pub fn write_session(&self, snapshot: &SessionSnapshot) -> Result<()> {
+        let stored = self.session_paths(snapshot.clone(), |p| self.map_path(p));
+        let dir = config::state_dir(self.host, &self.settings);
+        self.host.create_dir_all(&paths::slashes(&dir))?;
+        let mut text = serde_json::to_string_pretty(&stored).unwrap_or_default();
+        text.push('\n');
+        self.host.write(&self.session_path(), &text)?;
+        Ok(())
+    }
+
+    fn session_paths(
+        &self,
+        mut snapshot: SessionSnapshot,
+        convert: impl Fn(&str) -> String,
+    ) -> SessionSnapshot {
+        for f in &mut snapshot.files {
+            f.path = convert(&f.path);
+        }
+        for i in &mut snapshot.items {
+            i.file = convert(&i.file);
+        }
+        snapshot
+    }
+
+    /// Whether `a` and `b` (cwd-relative or absolute) name the same file.
+    pub fn same_file(&self, a: &str, b: &str) -> bool {
+        self.map_path(a) == self.map_path(b)
     }
 
     /// Reads a text file.

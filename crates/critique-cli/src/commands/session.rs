@@ -183,10 +183,7 @@ fn started_at(ctx: &Ctx<'_>) -> String {
 }
 
 fn write_snapshot(ctx: &Ctx<'_>, snapshot: &SessionSnapshot) -> Result<()> {
-    let dir = config::state_dir(ctx.host, &ctx.settings);
-    ctx.host.create_dir_all(&crate::paths::slashes(&dir))?;
-    ctx.host.write(&ctx.session_path(), &json_text(snapshot))?;
-    Ok(())
+    ctx.write_session(snapshot)
 }
 
 /// Stamps the files of a new snapshot and returns the snapshot of their state.
@@ -343,19 +340,19 @@ fn add_file(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
     let snapshot = ctx.read_session()?;
     let resolved = resolve_agent_files(ctx, &parsed.positional)?;
     let added = stamp_and_snapshot(ctx, &resolved)?;
-    let paths: Vec<&str> = added.files.iter().map(|f| f.path.as_str()).collect();
+    let added_file = |p: &str| added.files.iter().any(|f| ctx.same_file(&f.path, p));
     let merged = SessionSnapshot {
         files: snapshot
             .files
             .iter()
-            .filter(|f| !paths.contains(&f.path.as_str()))
+            .filter(|f| !added_file(&f.path))
             .cloned()
             .chain(added.files.iter().cloned())
             .collect(),
         items: snapshot
             .items
             .iter()
-            .filter(|i| !paths.contains(&i.file.as_str()))
+            .filter(|i| !added_file(&i.file))
             .cloned()
             .chain(added.items.iter().cloned())
             .collect(),
@@ -371,7 +368,7 @@ fn add_file(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
     Ok(())
 }
 
-fn count_modified(snapshot: &SessionSnapshot, state: &AgentState) -> usize {
+fn count_modified(ctx: &Ctx<'_>, snapshot: &SessionSnapshot, state: &AgentState) -> usize {
     snapshot
         .files
         .iter()
@@ -379,7 +376,7 @@ fn count_modified(snapshot: &SessionSnapshot, state: &AgentState) -> usize {
             state
                 .files
                 .iter()
-                .find(|c| c.path == f.path)
+                .find(|c| ctx.same_file(&c.path, &f.path))
                 .map(|c| &c.content_hash)
                 != Some(&f.content_hash)
         })
@@ -489,7 +486,7 @@ fn handoff(
             .iter()
             .filter(|f| !f.item_ids.is_empty())
             .count(),
-        files_modified: count_modified(snapshot, state),
+        files_modified: count_modified(ctx, snapshot, state),
         conversations_answered: count_answered(snapshot, state),
         cleanable_conversations: state
             .items
@@ -564,7 +561,7 @@ fn counters(h: &Handoff, with_annotated: bool) -> Vec<String> {
 
 fn restore_formats(ctx: &Ctx<'_>, snapshot: &SessionSnapshot, file_list: &[String]) -> Result<()> {
     for file in file_list {
-        let Some(snap) = snapshot.files.iter().find(|f| f.path == slash(file)) else {
+        let Some(snap) = snapshot.files.iter().find(|f| ctx.same_file(&f.path, file)) else {
             continue;
         };
         let format = match snap.timestamp_format.as_str() {
@@ -638,7 +635,7 @@ fn done(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
     let snapshot = ctx.read_session()?;
     let targets = target_files(ctx, &snapshot, &parsed.positional)?;
     let before = collect_state(ctx, &targets, true)?;
-    let modified = count_modified(&snapshot, &before);
+    let modified = count_modified(ctx, &snapshot, &before);
     let answered = count_answered(&snapshot, &before);
     restore_formats(ctx, &snapshot, &targets)?;
     let after = collect_state(ctx, &targets, true)?;
@@ -647,7 +644,11 @@ fn done(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
         if matches!(file.timestamp_format.as_str(), "mixed" | "none") {
             continue;
         }
-        let Some(current) = after.files.iter().find(|c| c.path == file.path) else {
+        let Some(current) = after
+            .files
+            .iter()
+            .find(|c| ctx.same_file(&c.path, &file.path))
+        else {
             continue;
         };
         if current.timestamp_format != file.timestamp_format {
@@ -1116,10 +1117,14 @@ fn write_deleted(ctx: &Ctx<'_>, targets: &[Located]) -> Result<()> {
 fn rollback(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
     let snapshot = ctx.read_session()?;
     let close = parsed.positional.is_empty();
-    let wanted: Vec<String> = parsed.positional.iter().map(|f| slash(f)).collect();
     let mut rolled = Vec::new();
     for file in &snapshot.files {
-        if !close && !wanted.contains(&file.path) {
+        if !close
+            && !parsed
+                .positional
+                .iter()
+                .any(|f| ctx.same_file(f, &file.path))
+        {
             continue;
         }
         let Some(original) = &file.original_content else {
