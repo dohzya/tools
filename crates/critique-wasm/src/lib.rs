@@ -294,12 +294,15 @@ struct ReferenceTarget {
     path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     line_range: Option<LineRangeView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_id: Option<String>,
     canonical: String,
 }
 
-/// `[{ start, end, path, lineRange?, canonical }]` of every reference target
-/// of `text`, in order, as JSON: UTF-16 range of the target, its file as
-/// written, its lines (absent when invalid) and its canonical form.
+/// `[{ start, end, path, lineRange?, reviewId?, canonical }]` of every
+/// reference target of `text`, in order, as JSON: UTF-16 range of the target,
+/// its file as written (empty for a bare `!id`), its lines (absent when
+/// invalid or none), its `!id` review-id hint and its canonical form.
 #[wasm_bindgen(js_name = referenceTargets)]
 pub fn reference_targets(text: &str) -> String {
     let references = refs::collect_references(text);
@@ -314,6 +317,7 @@ pub fn reference_targets(text: &str) -> String {
                 start: r.start,
                 end: r.end,
             }),
+            review_id: target.review_id.clone(),
             canonical: refs::format_target(target).0,
         })
         .collect();
@@ -794,6 +798,25 @@ mod spans_tests {
                     "canonical": "é.md:2-3~abc",
                 },
                 {"start": 28, "end": 32, "path": "b.md", "canonical": "b.md"},
+            ])
+        );
+    }
+
+    #[test]
+    fn reference_targets_expose_their_review_id() {
+        let text = "<!-- ref: a.md:3!Dx5i; !rvw_x -->";
+        assert_eq!(
+            parse(&reference_targets(text)),
+            serde_json::json!([
+                {
+                    "start": 10,
+                    "end": 21,
+                    "path": "a.md",
+                    "lineRange": {"start": 3, "end": 3},
+                    "reviewId": "Dx5i",
+                    "canonical": "a.md:3!Dx5i",
+                },
+                {"start": 23, "end": 29, "path": "", "reviewId": "rvw_x", "canonical": "!rvw_x"},
             ])
         );
     }

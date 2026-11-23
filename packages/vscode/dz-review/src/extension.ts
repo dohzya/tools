@@ -2638,7 +2638,13 @@ async function provideReferenceHover(
 ): Promise<vscode.Hover | undefined> {
   const target = findReferenceTargetAt(document, position);
   if (!target?.lineRange) {
-    return undefined;
+    return target?.reviewId === undefined ? undefined : new vscode.Hover(
+      new vscode.MarkdownString(`**${target.canonical}**`),
+      new vscode.Range(
+        document.positionAt(target.start),
+        document.positionAt(target.end),
+      ),
+    );
   }
 
   const targetFile = resolveReferenceTargetFile(document, target);

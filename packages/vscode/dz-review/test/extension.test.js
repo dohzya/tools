@@ -1353,6 +1353,21 @@ test("shows referenced passage on ref hover", async () => {
   }
 });
 
+test("shows the review-id hint of a ref without lines on hover", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor("<!-- ref: !Dx5iWD -->\n", {
+    line: 0,
+    character: 12,
+  });
+
+  const hover = await harness.api.provideReviewHover(editor.document, {
+    line: 0,
+    character: 12,
+  });
+
+  assert.match(hover.contents.value, /\*\*!Dx5iWD\*\*/);
+});
+
 test("shows referenced HTML conversation text on ref hover", async () => {
   const harness = createHarness();
   const dir = fs.mkdtempSync(path.join(__dirname, "ref-hover-comment-"));

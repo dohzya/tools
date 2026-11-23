@@ -600,9 +600,17 @@ fn dismiss(ctx: &Ctx<'_>, snapshot: &mut SessionSnapshot, input: &[String]) -> R
 
 /// Unique id of `all` matching `input` (see [`matches_id`]).
 pub(crate) fn resolve_prefix(input: &str, all: &[String]) -> Option<String> {
-    let wanted = input.to_lowercase();
-    let matches: Vec<&String> = all.iter().filter(|id| matches_id(id, &wanted)).collect();
+    let matches = matching_ids(input, all);
     (matches.len() == 1).then(|| matches[0].clone())
+}
+
+/// Ids of `all` matching `input` (see [`matches_id`]).
+pub(crate) fn matching_ids(input: &str, all: &[String]) -> Vec<String> {
+    let wanted = input.to_lowercase();
+    all.iter()
+        .filter(|id| matches_id(id, &wanted))
+        .cloned()
+        .collect()
 }
 
 /// `wanted` (lowercase) is a prefix of `id`, with or without `rvw_`. Display

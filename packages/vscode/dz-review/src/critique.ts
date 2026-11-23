@@ -193,12 +193,14 @@ const referenceTargetsSchema = z.array(z.object({
   end: z.number(),
   path: z.string(),
   lineRange: z.optional(z.object({ start: z.number(), end: z.number() })),
+  reviewId: z.optional(z.string()),
   canonical: z.string(),
 }));
 
 /**
  * A target of a `ref` statement: UTF-16 range in the document, file as
- * written, 1-based lines (absent when invalid), canonical form.
+ * written (empty for a bare `!id`), 1-based lines (absent when invalid or
+ * none), `!id` review-id hint, canonical form.
  */
 export type ReferenceTarget = z.infer<typeof referenceTargetsSchema>[number];
 

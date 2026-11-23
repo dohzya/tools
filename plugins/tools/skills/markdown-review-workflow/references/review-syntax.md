@@ -75,8 +75,9 @@ Target paths resolve like this (every `ref` command; `ref list --json` shows the
 
 Targets may combine hints:
 
-- `~<mrfi>` is an MRFI (Markdown Robust Fragment Identifier): durable evidence about the passage that lets tools find it again after the target document changed. Generate it with `md ref <file> <startLine:startColumn-endLine:endColumn>`; it comes in the compact forms (`~떪딙낀...` Hangul by default, or base62 with `--format base62`) or the readable debug form (`--format debug`), e.g. `~{v0;r=82:1-82:63;fh=xxh64:34mytuNs;hh=smh64:4aee9a82fd91f407}` (`--profile min`). Copy it verbatim after the line range. Anything after `~` that is not a valid MRFI (for example a bare id like `~GdwjSq`, the old dz-review syntax, or the `rvw_...` id of a review item, which is a different thing) is rejected by `ref check` like any invalid reference.
+- `~<mrfi>` is an MRFI (Markdown Robust Fragment Identifier): durable evidence about the passage that lets tools find it again after the target document changed. Generate it with `md ref <file> <startLine:startColumn-endLine:endColumn>`; it comes in the compact forms (`~떪딙낀...` Hangul by default, or base62 with `--format base62`) or the readable debug form (`--format debug`), e.g. `~{v0;r=82:1-82:63;fh=xxh64:34mytuNs;hh=smh64:4aee9a82fd91f407}` (`--profile min`). Copy it verbatim after the line range. Anything after `~` that is not a valid MRFI (for example a bare id like `~GdwjSq`, the old dz-review syntax) is rejected by `ref check` like any invalid reference; a review item id goes after `!` (below).
 - `^stable-id` is a stable passage id defined in the target document with `<!-- ^stable-id -->`.
+- `!<review-id>` names a review item: `source.md:82!rvw_5SUMpH`, `source.md!5SUMpH` (no line range needed), or a bare `!5SUMpH` for an item of the document holding the reference. Any unique prefix of the id works (case-insensitive, with or without `rvw_`), such as the short id shown by `critique list`. `critique ref check` reports an unknown or ambiguous id, and an id that belongs to another file than the target (naming that file). With a line range, put `!` after the lines; without one, the last `!` followed by id characters ends the path.
 
 References can be embedded in a conversation message:
 
@@ -98,7 +99,7 @@ Refs may carry source snapshots using labelled delimiters:
 -->
 ```
 
-Nested snapshots are valid when labels differ. `dz-review ref check` rejects duplicate nested labels, missing files, invalid targets, missing `^` ids, invalid `~` MRFIs, and stale snapshots. Snapshot comparison ignores delimiter-label changes. Generated snapshots are limited to 10 source lines by default; use `dz-review ref show --snapshot-lines <count>` to change the limit, or `--snapshot-lines 0` for unlimited snapshots.
+Nested snapshots are valid when labels differ. `dz-review ref check` rejects duplicate nested labels, missing files, invalid targets, missing `^` ids, invalid `~` MRFIs, missing, ambiguous or misplaced `!` review ids, and stale snapshots. Snapshot comparison ignores delimiter-label changes. Generated snapshots are limited to 10 source lines by default; use `dz-review ref show --snapshot-lines <count>` to change the limit, or `--snapshot-lines 0` for unlimited snapshots.
 
 Use `dz-review ref snapshots [file...]` to print only snapshot blocks with a short provenance header. Add repeated `--ref <selector>` filters to keep only specific refs; selectors match the source location (`doc.md:12`), target location (`source.md:82`), or snapshot label (`rFZEOtB`). `ref snapshots` also accepts `--snapshot-lines <count>`.
 

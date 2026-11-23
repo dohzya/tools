@@ -35,7 +35,7 @@ pub struct Target {
     pub path: String,
     /// Source text of the target.
     pub raw: String,
-    /// `~id` of a review item.
+    /// `!id` of a review item (any unique prefix of its id).
     pub review_id: Option<String>,
     /// Inline snapshot.
     pub snapshot: Option<Snapshot>,
@@ -219,23 +219,24 @@ pub fn format_line_range(range: LineRange) -> String {
 
 /// `(canonical, location)` of a target.
 pub fn format_target(target: &Target) -> (String, String) {
-    let suffix = format!(
-        "{}{}{}",
-        target.mrfi.as_deref().unwrap_or(""),
-        target
-            .review_id
-            .as_ref()
-            .map_or(String::new(), |r| format!("~{r}")),
-        target
-            .stable_id
-            .as_ref()
-            .map_or(String::new(), |r| format!("^{r}"))
+    let opt =
+        |v: &Option<String>, mark: &str| v.as_ref().map_or(String::new(), |v| format!("{mark}{v}"));
+    let lines = target
+        .line_range
+        .map_or(String::new(), |r| format!(":{}", format_line_range(r)));
+    let mrfi = target.mrfi.as_deref().unwrap_or("");
+    let review = opt(&target.review_id, "!");
+    let canonical = format!(
+        "{}{lines}{mrfi}{review}{}",
+        target.path,
+        opt(&target.stable_id, "^")
     );
+    // Without lines, the review id is what locates the target.
     let location = match target.line_range {
-        Some(r) => format!("{}:{}", target.path, format_line_range(r)),
-        None => target.path.clone(),
+        Some(_) => format!("{}{lines}", target.path),
+        None => format!("{}{review}", target.path),
     };
-    (format!("{location}{suffix}"), location)
+    (canonical, location)
 }
 
 fn replace_label_runs(value: &str, open: bool) -> String {
@@ -287,7 +288,7 @@ fn parse_mrfi_target(value: &str) -> Option<String> {
     let rest = &value[start + 1..];
     let n: usize = rest
         .chars()
-        .take_while(|c| !is_js_whitespace(*c) && !matches!(c, '^' | '~' | '{' | ':'))
+        .take_while(|c| !is_js_whitespace(*c) && !matches!(c, '^' | '~' | '{' | ':' | '!'))
         .map(char::len_utf8)
         .sum();
     (n > 0).then(|| value[start..start + 1 + n].to_string())
@@ -299,19 +300,28 @@ struct Ids {
     stable_id: Option<String>,
 }
 
+/// `~mrfi`, `!review-id` and `^stable-id` hints of `value`. `~` is only an
+/// MRFI: a `~{...}` debug block is skipped whole (its keys may start with `!`).
 fn parse_target_ids(value: &str) -> Ids {
     let mrfi = parse_mrfi_target(value);
     let (mut review_id, mut stable_id) = (None, None);
     let b = value.as_bytes();
     let mut i = 0;
     while i < b.len() {
-        if (b[i] == b'~' || b[i] == b'^') && b.get(i + 1).is_some_and(|&c| is_label_char(c)) {
+        if b[i..].starts_with(b"~{") {
+            i = b[i..]
+                .iter()
+                .position(|&c| c == b'}')
+                .map_or(b.len(), |k| i + k + 1);
+        } else if matches!(b[i], b'~' | b'^' | b'!')
+            && b.get(i + 1).is_some_and(|&c| is_label_char(c))
+        {
             let n = b[i + 1..].iter().take_while(|&&c| is_label_char(c)).count();
             let id = value[i + 1..i + 1 + n].to_string();
-            if b[i] == b'~' && mrfi.is_none() {
-                review_id = Some(id);
-            } else if b[i] == b'^' {
-                stable_id = Some(id);
+            match b[i] {
+                b'!' => review_id = Some(id),
+                b'^' => stable_id = Some(id),
+                _ => {}
             }
             i += 1 + n;
         } else {
@@ -325,11 +335,25 @@ fn parse_target_ids(value: &str) -> Ids {
     }
 }
 
+/// Offset of the `!` of a target without lines whose path is followed by a
+/// review id: the last `!` followed by an id, then the end or another hint.
+/// Any other `!` belongs to the path.
+fn review_hint_start(spec: &str) -> Option<usize> {
+    let bang = spec.rfind('!')?;
+    let tail = &spec[bang + 1..];
+    let n = tail.bytes().take_while(|&c| is_label_char(c)).count();
+    let ends = tail[n..]
+        .chars()
+        .next()
+        .is_none_or(|c| matches!(c, '~' | '^' | '{') || is_js_whitespace(c));
+    (n > 0 && ends).then_some(bang)
+}
+
 fn has_line_terminator(s: &str) -> bool {
     s.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
 }
 
-/// `^(.+?):((?:L?\d+)(?:-L?\d+)?)(?=$|[~^\s{])(.*)?$` -> (path, spec, rest).
+/// `^(.+?):((?:L?\d+)(?:-L?\d+)?)(?=$|[~^!\s{])(.*)?$` -> (path, spec, rest).
 fn match_target_spec(spec: &str) -> Option<(&str, &str, &str)> {
     for (colon, _) in spec.match_indices(':') {
         let path = &spec[..colon];
@@ -361,7 +385,7 @@ fn match_target_spec(spec: &str) -> Option<(&str, &str, &str)> {
             || spec[k..]
                 .chars()
                 .next()
-                .is_some_and(|c| matches!(c, '~' | '^' | '{') || is_js_whitespace(c));
+                .is_some_and(|c| matches!(c, '~' | '^' | '!' | '{') || is_js_whitespace(c));
         let rest = &spec[k..];
         if ok && !has_line_terminator(rest) {
             return Some((path, &spec[colon + 1..k], rest));
@@ -405,6 +429,18 @@ fn parse_target(raw: &str) -> Target {
             line_range: Some(line_range),
             mrfi: ids.mrfi,
             path: js_trim(path).to_string(),
+            raw: raw.to_string(),
+            review_id: ids.review_id,
+            snapshot,
+            stable_id: ids.stable_id,
+        };
+    }
+    if let Some(bang) = review_hint_start(spec) {
+        let ids = parse_target_ids(&spec[bang..]);
+        return Target {
+            line_range: None,
+            mrfi: ids.mrfi,
+            path: js_trim(&spec[..bang]).to_string(),
             raw: raw.to_string(),
             review_id: ids.review_id,
             snapshot,
@@ -727,6 +763,51 @@ mod tests {
         );
         assert_eq!(parse_line_range("8-L10"), None);
         assert_eq!(parse_line_range("9-3"), None);
+    }
+
+    #[test]
+    fn review_id_hint() {
+        let ids = |raw: &str| {
+            let t = parse_target(raw);
+            (
+                t.path,
+                t.line_range.map(|r| (r.start, r.end)),
+                t.mrfi,
+                t.review_id,
+                t.stable_id,
+            )
+        };
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(
+            ids("source.md:82!rvw_x"),
+            ("source.md".into(), Some((82, 82)), None, s("rvw_x"), None)
+        );
+        assert_eq!(
+            ids("source.md:3-4~abc!x^st"),
+            ("source.md".into(), Some((3, 4)), s("~abc"), s("x"), s("st"))
+        );
+        assert_eq!(
+            ids("source.md!rvw_x^st"),
+            ("source.md".into(), None, None, s("rvw_x"), s("st"))
+        );
+        assert_eq!(ids("!x"), (String::new(), None, None, s("x"), None));
+        // A `!` that does not end the path is part of it.
+        assert_eq!(
+            ids("a!b.md:3"),
+            ("a!b.md".into(), Some((3, 3)), None, None, None)
+        );
+        assert_eq!(ids("a!b.md").3, None);
+        // Debug MRFI keys may start with `!`: not a review id.
+        assert_eq!(ids("a.md:1~{v0;!k=1}").3, None);
+        assert_eq!(ids("a.md:1 떪!x").3, s("x"));
+        // `~` is only an MRFI.
+        assert_eq!(ids("a.md:3~~x").3, None);
+        let (canonical, _) = format_target(&parse_target("a.md:3~abc!x^st"));
+        assert_eq!(canonical, "a.md:3~abc!x^st");
+        assert_eq!(format_target(&parse_target("!x")).0, "!x");
+        // Without lines, the id is what locates the target.
+        assert_eq!(format_target(&parse_target("a.md!x^st")).1, "a.md!x");
+        assert_eq!(format_target(&parse_target("!x")).1, "!x");
     }
 
     #[test]

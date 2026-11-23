@@ -114,10 +114,13 @@ fn versioned(key: &str, value: &Value) -> String {
 }
 
 /// `./x` and `../x` are file-relative; other relative paths are relative to
-/// the git root (else to the file).
+/// the git root (else to the file). No path (`!id`): the file itself.
 fn target_file(ctx: &Ctx<'_>, source: &str, path: &str, git_root: Option<&Path>) -> String {
     let cwd = ctx.host.cwd();
     let abs = |p: &Path| paths::slashes(&paths::normalize(&cwd.join(p)));
+    if path.is_empty() {
+        return abs(Path::new(source));
+    }
     if Path::new(path).is_absolute() {
         return path.to_string();
     }
@@ -242,12 +245,49 @@ fn snapshot_matches_excerpt(snapshot: &str, excerpt: &str) -> bool {
         == refs::normalize_snapshot_content(&excerpt_lines[..prefix.len()].join("\n"))
 }
 
-fn review_id_exists(ctx: &Ctx<'_>, file: &str, text: &str, review_id: &str) -> Result<bool> {
+/// Where a review-id hint points.
+enum ReviewIdOwner {
+    /// An item of the target file.
+    Target,
+    /// An item of another file (its map path).
+    Other(String),
+    /// Several ids match.
+    Ambiguous,
+    Missing,
+}
+
+/// Resolves `review_id` like the other commands (unique prefix, see
+/// [`crate::commands::session::matching_ids`]) over the ids of the project:
+/// those of the target `file` (assigned now, so they are current) and the
+/// live entries of the reference map for the other files. Orphaned entries
+/// are left out: their item is gone.
+fn review_id_owner(
+    ctx: &Ctx<'_>,
+    file: &str,
+    text: &str,
+    review_id: &str,
+) -> Result<ReviewIdOwner> {
     let items = review::collect_review_items(text, false, review::Filter::All);
-    // Keyed like `list`, by the cwd-relative path: ids hash the path, and an
-    // absolute one would mint other ids (and a second map entry).
-    let assigned = ctx.assign_ids(&ctx.rel(file), text, &items, true)?;
-    Ok(crate::commands::session::resolve_prefix(review_id, &assigned).is_some())
+    let assigned = ctx.assign_ids(file, text, &items, true)?;
+    let key = ctx.map_path(file);
+    let mut owners: Vec<(String, String)> =
+        assigned.into_iter().map(|id| (id, key.clone())).collect();
+    for (id, entry) in &ctx.read_map()?.entries.0 {
+        if entry.orphaned_at.is_none() && entry.file != key && !owners.iter().any(|(o, _)| o == id)
+        {
+            owners.push((id.clone(), entry.file.clone()));
+        }
+    }
+    let ids: Vec<String> = owners.iter().map(|(id, _)| id.clone()).collect();
+    let matches = crate::commands::session::matching_ids(review_id, &ids);
+    Ok(match matches.as_slice() {
+        [] => ReviewIdOwner::Missing,
+        [id] => match owners.iter().find(|(o, _)| o == id) {
+            Some((_, f)) if *f != key => ReviewIdOwner::Other(f.clone()),
+            _ => ReviewIdOwner::Target,
+        },
+        _ => ReviewIdOwner::Ambiguous,
+    })
 }
 
 struct Issue<'a> {
@@ -276,7 +316,8 @@ fn collect_issues<'a>(ctx: &Ctx<'_>, located: &'a [Located]) -> Result<Vec<Issue
                 located: item,
                 target: Some(target),
             };
-            if target.line_range.is_none() {
+            // A review id names its item: lines are optional then.
+            if target.line_range.is_none() && target.review_id.is_none() {
                 issues.push(issue("invalid-target", "invalid target".into()));
                 continue;
             }
@@ -294,13 +335,22 @@ fn collect_issues<'a>(ctx: &Ctx<'_>, located: &'a [Located]) -> Result<Vec<Issue
                 issues.push(issue("invalid-mrfi", format!("invalid MRFI reference {m}")));
             }
             let text = ctx.read_file(&path)?;
-            if let Some(r) = &target.review_id
-                && !review_id_exists(ctx, &path, &text, r)?
-            {
-                issues.push(issue(
-                    "missing-review-id",
-                    format!("missing review id ~{r}"),
-                ));
+            if let Some(r) = &target.review_id {
+                match review_id_owner(ctx, &path, &text, r)? {
+                    ReviewIdOwner::Target => {}
+                    ReviewIdOwner::Other(file) => issues.push(issue(
+                        "review-id-in-other-file",
+                        format!("review id !{r} belongs to {file}"),
+                    )),
+                    ReviewIdOwner::Ambiguous => issues.push(issue(
+                        "ambiguous-review-id",
+                        format!("ambiguous review id !{r}"),
+                    )),
+                    ReviewIdOwner::Missing => issues.push(issue(
+                        "missing-review-id",
+                        format!("missing review id !{r}"),
+                    )),
+                }
             }
             if let Some(s) = &target.stable_id
                 && !refs::collect_reference_ids(&text).contains(s)

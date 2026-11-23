@@ -1,1 +1,1 @@
-See <!-- ref: source.md:3~~Zzzzzzz -->.
+See <!-- ref: source.md:3!Zzzzzzz -->.

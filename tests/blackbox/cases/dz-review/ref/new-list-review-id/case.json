@@ -1,0 +1,16 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-ref-review-id",
+  "args": [
+    "ref",
+    "list",
+    "display.md",
+    "norange.md",
+    "bare-other.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/*"
+  ],
+  "behavior": "new-spec",
+  "note": "Review-id hint: a target without lines is located by its !<id> (source.md!<id>, or !<id> for the document holding the reference), so ref list shows it; with lines, the location stays file:lines. The Deno tool had no such syntax."
+}
