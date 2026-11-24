@@ -290,6 +290,15 @@ fn review_id_owner(
     })
 }
 
+/// Target file as written, or the document holding a bare `!id`.
+fn shown_path(located: &Located, target: &Target) -> String {
+    if target.path.is_empty() {
+        slash(&located.file)
+    } else {
+        target.path.clone()
+    }
+}
+
 struct Issue<'a> {
     kind: &'static str,
     message: String,
@@ -350,10 +359,18 @@ fn collect_issues<'a>(ctx: &Ctx<'_>, located: &'a [Located]) -> Result<Vec<Issue
                         "ambiguous-review-id",
                         format!("ambiguous review id !{r}"),
                     )),
-                    ReviewIdOwner::Missing => issues.push(issue(
-                        "missing-review-id",
-                        format!("missing review id !{r}"),
-                    )),
+                    // Only ids of the target and of the map are known: an
+                    // item of a file never listed reads as missing.
+                    ReviewIdOwner::Missing => {
+                        let (program, file) = (ctx.program(), shown_path(item, target));
+                        issues.push(issue(
+                            "missing-review-id",
+                            format!(
+                                "missing review id !{r} (not in {file} nor in the project id \
+                                 map; run {program} list <file> on the file holding it)"
+                            ),
+                        ));
+                    }
                 }
             }
             if let Some(s) = &target.stable_id
