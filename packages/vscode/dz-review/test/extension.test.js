@@ -1353,6 +1353,29 @@ test("shows referenced passage on ref hover", async () => {
   }
 });
 
+test("resolves an escaped marker in a ref path on hover", async () => {
+  const harness = createHarness();
+  const dir = fs.mkdtempSync(path.join(__dirname, "ref-hover-escape-"));
+  fs.writeFileSync(path.join(dir, "a!b.md"), "one\ntwo\n");
+  const editor = harness.createEditor("<!-- ref: a\\!b.md:2 -->\n", {
+    line: 0,
+    character: 12,
+  });
+  editor.document.uri = { fsPath: path.join(dir, "doc.md") };
+  editor.document.fileName = path.join(dir, "doc.md");
+
+  try {
+    const hover = await harness.api.provideReviewHover(editor.document, {
+      line: 0,
+      character: 12,
+    });
+
+    assert.match(hover.contents.value, /> two/);
+  } finally {
+    fs.rmSync(dir, { force: true, recursive: true });
+  }
+});
+
 test("shows the review-id hint of a ref without lines on hover", async () => {
   const harness = createHarness();
   const editor = harness.createEditor("<!-- ref: !Dx5iWD -->\n", {

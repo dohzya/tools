@@ -31,8 +31,10 @@ pub struct Target {
     pub line_range: Option<LineRange>,
     /// `~...` locator.
     pub mrfi: Option<String>,
-    /// File.
+    /// File, with its escapes resolved (`a\!b.md` names `a!b.md`).
     pub path: String,
+    /// File as written (escapes kept), for the canonical form.
+    pub written_path: String,
     /// Source text of the target.
     pub raw: String,
     /// `!id` of a review item (any unique prefix of its id).
@@ -231,13 +233,13 @@ pub fn format_target(target: &Target) -> (String, String) {
     let review = opt(&target.review_id, "!");
     let canonical = format!(
         "{}{lines}{mrfi}{review}{}",
-        target.path,
+        target.written_path,
         opt(&target.stable_id, "^")
     );
     // Without lines, the review id is what locates the target.
     let location = match target.line_range {
-        Some(_) => format!("{}{lines}", target.path),
-        None => format!("{}{review}", target.path),
+        Some(_) => format!("{}{lines}", target.written_path),
+        None => format!("{}{review}", target.written_path),
     };
     (canonical, location)
 }
@@ -365,11 +367,42 @@ fn parse_target_ids(value: &str) -> (Ids, Option<String>) {
     )
 }
 
+/// Characters a backslash escapes in a target path: the target markers.
+fn is_escapable(c: u8) -> bool {
+    matches!(c, b'\\' | b'!' | b'~' | b'^' | b';')
+}
+
+/// `path` without the backslashes that escape a marker; any other
+/// backslash (`C:\foo`) is kept.
+fn unescape_path(path: &str) -> String {
+    let b = path.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && b.get(i + 1).is_some_and(|&c| is_escapable(c)) {
+            i += 1;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| path.to_string())
+}
+
 /// Offset of the `!` of a target without lines whose path is followed by a
-/// review id: the last `!` followed by an id, then the end or another hint.
-/// Any other `!` belongs to the path.
+/// review id: the last unescaped `!` followed by an id, then the end or
+/// another hint. Any other `!` belongs to the path.
 fn review_hint_start(spec: &str) -> Option<usize> {
-    let bang = spec.rfind('!')?;
+    let b = spec.as_bytes();
+    let (mut bang, mut i) = (None, 0);
+    while i < b.len() {
+        match b[i] {
+            b'\\' if b.get(i + 1).is_some_and(|&c| is_escapable(c)) => i += 1,
+            b'!' => bang = Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    let bang = bang?;
     let tail = &spec[bang + 1..];
     let n = tail.bytes().take_while(|&c| is_label_char(c)).count();
     let ends = tail[n..]
@@ -454,7 +487,8 @@ fn parse_target(raw: &str) -> Target {
     let target = |line_range, path: &str, ids: Ids, unparsed| Target {
         line_range,
         mrfi: ids.mrfi,
-        path: js_trim(path).to_string(),
+        path: unescape_path(js_trim(path)),
+        written_path: js_trim(path).to_string(),
         raw: raw.to_string(),
         review_id: ids.review_id,
         snapshot: snapshot.clone(),
@@ -864,6 +898,29 @@ mod tests {
         ] {
             assert_eq!(parse_target(ok).unparsed, None, "{ok}");
         }
+    }
+
+    #[test]
+    fn escaped_markers_in_paths() {
+        let t = parse_target(r"a\!b.md:3");
+        assert_eq!(
+            (t.path.as_str(), t.written_path.as_str()),
+            ("a!b.md", r"a\!b.md")
+        );
+        assert_eq!(format_target(&t).0, r"a\!b.md:3");
+        let t = parse_target(r"a\!b.md!x");
+        assert_eq!(
+            (t.path.as_str(), t.review_id.as_deref()),
+            ("a!b.md", Some("x"))
+        );
+        // Only the escaped `!` is literal: it is not the review-id hint.
+        assert_eq!(parse_target(r"a.md\!x").review_id, None);
+        assert_eq!(parse_target(r"a\\b\~c\^d.md:1").path, r"a\b~c^d.md");
+        // A backslash before anything else stays.
+        assert_eq!(parse_target(r"C:\foo.md:1").path, r"C:\foo.md");
+        let refs = collect_references(r"<!-- ref: a\;b.md:1; c.md:2 -->");
+        let paths: Vec<_> = refs[0].targets.iter().map(|t| t.path.as_str()).collect();
+        assert_eq!(paths, ["a;b.md", "c.md"]);
     }
 
     #[test]

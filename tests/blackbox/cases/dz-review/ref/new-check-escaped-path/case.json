@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-ref-review-id",
+  "args": [
+    "ref",
+    "check",
+    "escaped.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/*"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (decided 2026-11-24): a backslash escapes a target marker (! ~ ^ ; or a backslash) in a ref target path: bang\\!name.md names the file bang!name.md; the path is resolved unescaped and displayed as written. The Deno tool had no escapes."
+}

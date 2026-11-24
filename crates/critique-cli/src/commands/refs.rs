@@ -295,7 +295,7 @@ fn shown_path(located: &Located, target: &Target) -> String {
     if target.path.is_empty() {
         slash(&located.file)
     } else {
-        target.path.clone()
+        target.written_path.clone()
     }
 }
 
@@ -338,7 +338,7 @@ fn collect_issues<'a>(ctx: &Ctx<'_>, located: &'a [Located]) -> Result<Vec<Issue
             if !ctx.host.exists(&path) {
                 issues.push(issue(
                     "missing-file",
-                    format!("missing file {}", target.path),
+                    format!("missing file {}", target.written_path),
                 ));
                 continue;
             }

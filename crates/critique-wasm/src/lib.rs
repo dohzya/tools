@@ -301,8 +301,9 @@ struct ReferenceTarget {
 
 /// `[{ start, end, path, lineRange?, reviewId?, canonical }]` of every
 /// reference target of `text`, in order, as JSON: UTF-16 range of the target,
-/// its file as written (empty for a bare `!id`), its lines (absent when
-/// invalid or none), its `!id` review-id hint and its canonical form.
+/// its file with escapes resolved (`a\!b.md` is `a!b.md`; empty for a bare
+/// `!id`), its lines (absent when invalid or none), its `!id` review-id hint
+/// and its canonical form (path as written).
 #[wasm_bindgen(js_name = referenceTargets)]
 pub fn reference_targets(text: &str) -> String {
     let references = refs::collect_references(text);
@@ -819,6 +820,13 @@ mod spans_tests {
                 {"start": 23, "end": 29, "path": "", "reviewId": "rvw_x", "canonical": "!rvw_x"},
             ])
         );
+    }
+
+    #[test]
+    fn reference_targets_resolve_escapes_in_the_path_only() {
+        let targets = parse(&reference_targets(r"<!-- ref: a\!b.md:3 -->"));
+        assert_eq!(targets[0]["path"], "a!b.md");
+        assert_eq!(targets[0]["canonical"], r"a\!b.md:3");
     }
 
     #[test]

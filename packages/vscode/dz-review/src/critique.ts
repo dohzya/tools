@@ -198,9 +198,9 @@ const referenceTargetsSchema = z.array(z.object({
 }));
 
 /**
- * A target of a `ref` statement: UTF-16 range in the document, file as
- * written (empty for a bare `!id`), 1-based lines (absent when invalid or
- * none), `!id` review-id hint, canonical form.
+ * A target of a `ref` statement: UTF-16 range in the document, file with
+ * its escapes resolved (empty for a bare `!id`), 1-based lines (absent when
+ * invalid or none), `!id` review-id hint, canonical form (path as written).
  */
 export type ReferenceTarget = z.infer<typeof referenceTargetsSchema>[number];
 
