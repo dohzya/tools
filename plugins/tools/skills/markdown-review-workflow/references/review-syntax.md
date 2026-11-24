@@ -99,7 +99,7 @@ Refs may carry source snapshots using labelled delimiters:
 -->
 ```
 
-Nested snapshots are valid when labels differ. `dz-review ref check` rejects duplicate nested labels, missing files, invalid targets, missing `^` ids, invalid `~` MRFIs, missing, ambiguous or misplaced `!` review ids, and stale snapshots. Snapshot comparison ignores delimiter-label changes. Generated snapshots are limited to 10 source lines by default; use `dz-review ref show --snapshot-lines <count>` to change the limit, or `--snapshot-lines 0` for unlimited snapshots.
+Nested snapshots are valid when labels differ. `dz-review ref check` rejects duplicate nested labels, missing files, invalid targets, missing `^` ids, invalid `~` MRFIs, missing, ambiguous or misplaced `!` review ids, text left after a target that is not a hint, and stale snapshots. Snapshot comparison ignores delimiter-label changes. Generated snapshots are limited to 10 source lines by default; use `dz-review ref show --snapshot-lines <count>` to change the limit, or `--snapshot-lines 0` for unlimited snapshots.
 
 Use `dz-review ref snapshots [file...]` to print only snapshot blocks with a short provenance header. Add repeated `--ref <selector>` filters to keep only specific refs; selectors match the source location (`doc.md:12`), target location (`source.md:82`), or snapshot label (`rFZEOtB`). `ref snapshots` also accepts `--snapshot-lines <count>`.
 

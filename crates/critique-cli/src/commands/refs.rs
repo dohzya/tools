@@ -318,7 +318,11 @@ fn collect_issues<'a>(ctx: &Ctx<'_>, located: &'a [Located]) -> Result<Vec<Issue
             };
             // A review id names its item: lines are optional then.
             if target.line_range.is_none() && target.review_id.is_none() {
-                issues.push(issue("invalid-target", "invalid target".into()));
+                let message = target.unparsed.as_ref().map_or_else(
+                    || "invalid target".to_string(),
+                    |u| format!("invalid target: unexpected text \"{u}\""),
+                );
+                issues.push(issue("invalid-target", message));
                 continue;
             }
             let path = target_file(ctx, &item.file, &target.path, git_root.as_deref());

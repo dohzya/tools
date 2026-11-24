@@ -41,6 +41,9 @@ pub struct Target {
     pub snapshot: Option<Snapshot>,
     /// `^id` anchor.
     pub stable_id: Option<String>,
+    /// Text after the lines that is no hint (from its first character): the
+    /// target is then invalid (no lines, no hints).
+    pub unparsed: Option<String>,
 }
 
 /// A `ref` statement and where it sits (byte offsets).
@@ -279,6 +282,11 @@ fn normalize_labels_and_space(value: &str) -> String {
     crate::ids::collapse_whitespace(&normalize_snapshot_labels(value))
 }
 
+/// Characters that end a compact MRFI.
+fn is_mrfi_stop(c: char) -> bool {
+    matches!(c, '^' | '~' | '{' | ':' | '!')
+}
+
 fn parse_mrfi_target(value: &str) -> Option<String> {
     let start = value.find('~')?;
     if value[start..].starts_with("~{") {
@@ -288,7 +296,7 @@ fn parse_mrfi_target(value: &str) -> Option<String> {
     let rest = &value[start + 1..];
     let n: usize = rest
         .chars()
-        .take_while(|c| !is_js_whitespace(*c) && !matches!(c, '^' | '~' | '{' | ':' | '!'))
+        .take_while(|c| !is_js_whitespace(*c) && !is_mrfi_stop(*c))
         .map(char::len_utf8)
         .sum();
     (n > 0).then(|| value[start..start + 1 + n].to_string())
@@ -300,39 +308,61 @@ struct Ids {
     stable_id: Option<String>,
 }
 
-/// `~mrfi`, `!review-id` and `^stable-id` hints of `value`. `~` is only an
-/// MRFI: a `~{...}` debug block is skipped whole (its keys may start with `!`).
-fn parse_target_ids(value: &str) -> Ids {
+/// `~mrfi`, `!review-id` and `^stable-id` hints of `value`, separated by
+/// optional whitespace, and the text from the first character that starts
+/// no hint. `~` is only an MRFI: a `~{...}` debug block is taken whole (its
+/// keys may start with `!`).
+fn parse_target_ids(value: &str) -> (Ids, Option<String>) {
     let mrfi = parse_mrfi_target(value);
-    let (mut review_id, mut stable_id) = (None, None);
+    let (mut review_id, mut stable_id, mut unparsed) = (None, None, None);
     let b = value.as_bytes();
+    let label_len = |at: usize| b[at..].iter().take_while(|&&c| is_label_char(c)).count();
     let mut i = 0;
-    while i < b.len() {
-        if b[i..].starts_with(b"~{") {
-            i = b[i..]
-                .iter()
-                .position(|&c| c == b'}')
-                .map_or(b.len(), |k| i + k + 1);
-        } else if matches!(b[i], b'~' | b'^' | b'!')
-            && b.get(i + 1).is_some_and(|&c| is_label_char(c))
-        {
-            let n = b[i + 1..].iter().take_while(|&&c| is_label_char(c)).count();
-            let id = value[i + 1..i + 1 + n].to_string();
-            match b[i] {
-                b'!' => review_id = Some(id),
-                b'^' => stable_id = Some(id),
-                _ => {}
+    while let Some(c) = value[i..].chars().next() {
+        if is_js_whitespace(c) {
+            i += c.len_utf8();
+            continue;
+        }
+        let token = match c {
+            '~' if b[i..].starts_with(b"~{") => {
+                b[i..].iter().position(|&c| c == b'}').map(|k| k + 1)
             }
-            i += 1 + n;
-        } else {
-            i += 1;
+            '~' => {
+                let n: usize = value[i + 1..]
+                    .chars()
+                    .take_while(|c| !is_js_whitespace(*c) && !is_mrfi_stop(*c))
+                    .map(char::len_utf8)
+                    .sum();
+                (n > 0).then_some(1 + n)
+            }
+            '!' | '^' => {
+                let n = label_len(i + 1);
+                let id = value[i + 1..i + 1 + n].to_string();
+                match c {
+                    _ if n == 0 => {}
+                    '!' => review_id = Some(id),
+                    _ => stable_id = Some(id),
+                }
+                (n > 0).then_some(1 + n)
+            }
+            _ => None,
+        };
+        match token {
+            Some(len) => i += len,
+            None => {
+                unparsed = Some(js_trim(&value[i..]).to_string());
+                break;
+            }
         }
     }
-    Ids {
-        mrfi,
-        review_id,
-        stable_id,
-    }
+    (
+        Ids {
+            mrfi,
+            review_id,
+            stable_id,
+        },
+        unparsed,
+    )
 }
 
 /// Offset of the `!` of a target without lines whose path is followed by a
@@ -421,43 +451,42 @@ fn parse_target(raw: &str) -> Target {
         Some(s) => &raw[..raw.find(&s.raw).unwrap_or(raw.len())],
         None => raw,
     });
-    if let Some((path, range, rest)) = match_target_spec(spec)
-        && let Some(line_range) = parse_line_range(range)
-    {
-        let ids = parse_target_ids(rest);
-        return Target {
-            line_range: Some(line_range),
-            mrfi: ids.mrfi,
-            path: js_trim(path).to_string(),
-            raw: raw.to_string(),
-            review_id: ids.review_id,
-            snapshot,
-            stable_id: ids.stable_id,
-        };
-    }
-    if let Some(bang) = review_hint_start(spec) {
-        let ids = parse_target_ids(&spec[bang..]);
-        return Target {
-            line_range: None,
-            mrfi: ids.mrfi,
-            path: js_trim(&spec[..bang]).to_string(),
-            raw: raw.to_string(),
-            review_id: ids.review_id,
-            snapshot,
-            stable_id: ids.stable_id,
-        };
-    }
-    let loose = match_loose_spec(spec);
-    let ids = parse_target_ids(loose.map_or("", |(_, rest)| rest));
-    Target {
-        line_range: None,
+    let target = |line_range, path: &str, ids: Ids, unparsed| Target {
+        line_range,
         mrfi: ids.mrfi,
-        path: js_trim(loose.map_or(spec, |(p, _)| p)).to_string(),
+        path: js_trim(path).to_string(),
         raw: raw.to_string(),
         review_id: ids.review_id,
-        snapshot,
+        snapshot: snapshot.clone(),
         stable_id: ids.stable_id,
+        unparsed,
+    };
+    let mut unparsed = None;
+    if let Some((path, range, rest)) = match_target_spec(spec) {
+        if let Some(line_range) = parse_line_range(range) {
+            match parse_target_ids(rest) {
+                (ids, None) => return target(Some(line_range), path, ids, None),
+                (_, left) => unparsed = left,
+            }
+        }
+    } else if let Some(bang) = review_hint_start(spec) {
+        match parse_target_ids(&spec[bang..]) {
+            (ids, None) => return target(None, &spec[..bang], ids, None),
+            (_, left) => unparsed = left,
+        }
     }
+    let loose = match_loose_spec(spec);
+    let (ids, _) = parse_target_ids(loose.map_or("", |(_, rest)| rest));
+    let ids = if unparsed.is_some() {
+        Ids {
+            mrfi: None,
+            review_id: None,
+            stable_id: None,
+        }
+    } else {
+        ids
+    };
+    target(None, loose.map_or(spec, |(p, _)| p), ids, unparsed)
 }
 
 fn split_targets(statement: &str) -> Vec<String> {
@@ -799,7 +828,11 @@ mod tests {
         assert_eq!(ids("a!b.md").3, None);
         // Debug MRFI keys may start with `!`: not a review id.
         assert_eq!(ids("a.md:1~{v0;!k=1}").3, None);
-        assert_eq!(ids("a.md:1 떪!x").3, s("x"));
+        assert_eq!(ids("a.md:1~떪!x").3, s("x"));
+        assert_eq!(
+            parse_target("a.md:1 떪!x").unparsed.as_deref(),
+            Some("떪!x")
+        );
         // `~` is only an MRFI.
         assert_eq!(ids("a.md:3~~x").3, None);
         let (canonical, _) = format_target(&parse_target("a.md:3~abc!x^st"));
@@ -808,6 +841,29 @@ mod tests {
         // Without lines, the id is what locates the target.
         assert_eq!(format_target(&parse_target("a.md!x^st")).1, "a.md!x");
         assert_eq!(format_target(&parse_target("!x")).1, "!x");
+    }
+
+    #[test]
+    fn unparsed_text_makes_a_target_invalid() {
+        let t = parse_target("a.md:3~~x");
+        assert_eq!((t.line_range, t.unparsed.as_deref()), (None, Some("~~x")));
+        let t = parse_target("a.md:3 junk^st");
+        assert_eq!(
+            (t.line_range, t.unparsed.as_deref()),
+            (None, Some("junk^st"))
+        );
+        assert_eq!(parse_target("a.md!x junk").review_id, None);
+        // A rangeless id hint is not tried after lines that failed to parse.
+        assert_eq!(parse_target("a.md:3 junk!x").review_id, None);
+        for ok in [
+            "a.md:3",
+            "a.md:3 ",
+            "a.md:3~abc ^st !x",
+            "a.md:3~{v0;r=1}^s",
+            "!x ^s",
+        ] {
+            assert_eq!(parse_target(ok).unparsed, None, "{ok}");
+        }
     }
 
     #[test]

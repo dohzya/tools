@@ -820,4 +820,11 @@ mod spans_tests {
             ])
         );
     }
+
+    #[test]
+    fn reference_targets_with_unparsed_text_have_no_lines() {
+        let targets = parse(&reference_targets("<!-- ref: a.md:3 junk!x -->"));
+        assert_eq!(targets[0].get("lineRange"), None);
+        assert_eq!(targets[0].get("reviewId"), None);
+    }
 }

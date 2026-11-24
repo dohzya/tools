@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-ref-review-id",
+  "args": [
+    "ref",
+    "check",
+    "junk.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/*"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (decided 2026-11-24): text left after a target that is no hint (~mrfi, !id, ^id, whitespace) makes the target invalid; the Deno tool ignored it."
+}
