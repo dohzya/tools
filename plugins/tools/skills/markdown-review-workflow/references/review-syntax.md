@@ -80,7 +80,7 @@ Targets may combine hints:
 - `!<review-id>` names a review item: `source.md:82!rvw_5SUMpH`, `source.md!5SUMpH` (no line range needed), or a bare `!5SUMpH` for an item of the document holding the reference. Any unique prefix of the id works (case-insensitive, with or without `rvw_`), such as the short id shown by `critique list`. `critique ref check` reports an unknown or ambiguous id, and an id that belongs to another file than the target (naming that file). Ids of other files are known once `critique list` has seen those files. With a line range, put `!` after the lines; without one, the last `!` followed by id characters ends the path.
 - A backslash escapes a marker character in a target path: `\!`, `\~`, `\^`, `\;` and `\\`. For example `notes\!draft.md!5SUMpH` points at an item of the file `notes!draft.md`. Other backslashes are kept as they are.
 
-References can be embedded in a conversation message:
+References can be embedded in a conversation message. A `ref:` statement ends at the end of its line: put any explanation on the next line, since text after a target makes `ref check` report it as an invalid target.
 
 ```markdown
 <!--
