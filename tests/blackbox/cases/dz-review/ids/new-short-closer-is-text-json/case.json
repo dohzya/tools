@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-short-closer",
+  "args": [
+    "list",
+    "closer.md",
+    "--json"
+  ],
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-11-27, D12): ?} is text, only ??} closes a {?? block. {?? @me a ?} b ??} is one handled conversation whose message is \"a ?} b\"; a {?? without ??} is no item. The TS closed the block at the first ?} (a conversation {?? @me a ?} for the conversation collector, no annotation) and read the second one as {?? @agent q ?}."
+}

@@ -351,15 +351,14 @@ pub(crate) fn is_escaped_at(text: &str, offset: usize) -> bool {
         == 1
 }
 
-/// `lastIndexOf(close)`; the TS yields -1 when absent, which `slice` reads as
-/// "before the last character" (only reachable for `{?? ... ?}`).
+/// `lastIndexOf(close)`; every conversation block ends with its closer.
 pub(crate) fn conversation_close_start(raw: &str) -> usize {
     let close = if raw.starts_with("<!--") {
         "-->"
     } else {
         "??}"
     };
-    raw.rfind(close).unwrap_or(raw.len().saturating_sub(1))
+    raw.rfind(close).unwrap_or(raw.len())
 }
 
 /// One message line of a conversation.
@@ -433,7 +432,7 @@ fn find_blocks(text: &str, critic: bool) -> Vec<(usize, usize)> {
             after.find("-->").map(|k| i + 4 + k + 3)
         } else if b[i] == b'{' && rest.len() >= 3 && rest.is_char_boundary(3) {
             let closer = match &rest[..3] {
-                "{??" => Some("?}"),
+                "{??" => Some("??}"),
                 "{++" if critic => Some("++}"),
                 "{--" if critic => Some("--}"),
                 "{==" if critic => Some("==}"),
@@ -769,6 +768,26 @@ mod tests {
             out,
             "<!-- ref%1VB66I0Y: a.md:1 -->\n<!--\n  ref%1VB66I0Y:\n  a.md:2;\n  b.md\n-->\n<!-- ref: a.md:3 --> <!-- ref%1VB66I0Y: -->\n"
         );
+    }
+
+    #[test]
+    fn only_the_long_closer_ends_a_discussion_block() {
+        // Decided 2026-11-27 (D12): `?}` is text inside `{?? ... ??}`.
+        let text = "x {?? @me a ?} b ??} y";
+        let whole = (2, text.len() - 2);
+        let spans = |items: Vec<Annotation>| -> Vec<(usize, usize, Kind)> {
+            items.iter().map(|a| (a.start, a.end, a.kind)).collect()
+        };
+        assert_eq!(
+            spans(collect_conversations(text)),
+            [(whole.0, whole.1, Kind::Conversation)]
+        );
+        assert_eq!(
+            spans(collect_annotations(text)),
+            [(whole.0, whole.1, Kind::Conversation)]
+        );
+        assert_eq!(review_lines(&text[whole.0..whole.1])[0].body, "a ?} b");
+        assert!(collect_annotations("{?? a ?}").is_empty());
     }
 
     #[test]

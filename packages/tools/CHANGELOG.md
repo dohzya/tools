@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **vscode:** The review panel names a document relative to the Git root (else the folder of its state directory), as the CLI does, instead of relative to the workspace folder, so ids match the CLI's when the workspace is a subfolder of the repository.
 - **critique:** Any prefix of an item id, with or without `rvw_`, selects it in `agent show`, `agent respond`, `agent apply` and acknowledgements, so the longer short ids the VS Code panel may show are no longer "not found".
 - **critique:** Breaking: a marker written with a colon (`@me: y`, `@agent: q`, `@: d`) is no longer a marker. A marker is `@agent`, `@me` or `@`, optionally `%<ts>`, followed by a blank or the end of the content, so `<!-- @agent: q -->` is a plain HTML comment and `{?? @me: a ??}` a discussion. A colon after the blank is message text (`@agent : b` has the body `: b`, which changes its id). Stamping (`session start`, `critique timestamp`) leaves the colon form alone instead of writing `@me%<ts>: y`, which made the conversation vanish. The VS Code extension follows the same rule.
+- **critique:** Breaking: only `??}` closes a `{??` block; `?}` is plain text. `{?? @me a ?} b ??}` is one conversation up to `??}` (message `a ?} b`) instead of a conversation ending at `?}`, and a `{??` closed only by `?}` is no longer an item. The VS Code extension already read it this way.
 
 ### Fixed
 
