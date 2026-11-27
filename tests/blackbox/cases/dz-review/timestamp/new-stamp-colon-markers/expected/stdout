@@ -1,0 +1,10 @@
+# Colon markers
+
+<!--
+@agent%<TS> question ?
+@me%<TS> y
+-->
+
+Inline {?? @me%<TS> a @agent%<TS> b @me%<TS> c @me%<TS> d ??}
+
+Tight close {?? @agent%<TS> q @me%<TS> ??}

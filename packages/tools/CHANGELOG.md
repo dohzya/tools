@@ -43,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **critique:** `critique review` accepts `-c` / `--context` like `critique list`.
 - **critique:** Edits (`agent respond`, `agent apply`, `agent clean`, `review` replies) work on CRLF and CR files: a multi-line conversation is no longer treated as inline, deleting an item no longer leaves a stray `\r`, and inserted lines use the line ending of the edited block.
 - **critique:** Session commands (`session status`, `session done`, `session rollback`, `agent ...`) work from another directory than the one `session start` ran in: the snapshot stores its file paths relative to the project root (the Git root, else the folder holding the state directory) instead of the working directory, and shows them relative to the current directory. A session started from a subdirectory before this change needs `session start --force`.
+- **critique:** Stamping a marker written with a colon (`@me: y`) during `session start` or `critique timestamp` drops the colon (`@me%<ts> y`) instead of writing `@me%<ts>: y`, which is not read as a marker: the conversation disappeared from `list` and the session. Files already stamped that way are not repaired.
 
 ## [wl-v0.21.1 / dz-review-v0.4.2] — 2026-10-16
 

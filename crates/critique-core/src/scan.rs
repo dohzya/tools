@@ -782,6 +782,50 @@ mod tests {
     }
 
     #[test]
+    fn stamping_drops_the_colon_after_a_marker() {
+        // `@me%TS: y` is not a marker (the timestamp must end at a blank), so
+        // keeping the colon would turn the messages into plain text.
+        for (text, stamped) in [
+            (
+                "<!--\n@agent: question ?\n@me: y\n-->",
+                "<!--\n@agent%1VB66I0Y question ?\n@me%1VB66I0Y y\n-->",
+            ),
+            (
+                "{?? @me: a @agent : b @me:c @: d ??}",
+                "{?? @me%1VB66I0Y a @agent%1VB66I0Y b @me%1VB66I0Y c @me%1VB66I0Y d ??}",
+            ),
+            (
+                "<!--\n@agent q\n@me:\n-->",
+                "<!--\n@agent%1VB66I0Y q\n@me%1VB66I0Y\n-->",
+            ),
+            (
+                "{?? @agent q @me:??}",
+                "{?? @agent%1VB66I0Y q @me%1VB66I0Y ??}",
+            ),
+            ("<!--\r\n@me: y\r\n-->", "<!--\r\n@me%1VB66I0Y y\r\n-->"),
+            // Only the separator goes: a second colon stays in the body.
+            ("<!-- @me:: x -->", "<!-- @me%1VB66I0Y :: x -->"),
+        ] {
+            let (_, out) = transform_timestamps(text, "1VB66I0Y", Format::Compact).unwrap();
+            assert_eq!(out, stamped, "{text:?}");
+            let messages = |raw: &str| -> Vec<(Marker, String)> {
+                review_lines(raw)
+                    .into_iter()
+                    .map(|l| (l.marker, l.body))
+                    .collect()
+            };
+            let mut expected = messages(text);
+            for m in &mut expected {
+                if m.0 == Marker::Quick {
+                    m.0 = Marker::Me;
+                }
+            }
+            assert_eq!(messages(&out), expected, "{text:?}");
+            assert!(review_lines(&out).iter().all(|l| l.timestamp.is_some()));
+        }
+    }
+
+    #[test]
     fn timestamp_spans_keep_unparsable_values_of_a_valid_shape() {
         let text = "@me%2026-02-30T00:00:00Z x";
         assert_eq!(timestamp_spans(text), [(4, 24)]);
@@ -985,17 +1029,36 @@ pub fn transform_timestamps(
             while matches!(b.get(k), Some(b' ' | b'\t')) {
                 k += 1;
             }
-            (b.get(k) == Some(&b':') || b.get(after).is_none_or(|&c| is_ws(c)))
-                .then_some((*name, after))
+            if b.get(k) == Some(&b':') {
+                return Some((*name, after, Some(k + 1)));
+            }
+            b.get(after)
+                .is_none_or(|&c| is_ws(c))
+                .then_some((*name, after, None))
         });
         match hit {
-            Some((name, after)) => {
+            Some((name, after, colon_end)) => {
                 step2.push_str(&step1[cursor..p]);
                 let _ = prefix_len;
                 step2.push_str(if name == "@" { "@me" } else { name });
                 step2.push('%');
                 step2.push_str(fallback);
                 cursor = after;
+                // `@me%TS:` is not a marker (the value must end at a blank):
+                // drop the separator colon, keeping a blank after the value.
+                if let Some(rest) = colon_end {
+                    cursor = rest;
+                    let mut j = rest;
+                    while matches!(b.get(j), Some(b' ' | b'\t')) {
+                        j += 1;
+                    }
+                    if b.get(j) == Some(&b':') {
+                        // The body starts with a colon: a separator must stay.
+                        step2.push_str(" :");
+                    } else if b.get(rest).is_some_and(|&c| !is_ws(c)) {
+                        step2.push(' ');
+                    }
+                }
                 count += 1;
                 i = after.max(i + 1);
             }
