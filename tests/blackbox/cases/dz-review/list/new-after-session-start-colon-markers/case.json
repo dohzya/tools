@@ -1,8 +1,0 @@
-{
-  "tool": "dz-review",
-  "fixture": "dz-review-colon-markers",
-  "args": ["list", "colon.md", "compact.md"],
-  "ignore_changes": [".dz-review/reference-map.json"],
-  "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md): after session start (setup.sh) stamped the colon markers, list still finds every conversation with the same ids; the TS output was No review annotations found for colon.md."
-}

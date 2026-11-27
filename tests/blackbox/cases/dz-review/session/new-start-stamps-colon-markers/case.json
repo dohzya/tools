@@ -1,9 +1,0 @@
-{
-  "tool": "dz-review",
-  "fixture": "dz-review-colon-markers",
-  "args": ["session", "start", "colon.md", "compact.md"],
-  "files": ["colon.md", "compact.md"],
-  "ignore_changes": [".dz-review/agent-session.json", ".dz-review/reference-map.json"],
-  "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md): session start stamps the colon markers without their colon, so the conversations stay handled in the inbox and in the files. setup.sh fixes the mtime used as the stamping fallback. The TS wrote @me%TS: y, after which the conversations were no longer seen."
-}

@@ -1,8 +1,0 @@
-{
-  "tool": "dz-review",
-  "fixture": "dz-review-colon-markers",
-  "args": ["timestamp", "colon.md", "-s", "-I"],
-  "normalize": ["iso-ts"],
-  "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md): stamping a marker written with a colon drops the colon (@me: y -> @me%TS y), adding a blank when the body was glued to it (@me:c -> @me%TS c, @me:??} -> @me%TS ??}). The TS kept it (@me%TS: y), which the parser does not read as a marker: the messages became plain text."
-}

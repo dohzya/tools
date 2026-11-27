@@ -88,14 +88,11 @@
 ??}
 
 ────────────────────────────────────────────────
-10/12 open conversation 7gfoaZ states.md:21-21
+10/12 discussion BWbUvh states.md:21-21
  19 │ only agent {?? @agent Please validate this claim. ??}
  20 │ 
 >21 │ colon markers {?? @me: Colon form. @agent: Reply. ??}
-{??
-@me Colon form.
-@agent Reply.
-??}
+{?? @me: Colon form. @agent: Reply. ??}
 
 ────────────────────────────────────────────────
 11/12 discussion LqATo8 states.md:23-23

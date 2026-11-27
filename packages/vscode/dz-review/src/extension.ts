@@ -128,7 +128,7 @@ const TIMESTAMP_VALUE_PATTERN = String
   .raw`[A-Za-z0-9]{8}|[\uac00-\ucbff]{4}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:?\d{2})`;
 const REVIEW_MARKER_RE = new RegExp(
   String
-    .raw`(^|[ \t\r\n])(@agent|@me|@)(?:%(${TIMESTAMP_VALUE_PATTERN})(?=[ \t\r\n]|$)|(?=[ \t]*:|[ \t\r\n]|$))`,
+    .raw`(^|[ \t\r\n])(@agent|@me|@)(?:%(${TIMESTAMP_VALUE_PATTERN})(?=[ \t\r\n]|$)|(?=[ \t\r\n]|$))`,
   "g",
 );
 const REVIEW_METADATA_PREFIX_RE = new RegExp(
@@ -2893,7 +2893,7 @@ function getConversationRoleRanges(
       : "quick-me";
     const start = conversation.start + getReviewLineMarkerStart(line);
     const end = conversation.start +
-      getReviewLineMarkerEnd(conversation.raw, line);
+      getReviewLineMarkerEnd(line);
 
     return {
       role,
@@ -3054,13 +3054,6 @@ function getReviewBodyStart(content: string, offset: number): number {
     cursor += 1;
   }
 
-  if (content[cursor] === ":") {
-    cursor += 1;
-    while (content[cursor] === " " || content[cursor] === "\t") {
-      cursor += 1;
-    }
-  }
-
   return cursor;
 }
 
@@ -3082,19 +3075,8 @@ function getReviewLineMarkerStart(line: ReviewLine): number {
   return line.start + line.indent.length;
 }
 
-function getReviewLineMarkerEnd(raw: string, line: ReviewLine): number {
-  if (line.marker === "@") {
-    return getReviewLineMarkerStart(line) + line.marker.length;
-  }
-
-  let end = getReviewLineMarkerStart(line) + line.marker.length;
-  while (raw[end] === " " || raw[end] === "\t") {
-    end += 1;
-  }
-
-  return raw[end] === ":"
-    ? end + 1
-    : getReviewLineMarkerStart(line) + line.marker.length;
+function getReviewLineMarkerEnd(line: ReviewLine): number {
+  return getReviewLineMarkerStart(line) + line.marker.length;
 }
 
 function getLastNonBlankContentLineStart(raw: string): number | undefined {

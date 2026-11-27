@@ -1,0 +1,30 @@
+Agent inbox
+Snapshot: .dz-review/agent-session.json
+
+id: DpBJ8A
+location: colon.md:8
+state: open
+last: @agent : b @me:c @: d
+context: @agent%2026-01-01T00:00:00+00:00 : b @me:c @: d
+suggested action: answer
+
+id: 7It6dE
+location: colon.md:10
+state: open
+last: @agent q @me:
+context: @agent%2026-01-01T00:00:00+00:00 q @me:
+suggested action: answer
+
+id: FiFLx2
+location: compact.md:3
+state: handled
+last: @me Stamped answer.
+context: @agent%2026-01-01T01:00:00+01:00 Stamped question. @me%2026-01-01T01:00:00+01:00 Stamped answer.
+suggested action: reply
+
+id: FOZIcl
+location: compact.md:8
+state: annotation
+last: -
+context: {++%2026-01-01T01:00:00+01:00|added++}
+suggested action: review annotation

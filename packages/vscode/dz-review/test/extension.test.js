@@ -2044,6 +2044,24 @@ test("adds a timestamp to the current conversation message", async () => {
   );
 });
 
+test("add timestamp keeps a colon after a marker in the body", async () => {
+  // `@agent:` is not a marker any more (decided 2026-11-27): a colon after
+  // the marker's blank is message text, as in the core.
+  const harness = createHarness();
+  harness.setTimestampFormat("compact");
+  const editor = harness.createEditor("<!-- @agent : note @me: x -->", {
+    line: 0,
+    character: 16,
+  });
+
+  await harness.api.addTimestampToCurrentReviewElement();
+
+  assert.match(
+    editor.document.text,
+    /^<!-- @agent%[0-9A-Za-z]{8} : note @me: x -->$/,
+  );
+});
+
 test("add timestamp command does not duplicate existing timestamp metadata", async () => {
   const harness = createHarness();
   harness.setTimestampFormat("compact");

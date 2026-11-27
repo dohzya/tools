@@ -1,0 +1,9 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-colon-markers",
+  "args": ["session", "start", "colon.md", "compact.md"],
+  "files": ["colon.md", "compact.md"],
+  "ignore_changes": [".dz-review/agent-session.json", ".dz-review/reference-map.json"],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-11-27): @role: is not a marker: session start neither lists nor stamps the colon lines (the HTML comments stay plain comments) and stamps only the real markers. setup.sh fixes the mtime used as the stamping fallback."
+}

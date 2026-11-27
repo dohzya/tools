@@ -1,0 +1,9 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-colon-markers",
+  "args": ["session", "done", "colon.md", "compact.md"],
+  "files": ["colon.md", "compact.md"],
+  "ignore_changes": [".dz-review/agent-session.json", ".dz-review/reference-map.json"],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-11-27): after session start (setup.sh), session done restores compact.md to compact with its colon comment unchanged; colon.md (no timestamp, format none) stays ISO and its colon lines are untouched text."
+}

@@ -38,25 +38,6 @@
       "context": "@agent Please validate this claim.",
       "suggestedAction": "answer",
       "rawHash": "fb244d2a8dd4b5f2"
-    },
-    {
-      "id": "rvw_7gfoaZcxdE4",
-      "file": "states.md",
-      "lineStart": 21,
-      "lineEnd": 21,
-      "kind": "conversation",
-      "state": "open",
-      "firstMessage": {
-        "author": "@me",
-        "body": "Colon form."
-      },
-      "lastMessage": {
-        "author": "@agent",
-        "body": "Reply."
-      },
-      "context": "@me: Colon form. @agent: Reply.",
-      "suggestedAction": "answer",
-      "rawHash": "e0b2b71aa86d58f9"
     }
   ]
 }

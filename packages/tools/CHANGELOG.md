@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **critique:** Item ids and reference-map paths no longer depend on the working directory: they are computed from the path relative to the project root (the Git root, else the folder holding the state directory), so a command run from a subdirectory gives the same ids, and `ids purge` or the automatic purge no longer takes live entries for missing files. Items whose ids were assigned from a subdirectory get new ids once.
 - **vscode:** The review panel names a document relative to the Git root (else the folder of its state directory), as the CLI does, instead of relative to the workspace folder, so ids match the CLI's when the workspace is a subfolder of the repository.
 - **critique:** Any prefix of an item id, with or without `rvw_`, selects it in `agent show`, `agent respond`, `agent apply` and acknowledgements, so the longer short ids the VS Code panel may show are no longer "not found".
+- **critique:** Breaking: a marker written with a colon (`@me: y`, `@agent: q`, `@: d`) is no longer a marker. A marker is `@agent`, `@me` or `@`, optionally `%<ts>`, followed by a blank or the end of the content, so `<!-- @agent: q -->` is a plain HTML comment and `{?? @me: a ??}` a discussion. A colon after the blank is message text (`@agent : b` has the body `: b`, which changes its id). Stamping (`session start`, `critique timestamp`) leaves the colon form alone instead of writing `@me%<ts>: y`, which made the conversation vanish. The VS Code extension follows the same rule.
 
 ### Fixed
 
@@ -43,7 +44,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **critique:** `critique review` accepts `-c` / `--context` like `critique list`.
 - **critique:** Edits (`agent respond`, `agent apply`, `agent clean`, `review` replies) work on CRLF and CR files: a multi-line conversation is no longer treated as inline, deleting an item no longer leaves a stray `\r`, and inserted lines use the line ending of the edited block.
 - **critique:** Session commands (`session status`, `session done`, `session rollback`, `agent ...`) work from another directory than the one `session start` ran in: the snapshot stores its file paths relative to the project root (the Git root, else the folder holding the state directory) instead of the working directory, and shows them relative to the current directory. A session started from a subdirectory before this change needs `session start --force`.
-- **critique:** Stamping a marker written with a colon (`@me: y`) during `session start` or `critique timestamp` drops the colon (`@me%<ts> y`) instead of writing `@me%<ts>: y`, which is not read as a marker: the conversation disappeared from `list` and the session. Files already stamped that way are not repaired.
 
 ## [wl-v0.21.1 / dz-review-v0.4.2] — 2026-10-16
 

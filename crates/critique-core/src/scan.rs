@@ -232,11 +232,7 @@ fn marker_at(s: &str, p: usize) -> Option<MarkerParts> {
             }
             continue;
         }
-        let mut k = after;
-        while matches!(b.get(k), Some(b' ' | b'\t')) {
-            k += 1;
-        }
-        if b.get(k) == Some(&b':') || b.get(after).is_none_or(|&c| is_ws(c)) {
+        if b.get(after).is_none_or(|&c| is_ws(c)) {
             return Some((marker, None, after));
         }
     }
@@ -379,18 +375,12 @@ pub struct ReviewLine {
     pub timestamp: Option<String>,
 }
 
-/// Offset of the message text after a marker (skips blanks and one `:`).
+/// Offset of the message text after a marker (skips blanks).
 pub(crate) fn body_start(raw: &str, offset: usize) -> usize {
     let b = raw.as_bytes();
     let mut k = offset;
     while matches!(b.get(k), Some(b' ' | b'\t')) {
         k += 1;
-    }
-    if b.get(k) == Some(&b':') {
-        k += 1;
-        while matches!(b.get(k), Some(b' ' | b'\t')) {
-            k += 1;
-        }
     }
     k
 }
@@ -782,47 +772,32 @@ mod tests {
     }
 
     #[test]
-    fn stamping_drops_the_colon_after_a_marker() {
-        // `@me%TS: y` is not a marker (the timestamp must end at a blank), so
-        // keeping the colon would turn the messages into plain text.
-        for (text, stamped) in [
-            (
-                "<!--\n@agent: question ?\n@me: y\n-->",
-                "<!--\n@agent%1VB66I0Y question ?\n@me%1VB66I0Y y\n-->",
-            ),
-            (
-                "{?? @me: a @agent : b @me:c @: d ??}",
-                "{?? @me%1VB66I0Y a @agent%1VB66I0Y b @me%1VB66I0Y c @me%1VB66I0Y d ??}",
-            ),
-            (
-                "<!--\n@agent q\n@me:\n-->",
-                "<!--\n@agent%1VB66I0Y q\n@me%1VB66I0Y\n-->",
-            ),
-            (
-                "{?? @agent q @me:??}",
-                "{?? @agent%1VB66I0Y q @me%1VB66I0Y ??}",
-            ),
-            ("<!--\r\n@me: y\r\n-->", "<!--\r\n@me%1VB66I0Y y\r\n-->"),
-            // Only the separator goes: a second colon stays in the body.
-            ("<!-- @me:: x -->", "<!-- @me%1VB66I0Y :: x -->"),
-        ] {
-            let (_, out) = transform_timestamps(text, "1VB66I0Y", Format::Compact).unwrap();
-            assert_eq!(out, stamped, "{text:?}");
-            let messages = |raw: &str| -> Vec<(Marker, String)> {
-                review_lines(raw)
-                    .into_iter()
-                    .map(|l| (l.marker, l.body))
-                    .collect()
-            };
-            let mut expected = messages(text);
-            for m in &mut expected {
-                if m.0 == Marker::Quick {
-                    m.0 = Marker::Me;
-                }
-            }
-            assert_eq!(messages(&out), expected, "{text:?}");
-            assert!(review_lines(&out).iter().all(|l| l.timestamp.is_some()));
-        }
+    fn a_colon_after_a_marker_is_text() {
+        // Decided 2026-11-27: `@me: y` is not a marker; a marker ends at a
+        // blank or the end of the content, and a colon after that blank is
+        // part of the body.
+        let messages = |raw: &str| -> Vec<(Marker, String)> {
+            review_lines(raw)
+                .into_iter()
+                .map(|l| (l.marker, l.body))
+                .collect()
+        };
+        assert!(messages("<!--\n@agent: question ?\n@me: y\n-->").is_empty());
+        assert!(messages("{?? @me:c @: d @me:??}").is_empty());
+        assert_eq!(
+            messages("{?? @agent : b @me:c @: d ??}"),
+            [(Marker::Agent, ": b @me:c @: d".to_string())]
+        );
+        let (count, out) = transform_timestamps(
+            "<!-- @me: y -->\n{?? @agent : b @me:c ??}",
+            "1VB66I0Y",
+            Format::Compact,
+        )
+        .unwrap();
+        assert_eq!(
+            (count, out.as_str()),
+            (1, "<!-- @me: y -->\n{?? @agent%1VB66I0Y : b @me:c ??}")
+        );
     }
 
     #[test]
@@ -1025,40 +1000,18 @@ pub fn transform_timestamps(
             if matches!(b.get(after), Some(b'%' | b'(')) {
                 return None;
             }
-            let mut k = after;
-            while matches!(b.get(k), Some(b' ' | b'\t')) {
-                k += 1;
-            }
-            if b.get(k) == Some(&b':') {
-                return Some((*name, after, Some(k + 1)));
-            }
             b.get(after)
                 .is_none_or(|&c| is_ws(c))
-                .then_some((*name, after, None))
+                .then_some((*name, after))
         });
         match hit {
-            Some((name, after, colon_end)) => {
+            Some((name, after)) => {
                 step2.push_str(&step1[cursor..p]);
                 let _ = prefix_len;
                 step2.push_str(if name == "@" { "@me" } else { name });
                 step2.push('%');
                 step2.push_str(fallback);
                 cursor = after;
-                // `@me%TS:` is not a marker (the value must end at a blank):
-                // drop the separator colon, keeping a blank after the value.
-                if let Some(rest) = colon_end {
-                    cursor = rest;
-                    let mut j = rest;
-                    while matches!(b.get(j), Some(b' ' | b'\t')) {
-                        j += 1;
-                    }
-                    if b.get(j) == Some(&b':') {
-                        // The body starts with a colon: a separator must stay.
-                        step2.push_str(" :");
-                    } else if b.get(rest).is_some_and(|&c| !is_ws(c)) {
-                        step2.push(' ');
-                    }
-                }
                 count += 1;
                 i = after.max(i + 1);
             }

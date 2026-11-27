@@ -1,9 +1,0 @@
-{
-  "tool": "dz-review",
-  "fixture": "dz-review-colon-markers",
-  "args": ["session", "done", "colon.md", "compact.md"],
-  "files": ["colon.md", "compact.md"],
-  "ignore_changes": [".dz-review/agent-session.json", ".dz-review/reference-map.json"],
-  "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md): session done restores compact.md to compact; the colon dropped by session start does not come back and the file stays parseable. colon.md had no timestamp (format none) and stays ISO. The TS restored @me%TS: y, still not a marker."
-}

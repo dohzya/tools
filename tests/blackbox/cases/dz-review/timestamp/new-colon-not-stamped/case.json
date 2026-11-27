@@ -1,0 +1,8 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-colon-markers",
+  "args": ["timestamp", "colon.md", "-s", "-I"],
+  "normalize": ["iso-ts"],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-11-27): @role: is not a marker, so stamping leaves @agent:, @me:, @me:c and @: d as they are and stamps only the real markers (@agent : b -> @agent%TS : b, the colon stays in the body). The TS stamped them (@me%TS: y)."
+}

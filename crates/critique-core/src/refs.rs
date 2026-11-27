@@ -614,10 +614,10 @@ fn block_prefix(content: &str) -> Option<(Option<String>, usize)> {
     after(0).map(|e| (None, 3 + e))
 }
 
-/// Start of the next `(^|[ \t\r\n])@(agent|me)?(%ts)?(?=[ \t:]|$)` at or after `from`.
+/// Start of the next `(^|[ \t\r\n])@(agent|me)?(%ts)?(?=[ \t]|$)` at or after `from`.
 fn next_review_marker(content: &str, from: usize) -> Option<usize> {
     let b = content.as_bytes();
-    let tail_ok = |pos: usize| pos == b.len() || matches!(b[pos], b' ' | b'\t' | b':');
+    let tail_ok = |pos: usize| pos == b.len() || matches!(b[pos], b' ' | b'\t');
     let at_marker = |p: usize| -> bool {
         if b.get(p) != Some(&b'@') {
             return false;
@@ -805,6 +805,13 @@ mod tests {
             Some(LineRange { start: 8, end: 10 })
         );
         assert_eq!(refs[1].line_start, 4);
+    }
+
+    #[test]
+    fn a_colon_marker_does_not_end_a_reference() {
+        // `@me:` is text (decided 2026-11-27), so it stays in the statement.
+        let refs = collect_references("<!--\n@agent ref: a.md:3 @me: x\n-->\n");
+        assert_eq!(refs[0].targets[0].unparsed.as_deref(), Some("@me: x"));
     }
 
     #[test]

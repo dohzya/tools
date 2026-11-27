@@ -1,0 +1,38 @@
+
+────────────────────────────────────────────────
+1/4 open conversation DpBJ8A colon.md:8-8
+ 6 │ -->
+ 7 │ 
+>8 │ Spaced {?? @agent : b @me:c @: d ??}
+{??
+@agent : b @me:c @: d
+??}
+
+────────────────────────────────────────────────
+2/4 open conversation 7It6dE colon.md:10-10
+  8 │ Spaced {?? @agent : b @me:c @: d ??}
+  9 │ 
+>10 │ Tight close {?? @agent q @me:??}
+{??
+@agent q @me:
+??}
+
+────────────────────────────────────────────────
+3/4 handled conversation FiFLx2 compact.md:3-6
+ 1 │ # Compact
+ 2 │ 
+>3 │ <!--
+>4 │ @agent%1VB66I0Y Stamped question.
+>5 │ @me%1VB66I0Y Stamped answer.
+>6 │ -->
+<!--
+@agent 2026-01-01T01:00:00+01:00 Stamped question.
+@me 2026-01-01T01:00:00+01:00 Stamped answer.
+-->
+
+────────────────────────────────────────────────
+4/4 addition FOZIcl compact.md:8-8
+ 6 │ -->
+ 7 │ 
+>8 │ {++%1VB66I0Y|added++}
+{++%2026-01-01T01:00:00+01:00|added++}
