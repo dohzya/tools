@@ -76,7 +76,7 @@ A block ends at its first closer, and inside a block the delimiters of other blo
 -->
 ```
 
-`--\>`, `??\}`, `++\}`, `--\}`, `==\}`, `<<\}`, `~~\}` are escaped closers; `<\!--`, `{\??`, `{\++`, `{\--`, `{\==`, `{\>>`, `{\~~` escaped openers. Tools read them with one backslash less (`--\>` reads `-->`). `dz-review agent respond` escapes them for you: pass the message as you want it read (`-m "use --> here"`). Write by hand only when editing the file directly. A complete quoted block such as `{>> note <<}` needs no escape.
+`--\>`, `??\}`, `++\}`, `--\}`, `==\}`, `<<\}`, `~~\}` are escaped closers; `<\!--`, `{\??`, `{\++`, `{\--`, `{\==`, `{\>>`, `{\~~` escaped openers. Tools read them with one backslash less (`--\>` reads `-->`). `critique agent respond` escapes them for you: pass the message as you want it read (`-m "use --> here"`). Write by hand only when editing the file directly. A complete quoted block such as `{>> note <<}` needs no escape.
 
 ## Passage References
 
@@ -221,7 +221,7 @@ Delete review chatter that no longer has documentary value.
 
 ### Checking The Syntax
 
-`dz-review check [file...]` reports what reads differently than it looks: an unclosed block or a timestamp that is no date (errors, exit 1), and warnings for a delimiter of another block type left unbalanced inside a block (`{?? <!-- ??}`), a closer outside any block, a former colon marker (`@me:` is text, write `@me` then a blank), a `%` after a marker that is no timestamp, and an invalid `ref:` target. `--strict` fails on warnings too; `--json` gives the list. `dz-review session done` runs the same check on the session files: errors fail the handoff, warnings are listed. Escape a delimiter meant as text (see Delimiters Inside A Message) instead of leaving a warning.
+`critique check [file...]` reports what reads differently than it looks: an unclosed block or a timestamp that is no date (errors, exit 1), and warnings for a delimiter of another block type left unbalanced inside a block (`{?? <!-- ??}`), a closer outside any block, a former colon marker (`@me:` is text, write `@me` then a blank), a `%` after a marker that is no timestamp, and an invalid `ref:` target. `--strict` fails on warnings too; `--json` gives the list. `critique session done` runs the same check on the session files: errors fail the handoff, warnings are listed. Escape a delimiter meant as text (see Delimiters Inside A Message) instead of leaving a warning.
 
 ## Final Answer Checklist
 
