@@ -1,7 +1,7 @@
 //! Passage references written in documents: `<!-- ref: path:12-14~mrfi^id -->`
 //! with optional `{&&label ... label&&}` snapshots.
 
-use crate::scan::{is_escaped_at, is_ws, line_of, timestamp_value};
+use crate::scan::{self, is_escaped_at, is_ws, line_of, timestamp_value};
 use md_manipulator::mrfi::{is_js_whitespace, js_trim};
 
 /// Inclusive 1-based lines.
@@ -617,7 +617,11 @@ fn block_prefix(content: &str) -> Option<(Option<String>, usize)> {
 /// Start of the next `(^|[ \t\r\n])@(agent|me)?(%ts)?(?=[ \t]|$)` at or after `from`.
 fn next_review_marker(content: &str, from: usize) -> Option<usize> {
     let b = content.as_bytes();
-    let tail_ok = |pos: usize| pos == b.len() || matches!(b[pos], b' ' | b'\t');
+    let tail_ok = |pos: usize| {
+        pos == b.len()
+            || matches!(b[pos], b' ' | b'\t')
+            || scan::continuation_at(content, pos).is_some()
+    };
     let at_marker = |p: usize| -> bool {
         if b.get(p) != Some(&b'@') {
             return false;
@@ -708,7 +712,10 @@ pub fn collect_references(text: &str) -> Vec<Reference> {
                 .sum();
             let st = at + 4 + ws;
             let marker = next_review_marker(content, st).unwrap_or(content.len());
-            let nl = content[st..].find('\n').map(|n| n + st);
+            // A line continuation ends the statement like the line end.
+            let nl = (st..content.len()).find(|&k| {
+                content.as_bytes()[k] == b'\n' || scan::continuation_at(content, k).is_some()
+            });
             let en = match nl {
                 Some(n) if n < marker => n,
                 _ => marker,
@@ -812,6 +819,22 @@ mod tests {
         // `@me:` is text (decided 2026-11-27), so it stays in the statement.
         let refs = collect_references("<!--\n@agent ref: a.md:3 @me: x\n-->\n");
         assert_eq!(refs[0].targets[0].unparsed.as_deref(), Some("@me: x"));
+    }
+
+    #[test]
+    fn a_continuation_ends_an_inline_reference_and_follows_a_marker() {
+        // A statement ends at its line end, a continuation included, and a
+        // marker before a continuation still ends it (as for messages).
+        for text in [
+            "<!-- @agent see ref: a.md:3 \\\nmore -->\n",
+            "<!-- @agent ref: a.md:3 @me\\\nx -->\n",
+            "<!-- @agent ref: a.md:3\\\r\nmore -->\n",
+        ] {
+            let refs = collect_references(text);
+            assert_eq!(refs.len(), 1, "{text:?}");
+            assert_eq!(refs[0].raw, "a.md:3", "{text:?}");
+            assert_eq!(refs[0].targets[0].unparsed, None, "{text:?}");
+        }
     }
 
     #[test]
