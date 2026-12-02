@@ -71,6 +71,13 @@ fn to_json(l: &Located) -> Value {
 /// Runs `check`.
 pub fn run(ctx: &mut Ctx<'_>, rest: &[String]) -> Result<()> {
     let parsed = subargs::parse(rest, &SPEC)?;
+    // Same guard as `list`: checking nothing must not read as "check ok".
+    if parsed.positional.is_empty() && !files::inside_work_tree(ctx) && !ctx.has_session() {
+        return err(format!(
+            "{} requires at least one Markdown file, an active agent session, or a Git worktree.",
+            ctx.program()
+        ));
+    }
     let rules = files::read_rules(ctx);
     let resolved = files::resolve_review_files(ctx, &parsed.positional, &rules)?;
     let file_list = files::filter_implicit_ignored(ctx, resolved, &rules, &parsed.positional);

@@ -2,7 +2,7 @@
 
 Rust port of `dz-review` (`packages/tools/dz-review`), renamed `critique`. Crates: `critique-core` (pure: scanner, ids, reference map, timestamps, agent types, no I/O, builds for wasm32), `critique-cli` (binary `critique`, adapters for file system, git, clock, terminal), `critique-wasm` (JSON facade for the VS Code extension; the only place where positions become UTF-16). Its single entry point `reviewItems(file, text, mapJson | null)` returns `{ items, map }`: every item with its persistent id (assigned over all items before any filtering, like `list`, `session start` and `agent`), display id (shortest unique prefix over every id of the project: the reference map after assignment, all files, plus the file's own ids), kind, state, UTF-16 range, lines, metadata timestamp and conversation messages; `map` is the `reference-map.json` content to write, `null` when unchanged. File I/O stays in the extension, which locates `reference-map.json` with `stateDir(base, configured)` (see below).
 
-Behaviour is pinned by `tests/blackbox/cases/dz-review` (524 `parity` cases recorded from the Deno tool) plus 145 `new-spec` cases (the table below). Run: `tests/blackbox/run.sh --ref rust --tool dz-review`. `task vscode:dz-review:parity` (CI) checks that the extension's `critique-wasm` agrees with the CLI over the repo's Markdown files (`packages/vscode/dz-review/test/cli-parity.js`: items, short ids, messages, reference map, references, timestamp conversion).
+Behaviour is pinned by `tests/blackbox/cases/dz-review` (524 `parity` cases recorded from the Deno tool) plus 146 `new-spec` cases (the table below). Run: `tests/blackbox/run.sh --ref rust --tool dz-review`. `task vscode:dz-review:parity` (CI) checks that the extension's `critique-wasm` agrees with the CLI over the repo's Markdown files (`packages/vscode/dz-review/test/cli-parity.js`: items, short ids, messages, reference map, references, timestamp conversion).
 
 ## Rename and state directory
 
@@ -82,7 +82,7 @@ Escapes (decided 2026-12-02): a closer is escaped by a backslash before its last
 
 ## Syntax check
 
-`critique check [file...] [--json] [--strict]` (decided 2026-12-02, E3, E5, E6) reports what the review syntax reads differently than it looks. Files: the same discovery as `ref check` and `list` (the review files of the project when none is given). The core function is `check::diagnostics(text)`; the VS Code extension will show the same list (plan step 6).
+`critique check [file...] [--json] [--strict]` (decided 2026-12-02, E3, E5, E6) reports what the review syntax reads differently than it looks. Files: the same discovery as `ref check` and `list` (the review files of the project when none is given); without file, session or Git worktree it fails like `list`. The core function is `check::diagnostics(text)`; the VS Code extension will show the same list (plan step 6).
 
 | Code                                          | Severity | Found                                                                                                                               |
 | --------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
