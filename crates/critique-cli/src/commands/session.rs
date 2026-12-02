@@ -10,9 +10,10 @@ use crate::format::{self, Style};
 use crate::subargs::{self, Parsed, Spec};
 use critique_core::actions;
 use critique_core::agent::{
-    self, ActionResult, AgentItem, CleanResult, FileSnapshot, Guardrail, Handoff, RollbackResult,
-    SessionSnapshot, SessionStatus,
+    self, ActionResult, AgentItem, CheckWarning, CleanResult, FileSnapshot, Guardrail, Handoff,
+    RollbackResult, SessionSnapshot, SessionStatus,
 };
+use critique_core::check::Severity;
 use critique_core::ids::{self, PREFIX};
 use critique_core::review::{self, Filter};
 use critique_core::scan::{self, Kind, Status as ConvStatus};
@@ -501,7 +502,40 @@ fn handoff(
             .cloned()
             .collect(),
         guardrail_failures,
+        check_warnings: Vec::new(),
     }
+}
+
+/// `check` of the session files (decided 2026-12-02, E7): errors become
+/// guardrail failures, warnings are only listed. A timestamped bare `@` is
+/// already a guardrail failure, so its warning is left out.
+fn check_files(state: &AgentState, failures: &mut Vec<Guardrail>) -> Vec<CheckWarning> {
+    let mut warnings = Vec::new();
+    for file in &state.files {
+        let Some(text) = text_of(state, &file.path) else {
+            continue;
+        };
+        for found in crate::commands::check::locate(&file.path, text) {
+            let d = &found.diagnostic;
+            if d.severity == Severity::Error {
+                failures.push(Guardrail {
+                    id: file.path.clone(),
+                    file: file.path.clone(),
+                    line: found.start.0,
+                    message: format!("check error {}: {}", d.code, d.message),
+                });
+            } else if d.code != "bare-marker-timestamp" {
+                warnings.push(CheckWarning {
+                    file: file.path.clone(),
+                    line: found.start.0,
+                    column: found.start.1,
+                    code: d.code.to_string(),
+                    message: d.message.clone(),
+                });
+            }
+        }
+    }
+    warnings
 }
 
 fn status_of(
@@ -667,7 +701,9 @@ fn done(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
             });
         }
     }
+    let check_warnings = check_files(&after, &mut failures);
     let mut result = handoff(ctx, &snapshot, &after, failures);
+    result.check_warnings = check_warnings;
     result.files_modified = modified;
     result.conversations_answered = answered;
     let text = if parsed.flag("json") {
@@ -681,6 +717,16 @@ fn done(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
                 &result,
                 &ctx.project_ids(&handoff_ids(&result))?,
             ));
+        }
+        if !result.check_warnings.is_empty() {
+            lines.push(String::new());
+            lines.push("check warnings:".to_string());
+            lines.extend(result.check_warnings.iter().map(|w| {
+                format!(
+                    "- {}:{}:{} {} {}",
+                    w.file, w.line, w.column, w.code, w.message
+                )
+            }));
         }
         format!("{}\n", lines.join("\n"))
     };

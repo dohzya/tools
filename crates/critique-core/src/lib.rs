@@ -8,6 +8,7 @@
 
 pub mod actions;
 pub mod agent;
+pub mod check;
 pub mod escape;
 pub mod ids;
 pub mod refmap;

@@ -1,0 +1,10 @@
+Agent handoff
+files annotated: 1
+files modified: 0
+conversations answered: 0
+validated/cleanable conversations: 0
+remaining open items: 0
+guardrail failures: 2
+
+- errors.md errors.md:3 check error invalid-timestamp: `<TS>` has the shape of a timestamp but is no date
+- errors.md errors.md:5 check error unclosed-block: `{++` is never closed by `++}`: what follows is no review item

@@ -163,6 +163,21 @@ pub struct Guardrail {
     pub message: String,
 }
 
+/// A `check` warning listed by `session done` (warnings never fail it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckWarning {
+    /// File.
+    pub file: String,
+    /// 1-based line.
+    pub line: usize,
+    /// 1-based column (Unicode scalar values).
+    pub column: usize,
+    /// Diagnostic code.
+    pub code: String,
+    /// What is abnormal.
+    pub message: String,
+}
+
 /// Counters shown by `session done`, `agent status`, `agent diff`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -181,6 +196,9 @@ pub struct Handoff {
     pub remaining_open_items: Vec<AgentItem>,
     /// Protocol violations.
     pub guardrail_failures: Vec<Guardrail>,
+    /// `check` warnings of the session files (`session done` only).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub check_warnings: Vec<CheckWarning>,
 }
 
 /// A [`Handoff`] with the current items.

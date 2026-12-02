@@ -393,6 +393,11 @@ pub fn command() -> Command {
                     "Restrict status to lines added in git diff HEAD.",
                 )),
         )))
+        .subcommand(files(json(
+            Command::new("check")
+                .about("Check the review syntax of files")
+                .arg(flag("strict", "Fail on warnings too.")),
+        )))
         .subcommand(files(json(context(pager(selection(
             Command::new("list")
                 .visible_aliases(["l", "ls"])

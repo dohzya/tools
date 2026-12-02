@@ -210,6 +210,10 @@ Durable Obsidian comment:
 
 Delete review chatter that no longer has documentary value.
 
+### Checking The Syntax
+
+`dz-review check [file...]` reports what reads differently than it looks: an unclosed block or a timestamp that is no date (errors, exit 1), and warnings for a delimiter of another block type left unbalanced inside a block (`{?? <!-- ??}`), a closer outside any block, a former colon marker (`@me:` is text, write `@me` then a blank), a `%` after a marker that is no timestamp, and an invalid `ref:` target. `--strict` fails on warnings too; `--json` gives the list. `dz-review session done` runs the same check on the session files: errors fail the handoff, warnings are listed. Escape a delimiter meant as text (see Delimiters Inside A Message) instead of leaving a warning.
+
 ## Final Answer Checklist
 
 After working with review syntax, report:

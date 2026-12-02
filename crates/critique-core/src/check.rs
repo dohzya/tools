@@ -1,0 +1,373 @@
+//! Review-syntax diagnostics (`critique check`, decided 2026-12-02: E3, E5,
+//! E6). Found by the same left-to-right block pass as the scanner, never
+//! fatal to it: the scan reads the text the same way whatever is reported.
+
+use crate::escape;
+use crate::refs;
+use crate::scan::{self, Syntax};
+use crate::timestamp::parse_review_timestamp;
+
+/// How bad a diagnostic is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    /// The text does not mean what it seems (fails `check`).
+    Error,
+    /// Abnormal but readable (fails `check --strict`).
+    Warning,
+}
+
+impl Severity {
+    /// Name in outputs.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+        }
+    }
+}
+
+/// One finding, located by byte offsets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// First byte.
+    pub start: usize,
+    /// Byte after the last one.
+    pub end: usize,
+    /// Severity.
+    pub severity: Severity,
+    /// Stable code.
+    pub code: &'static str,
+    /// Human message.
+    pub message: String,
+}
+
+fn diagnostic(
+    start: usize,
+    end: usize,
+    severity: Severity,
+    code: &'static str,
+    message: String,
+) -> Diagnostic {
+    Diagnostic {
+        start,
+        end,
+        severity,
+        code,
+        message,
+    }
+}
+
+/// Diagnostics of `text`, in document order.
+pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
+    let pass = scan::block_pass(text, |_| true);
+    let mut out = Vec::new();
+    for &(at, syntax) in &pass.unclosed {
+        let closing = if syntax == Syntax::Substitution {
+            "`~>` then `~~}`".to_string()
+        } else {
+            format!("`{}`", syntax.closer())
+        };
+        out.push(diagnostic(
+            at,
+            at + syntax.opener().len(),
+            Severity::Error,
+            "unclosed-block",
+            format!(
+                "`{}` is never closed by {closing}: what follows is no review item",
+                syntax.opener()
+            ),
+        ));
+    }
+    let inside =
+        |start: usize, end: usize| pass.blocks.iter().any(|&(a, e, _)| a <= start && end <= e);
+    for d in escape::delimiters(text) {
+        if !d.opener && d.run == 0 && !inside(d.start, d.end) {
+            out.push(diagnostic(
+                d.start,
+                d.end,
+                Severity::Warning,
+                "dangling-closer",
+                format!(
+                    "`{}` closes no block; escape it as `{}` if it is text",
+                    d.syntax.closer(),
+                    escaped_form(d.syntax, false)
+                ),
+            ));
+        }
+    }
+    for &(a, e, syntax) in &pass.blocks {
+        let from = a + syntax.opener().len();
+        let content = &text[from..e - syntax.closer().len()];
+        for d in escape::unbalanced(content, Some(syntax)) {
+            let (token, pair) = if d.opener {
+                (d.syntax.opener(), d.syntax.closer())
+            } else {
+                (d.syntax.closer(), d.syntax.opener())
+            };
+            out.push(diagnostic(
+                from + d.start,
+                from + d.end,
+                Severity::Warning,
+                "unbalanced-delimiter",
+                format!(
+                    "`{token}` has no matching `{pair}` in this `{}` block; escape it as `{}`",
+                    syntax.opener(),
+                    escaped_form(d.syntax, d.opener)
+                ),
+            ));
+        }
+        if syntax.holds_messages() {
+            marker_diagnostics(&text[a..e], a, &mut out);
+        }
+    }
+    for (a, e) in scan::timestamp_spans(text) {
+        if inside(a, e) && parse_review_timestamp(&text[a..e]).is_none() {
+            out.push(diagnostic(
+                a,
+                e,
+                Severity::Error,
+                "invalid-timestamp",
+                format!(
+                    "`{}` has the shape of a timestamp but is no date",
+                    &text[a..e]
+                ),
+            ));
+        }
+    }
+    for reference in refs::collect_references(text) {
+        for issue in refs::validate_snapshots(&reference) {
+            out.push(diagnostic(
+                reference.start,
+                reference.end,
+                Severity::Warning,
+                issue.kind,
+                format!("snapshot label {} is invalid", issue.label),
+            ));
+        }
+        for (a, e, target) in refs::target_spans(&reference) {
+            // Same rule as `ref check`: a review id needs no lines.
+            if target.line_range.is_none() && target.review_id.is_none() {
+                let message = target.unparsed.as_ref().map_or_else(
+                    || "invalid target".to_string(),
+                    |u| format!("invalid target: unexpected text \"{u}\""),
+                );
+                out.push(diagnostic(
+                    a,
+                    e,
+                    Severity::Warning,
+                    "invalid-target",
+                    message,
+                ));
+            }
+        }
+    }
+    out.sort_by_key(|d| (d.start, d.end));
+    out
+}
+
+fn escaped_form(syntax: Syntax, opener: bool) -> String {
+    let (token, head) = if opener {
+        (syntax.opener(), 1)
+    } else {
+        (syntax.closer(), 2)
+    };
+    format!("{}\\{}", &token[..head], &token[head..])
+}
+
+/// End of the non-blank run starting at `at`.
+fn word_end(raw: &str, at: usize) -> usize {
+    raw[at..]
+        .find(|c: char| c.is_whitespace())
+        .map_or(raw.len(), |k| at + k)
+}
+
+/// Marker look-alikes of a message block (`raw` starts at `base`): the
+/// former colon form, a `%` that is no timestamp, a timestamped bare `@`.
+fn marker_diagnostics(raw: &str, base: usize, out: &mut Vec<Diagnostic>) {
+    let b = raw.as_bytes();
+    for p in 1..b.len() {
+        // A marker follows a blank (so `\@me` and `<!--@me` are text).
+        if b[p] != b'@' || !scan::is_ws(b[p - 1]) {
+            continue;
+        }
+        let Some(name) = ["@agent", "@me", "@"]
+            .into_iter()
+            .find(|n| raw[p..].starts_with(n) && matches!(b.get(p + n.len()), Some(b':' | b'%')))
+        else {
+            continue;
+        };
+        let after = p + name.len();
+        let mut push = |end: usize, severity, code, message: String| {
+            out.push(diagnostic(base + p, base + end, severity, code, message));
+        };
+        let colon = |end: usize| {
+            format!(
+                "`{}` is no marker any more (the colon form was removed); write `{name}` then a blank",
+                &raw[p..end]
+            )
+        };
+        if b[after] == b':' {
+            push(
+                after + 1,
+                Severity::Warning,
+                "colon-marker",
+                colon(after + 1),
+            );
+            continue;
+        }
+        let at_blank = |e: usize| e == b.len() || scan::is_ws(b[e]);
+        if let Some(e) = scan::timestamp_value(raw, after + 1, at_blank) {
+            if name == "@" {
+                push(
+                    e,
+                    Severity::Warning,
+                    "bare-marker-timestamp",
+                    "timestamped bare @ marker should be @me".to_string(),
+                );
+            }
+        } else if let Some(e) = scan::timestamp_value(raw, after + 1, |e| b.get(e) == Some(&b':')) {
+            push(e + 1, Severity::Warning, "colon-marker", colon(e + 1));
+        } else {
+            let end = word_end(raw, after);
+            push(
+                end,
+                Severity::Warning,
+                "invalid-marker-timestamp",
+                format!(
+                    "`{}` is no marker: `%` must be followed by a timestamp then a blank",
+                    &raw[p..end]
+                ),
+            );
+        }
+    }
+}
+
+/// 1-based line and column (in Unicode scalar values) of `offset`.
+pub fn position(text: &str, offset: usize) -> (usize, usize) {
+    let line_start = text[..offset].rfind(['\n', '\r']).map_or(0, |i| i + 1);
+    (
+        scan::line_of(text, offset),
+        text[line_start..offset].chars().count() + 1,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actions;
+
+    fn found(text: &str) -> Vec<(&'static str, Severity, &str)> {
+        diagnostics(text)
+            .into_iter()
+            .map(|d| (d.code, d.severity, &text[d.start..d.end]))
+            .collect()
+    }
+
+    use Severity::{Error, Warning};
+
+    #[test]
+    fn foreign_and_dangling_delimiters_warn() {
+        assert_eq!(
+            found("{?? <!-- ??} -->"),
+            [
+                ("unbalanced-delimiter", Warning, "<!--"),
+                ("dangling-closer", Warning, "-->"),
+            ]
+        );
+        assert_eq!(
+            found("<!-- {++ x -->"),
+            [("unbalanced-delimiter", Warning, "{++")]
+        );
+    }
+
+    #[test]
+    fn unclosed_openers_are_errors() {
+        assert_eq!(
+            found("a <!-- never closed"),
+            [("unclosed-block", Error, "<!--")]
+        );
+        // Without `~>` the closer belongs to no block either.
+        assert_eq!(
+            found("{~~ a ~~}"),
+            [
+                ("unclosed-block", Error, "{~~"),
+                ("dangling-closer", Warning, "~~}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn markers_and_timestamps() {
+        assert_eq!(
+            found("<!-- @me%2026-02-30T00:00:00Z x -->"),
+            [("invalid-timestamp", Error, "2026-02-30T00:00:00Z")]
+        );
+        assert_eq!(
+            found("{++%2026-02-30T00:00:00Z|x++}"),
+            [("invalid-timestamp", Error, "2026-02-30T00:00:00Z")]
+        );
+        assert_eq!(
+            found("<!-- @%1VB66I0Y x -->"),
+            [("bare-marker-timestamp", Warning, "@%1VB66I0Y")]
+        );
+        assert_eq!(
+            found("<!-- @agent: q\n@me%1VB66I0Y: a @: b -->"),
+            [
+                ("colon-marker", Warning, "@agent:"),
+                ("colon-marker", Warning, "@me%1VB66I0Y:"),
+                ("colon-marker", Warning, "@:"),
+            ]
+        );
+        assert_eq!(
+            found("{?? @me%1VB66I0Yx y ??}"),
+            [("invalid-marker-timestamp", Warning, "@me%1VB66I0Yx")]
+        );
+    }
+
+    #[test]
+    fn ref_statement_syntax() {
+        assert_eq!(
+            found("<!-- ref: a.md:3 junk -->"),
+            [("invalid-target", Warning, "a.md:3 junk")]
+        );
+    }
+
+    #[test]
+    fn what_is_normal_is_silent() {
+        for text in [
+            "<!-- @agent see {>> x <<} -->",
+            "<!-- @agent a --\\> b <\\!-- c -->",
+            "Prose @me: hi, 100%, x@me%2026-02-30T00:00:00Z, \\@me: y",
+            "{++%1VB66I0Y|add++} <!-- @me%1VB66I0Y ok --> {?? \\@me: x ??}",
+            "<!-- ref: a.md:3 -->",
+        ] {
+            assert_eq!(found(text), [], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_reply_written_by_the_core_is_clean() {
+        let bodies = [
+            "a --> b",
+            "x ??} <!-- y {++ z",
+            "quoted {>> n <<} and --\\> kept",
+            "{?? <!-- ??} -->",
+        ];
+        for raw in ["<!-- @agent q -->", "{?? @agent q ??}"] {
+            for body in bodies {
+                let text = actions::append_human_reply(raw, body);
+                assert_eq!(found(&text), [], "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn positions_count_scalar_values() {
+        let text = "é\r\nab\rc";
+        assert_eq!(position(text, 0), (1, 1));
+        assert_eq!(position(text, 2), (1, 2));
+        assert_eq!(position(text, 4), (2, 1));
+        assert_eq!(position(text, 5), (2, 2));
+        assert_eq!(position(text, 7), (3, 1));
+    }
+}

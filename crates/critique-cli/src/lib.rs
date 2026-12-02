@@ -135,6 +135,10 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &[String]) -> Result<i32> {
         }
         return Ok(0);
     }
+    if first == "check" {
+        commands::check::run(ctx, &args[1..])?;
+        return Ok(0);
+    }
     if first == "agent-instructions" {
         let text = dz_cli_support::agent_instructions::agent_instructions(
             dz_cli_support::agent_instructions::Tool::DzReview,

@@ -505,27 +505,47 @@ pub(crate) fn opener_at(text: &str, i: usize, accept: &impl Fn(Syntax) -> bool) 
         .find(|&s| accept(s) && rest.starts_with(s.opener()))
 }
 
+/// Result of the block pass.
+pub(crate) struct BlockPass {
+    /// Complete blocks: start, end, syntax.
+    pub blocks: Vec<(usize, usize, Syntax)>,
+    /// Openers without closer: start, syntax.
+    pub unclosed: Vec<(usize, Syntax)>,
+}
+
 /// Blocks of the syntaxes `accept` keeps, scanning left to right: the
 /// leftmost opener wins and its first closer ends the block, so other
 /// delimiters inside it are text (no nesting, no backtracking). An opener
-/// without closer is skipped.
+/// without closer is skipped (and recorded).
+pub(crate) fn block_pass(text: &str, accept: impl Fn(Syntax) -> bool) -> BlockPass {
+    let mut pass = BlockPass {
+        blocks: Vec::new(),
+        unclosed: Vec::new(),
+    };
+    let mut i = 0;
+    while i < text.len() {
+        // Openers are ASCII: a match always sits on a char boundary.
+        if let Some(s) = opener_at(text, i, &accept) {
+            match block_end(text, i, s) {
+                Some(e) => {
+                    pass.blocks.push((i, e, s));
+                    i = e;
+                    continue;
+                }
+                None => pass.unclosed.push((i, s)),
+            }
+        }
+        i += 1;
+    }
+    pass
+}
+
+/// Complete blocks of [`block_pass`].
 pub(crate) fn find_blocks_with(
     text: &str,
     accept: impl Fn(Syntax) -> bool,
 ) -> Vec<(usize, usize, Syntax)> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < text.len() {
-        // Openers are ASCII: a match always sits on a char boundary.
-        match opener_at(text, i, &accept).and_then(|s| block_end(text, i, s).map(|e| (s, e))) {
-            Some((s, e)) => {
-                out.push((i, e, s));
-                i = e;
-            }
-            None => i += 1,
-        }
-    }
-    out
+    block_pass(text, accept).blocks
 }
 
 /// Raw blocks. `critic` adds the CriticMarkup annotations to the two block

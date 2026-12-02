@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "filesAnnotated": 1,
+  "filesModified": 1,
+  "conversationsAnswered": 2,
+  "cleanableConversations": [],
+  "remainingOpenItems": [
+    {
+      "id": "rvw_CX2kPOIfcHH",
+      "file": "session.md",
+      "lineStart": 3,
+      "lineEnd": 3,
+      "kind": "conversation",
+      "state": "open",
+      "firstMessage": {
+        "author": "@me",
+        "body": "Should the arrow be <!-- or",
+        "timestamp": "<TS>"
+      },
+      "lastMessage": {
+        "author": "@agent",
+        "body": "Use -->.",
+        "timestamp": "<TS>"
+      },
+      "context": "@me%<TS> Should the arrow be <!-- or @agent%<TS> Use -->.",
+      "suggestedAction": "answer",
+      "rawHash": "b39451e9cd1ae242"
+    },
+    {
+      "id": "rvw_4GXn4apKalN",
+      "file": "session.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "kind": "conversation",
+      "state": "open",
+      "firstMessage": {
+        "author": "@me",
+        "body": "Is <!-- a comment?",
+        "timestamp": "<TS>"
+      },
+      "lastMessage": {
+        "author": "@agent",
+        "body": "Yes, <!-- opens one.",
+        "timestamp": "<TS>"
+      },
+      "context": "@me%<TS> Is <!-- a comment? @agent%<TS> Yes, <!-- opens one.",
+      "suggestedAction": "answer",
+      "rawHash": "3a122dcad681d8af"
+    }
+  ],
+  "guardrailFailures": [],
+  "checkWarnings": [
+    {
+      "file": "session.md",
+      "line": 3,
+      "column": 122,
+      "code": "dangling-closer",
+      "message": "`-->` closes no block; escape it as `--\\>` if it is text"
+    },
+    {
+      "file": "session.md",
+      "line": 5,
+      "column": 48,
+      "code": "unbalanced-delimiter",
+      "message": "`<!--` has no matching `-->` in this `{??` block; escape it as `<\\!--`"
+    }
+  ]
+}
