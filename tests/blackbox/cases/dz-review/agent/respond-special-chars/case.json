@@ -14,5 +14,6 @@
   "normalize": [
     "iso-ts"
   ],
-  "behavior": "parity"
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-02, E1/E2): agent respond escapes instead of refusing. The block's own delimiters and unbalanced foreign ones get a backslash (--\\> , <\\!--), a balanced quoted {>> x <<} stays as written; the JSON message is the text as given. The TS refused <!-- and -->."
 }

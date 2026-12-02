@@ -943,16 +943,13 @@ fn respond(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
         Some(m) if !m.is_empty() => m.to_string(),
         _ => return err("agent respond requires --message."),
     };
-    if message.contains("<!--") || message.contains("-->") {
-        return err(
-            "reply contains HTML comment markers (<!-- or -->); these nest inside the conversation block and corrupt it after formatting. Use plain text references instead, e.g. (source: file:line).",
-        );
-    }
     let snapshot = ctx.read_session()?;
     let located = resolve_located(ctx, &snapshot, &files, &id)?;
     if located.item.ann.kind != Kind::Conversation {
         return err("agent respond requires a conversation item id.");
     }
+    // The core escapes the delimiters that would break the block (decided
+    // 2026-12-02); `message` stays the text as read.
     let reply = actions::append_agent_reply(&located.item.ann.raw, &message, &now_iso(ctx)?);
     let updated = actions::splice(
         &located.text,

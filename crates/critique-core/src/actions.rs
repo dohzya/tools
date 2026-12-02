@@ -1,7 +1,8 @@
 //! Text edits on review items: apply/cancel annotations, human and agent
 //! replies, deletion. They return new text; the host writes it.
 
-use crate::scan::{self, Kind};
+use crate::escape;
+use crate::scan::{self, Kind, Syntax};
 
 /// What to do with an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,23 +165,34 @@ fn append_line(raw: &str, close: usize, line: &str) -> String {
     format!("{}{prefix}{full}{}", &raw[..close], &raw[close..])
 }
 
-/// Appends a human `@me body` reply.
+/// `body` escaped for the block `raw` (see [`escape::escape_body`]).
+fn escaped(raw: &str, body: &str) -> String {
+    let own = Syntax::of_block(raw).unwrap_or(Syntax::Html);
+    escape::escape_body(body, own)
+}
+
+/// Appends a human `@me body` reply (`body` as read, escaped here).
 pub fn append_human_reply(raw: &str, body: &str) -> String {
     append_line(
         raw,
         scan::conversation_close_start(raw),
-        &format!("@me {body}"),
+        &format!("@me {}", escaped(raw, body)),
     )
 }
 
-/// Appends an `@agent%<timestamp> body` reply. `timestamp` is the ISO value.
+/// Appends an `@agent%<timestamp> body` reply. `timestamp` is the ISO value;
+/// `body` is the text as read, escaped here.
 pub fn append_agent_reply(raw: &str, body: &str, timestamp: &str) -> String {
     let close = if raw.ends_with("-->") {
         raw.rfind("-->").unwrap_or(0)
     } else {
         raw.rfind("??}").unwrap_or(raw.len().saturating_sub(1))
     };
-    append_line(raw, close, &format!("@agent%{timestamp} {body}"))
+    append_line(
+        raw,
+        close,
+        &format!("@agent%{timestamp} {}", escaped(raw, body)),
+    )
 }
 
 fn toggle_human_ok(raw: &str) -> String {
@@ -276,6 +288,22 @@ mod tests {
             append_agent_reply("{?? @me q ??}", "a", "2026-01-01T00:00:00+00:00"),
             "{?? @me q @agent%2026-01-01T00:00:00+00:00 a ??}"
         );
+    }
+
+    #[test]
+    fn replies_escape_what_would_break_the_block() {
+        // Decided 2026-12-02 (E2): the block's own delimiters and the
+        // unbalanced foreign ones; a balanced quote stays as written.
+        assert_eq!(
+            append_human_reply("<!-- @agent q -->", "a --> b {>> c <<}"),
+            "<!-- @agent q @me a --\\> b {>> c <<} -->"
+        );
+        assert_eq!(
+            append_agent_reply("{?? @me q ??}", "x ??} <!-- y", "T"),
+            "{?? @me q @agent%T x ??\\} <\\!-- y ??}"
+        );
+        let raw = append_human_reply("<!-- @agent q -->", "a --> b");
+        assert_eq!(crate::review::messages(&raw)[1].body, "a --> b");
     }
 
     const EOLS: [&str; 3] = ["\n", "\r\n", "\r"];

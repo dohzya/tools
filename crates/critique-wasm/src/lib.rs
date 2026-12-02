@@ -520,6 +520,15 @@ mod tests {
     }
 
     #[test]
+    fn messages_read_escaped_delimiters_unescaped() {
+        let text = "<!-- @agent a --\\> b -->\n";
+        let out =
+            parse(&review_items_json("doc.md", text, None, "payload", 80, None, None).unwrap());
+        assert_eq!(out["items"][0]["messages"][0]["body"], "a --> b");
+        assert_eq!(out["items"][0]["summary"], "@agent a --> b");
+    }
+
+    #[test]
     fn map_is_null_once_written_back() {
         let first =
             parse(&review_items_json("doc.md", TEXT, None, "payload", 80, None, None).unwrap());

@@ -368,7 +368,7 @@ pub struct ReviewLine {
     pub marker: Marker,
     /// Byte offset of the marker in the raw block.
     pub marker_start: usize,
-    /// Trimmed message text.
+    /// Trimmed message text, escaped delimiters read as text (`--\>` is `-->`).
     pub body: String,
     /// Timestamp value after `%`.
     pub timestamp: Option<String>,
@@ -405,7 +405,7 @@ pub fn review_lines(raw: &str) -> Vec<ReviewLine> {
             ReviewLine {
                 marker: m.marker,
                 marker_start: m.marker_start(),
-                body: body.to_string(),
+                body: crate::escape::unescape(body),
                 timestamp: m.ts.map(|(a, e)| raw[a..e].to_string()),
             }
         })
@@ -416,51 +416,125 @@ fn has_roles(raw: &str) -> bool {
     !review_lines(raw).is_empty()
 }
 
-/// Raw blocks with their kind. `critic` adds the CriticMarkup annotations to
-/// the two block syntaxes of conversations (JS regex alternation, lazy).
-fn find_blocks(text: &str, critic: bool) -> Vec<(usize, usize)> {
-    let b = text.as_bytes();
+/// A block syntax: its opener and closer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Syntax {
+    /// `<!-- -->`
+    Html,
+    /// `{?? ??}`
+    Discussion,
+    /// `{++ ++}`
+    Addition,
+    /// `{-- --}`
+    Deletion,
+    /// `{== ==}`
+    Highlight,
+    /// `{>> <<}`
+    Comment,
+    /// `{~~ ~> ~~}`
+    Substitution,
+}
+
+impl Syntax {
+    /// Every block syntax.
+    pub const ALL: [Self; 7] = [
+        Self::Html,
+        Self::Discussion,
+        Self::Addition,
+        Self::Deletion,
+        Self::Highlight,
+        Self::Comment,
+        Self::Substitution,
+    ];
+
+    /// Opening delimiter.
+    pub fn opener(self) -> &'static str {
+        match self {
+            Self::Html => "<!--",
+            Self::Discussion => "{??",
+            Self::Addition => "{++",
+            Self::Deletion => "{--",
+            Self::Highlight => "{==",
+            Self::Comment => "{>>",
+            Self::Substitution => "{~~",
+        }
+    }
+
+    /// Closing delimiter.
+    pub fn closer(self) -> &'static str {
+        match self {
+            Self::Html => "-->",
+            Self::Discussion => "??}",
+            Self::Addition => "++}",
+            Self::Deletion => "--}",
+            Self::Highlight => "==}",
+            Self::Comment => "<<}",
+            Self::Substitution => "~~}",
+        }
+    }
+
+    /// Syntax of a raw block, from its opener.
+    pub fn of_block(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| raw.starts_with(s.opener()))
+    }
+
+    /// Whether the block may hold messages (`<!-- -->`, `{?? ??}`).
+    pub fn holds_messages(self) -> bool {
+        matches!(self, Self::Html | Self::Discussion)
+    }
+}
+
+/// End of the block opened by `syntax` at `i` (its first closer), if closed.
+pub(crate) fn block_end(text: &str, i: usize, syntax: Syntax) -> Option<usize> {
+    let from = i + syntax.opener().len();
+    let rest = text.get(from..)?;
+    let closer = syntax.closer();
+    if syntax == Syntax::Substitution {
+        let k = rest.find("~>")?;
+        let after = from + k + 2;
+        return text[after..].find(closer).map(|j| after + j + closer.len());
+    }
+    rest.find(closer).map(|k| from + k + closer.len())
+}
+
+/// Opener at `i` among the syntaxes `accept` keeps.
+pub(crate) fn opener_at(text: &str, i: usize, accept: &impl Fn(Syntax) -> bool) -> Option<Syntax> {
+    let rest = text.get(i..)?;
+    Syntax::ALL
+        .into_iter()
+        .find(|&s| accept(s) && rest.starts_with(s.opener()))
+}
+
+/// Blocks of the syntaxes `accept` keeps, scanning left to right: the
+/// leftmost opener wins and its first closer ends the block, so other
+/// delimiters inside it are text (no nesting, no backtracking). An opener
+/// without closer is skipped.
+pub(crate) fn find_blocks_with(
+    text: &str,
+    accept: impl Fn(Syntax) -> bool,
+) -> Vec<(usize, usize, Syntax)> {
     let mut out = Vec::new();
     let mut i = 0;
-    while i < b.len() {
-        if !text.is_char_boundary(i) {
-            i += 1;
-            continue;
-        }
-        let rest = &text[i..];
-        let end = if let Some(after) = rest.strip_prefix("<!--") {
-            after.find("-->").map(|k| i + 4 + k + 3)
-        } else if b[i] == b'{' && rest.len() >= 3 && rest.is_char_boundary(3) {
-            let closer = match &rest[..3] {
-                "{??" => Some("??}"),
-                "{++" if critic => Some("++}"),
-                "{--" if critic => Some("--}"),
-                "{==" if critic => Some("==}"),
-                "{>>" if critic => Some("<<}"),
-                _ => None,
-            };
-            if let Some(c) = closer {
-                rest[3..].find(c).map(|k| i + 3 + k + c.len())
-            } else if critic && &rest[..3] == "{~~" {
-                rest[3..].find("~>").and_then(|k| {
-                    let from = 3 + k + 2;
-                    rest[from..].find("~~}").map(|j| i + from + j + 3)
-                })
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        match end {
-            Some(e) => {
-                out.push((i, e));
+    while i < text.len() {
+        // Openers are ASCII: a match always sits on a char boundary.
+        match opener_at(text, i, &accept).and_then(|s| block_end(text, i, s).map(|e| (s, e))) {
+            Some((s, e)) => {
+                out.push((i, e, s));
                 i = e;
             }
             None => i += 1,
         }
     }
     out
+}
+
+/// Raw blocks. `critic` adds the CriticMarkup annotations to the two block
+/// syntaxes of conversations (JS regex alternation, lazy).
+fn find_blocks(text: &str, critic: bool) -> Vec<(usize, usize)> {
+    find_blocks_with(text, |s| critic || s.holds_messages())
+        .into_iter()
+        .map(|(a, e, _)| (a, e))
+        .collect()
 }
 
 pub(crate) fn annotation_kind(raw: &str) -> Option<Kind> {

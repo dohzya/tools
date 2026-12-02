@@ -1,6 +1,7 @@
 //! Review items: collection, status filters, summaries and git diff lines.
 
 use crate::actions;
+use crate::escape::unescape;
 use crate::ids::collapse_whitespace;
 use crate::scan::{self, Annotation, Kind, Marker, Status};
 use crate::timestamp::{ReviewTimestamp, format_for_display, parse_review_timestamp};
@@ -195,9 +196,9 @@ fn payload(ann: &Annotation) -> String {
 /// Summary of any item.
 pub fn summarize(ann: &Annotation, options: &SummaryOptions) -> String {
     let text = match options.source {
-        SummarySource::Payload => collapse_whitespace(&payload(ann)),
+        SummarySource::Payload => collapse_whitespace(&unescape(&payload(ann))),
         SummarySource::Display if ann.kind == Kind::Conversation => {
-            collapse_whitespace(conversation_content(&ann.raw))
+            collapse_whitespace(&unescape(conversation_content(&ann.raw)))
         }
         SummarySource::Display => render_for_display(ann),
     };
@@ -462,6 +463,18 @@ mod tests {
             render_for_display(ann),
             "{++%2026-01-01T01:00:00+01:00|x++}"
         );
+    }
+
+    #[test]
+    fn bodies_and_summaries_read_escaped_delimiters_unescaped() {
+        // Decided 2026-12-02 (E4): the logical message, one backslash less.
+        let raw = "<!-- @agent a --\\> b ??\\} c --\\\\> d -->";
+        assert_eq!(messages(raw)[0].body, "a --> b ??} c --\\> d");
+        let ann = first_ann(raw);
+        assert_eq!(summarize(&ann, &TUI), "@agent a --> b ??} c --\\> d");
+        assert_eq!(summarize(&ann, &GUI), "@agent a --> b ??} c --\\> d");
+        assert_eq!(ann.raw, raw, "the raw block keeps its escapes");
+        assert_eq!(payload_summary("{>> a <<\\} b <<}"), "a <<} b");
     }
 
     #[test]

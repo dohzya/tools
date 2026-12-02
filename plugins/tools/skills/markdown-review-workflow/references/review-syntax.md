@@ -56,6 +56,19 @@ Review annotations may carry timestamp metadata without a role:
 
 Do not use `@agent` or `@me` inside annotation metadata. Keep roles for conversation messages only.
 
+### Delimiters Inside A Message
+
+A block ends at its first closer, and inside a block the delimiters of other block types are plain text. To write a delimiter as text inside a message, escape it with a backslash before the last character of a closer or after the first character of an opener:
+
+```markdown
+<!--
+@me Should the arrow be `--\>` or `=>`?
+@agent The diagram uses `--\>`; an HTML comment opens with `<\!--`.
+-->
+```
+
+`--\>`, `??\}`, `++\}`, `--\}`, `==\}`, `<<\}`, `~~\}` are escaped closers; `<\!--`, `{\??`, `{\++`, `{\--`, `{\==`, `{\>>`, `{\~~` escaped openers. Tools read them with one backslash less (`--\>` reads `-->`). `dz-review agent respond` escapes them for you: pass the message as you want it read (`-m "use --> here"`). Write by hand only when editing the file directly. A complete quoted block such as `{>> note <<}` needs no escape.
+
 ## Passage References
 
 Use `ref:` comments to point at a source passage without copying it:

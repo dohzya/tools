@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **critique:** `critique ref check` reports text left after a target that is not a hint (`file.md:3 junk`, `file.md:3~~<id>`, prose after an inline `ref:` on the same line) as an invalid target naming that text, instead of ignoring it.
 - **critique:** A backslash escapes a marker character in a `ref:` target path (`\!`, `\~`, `\^`, `\;`, `\\`): `a\!b.md:3` points at the file `a!b.md`. Other backslashes, as in `C:\foo.md`, are kept. The VS Code hover and go-to-definition follow.
 - **vscode:** Hovering a `ref:` target that only names a review item (`!<id>`, no line range) shows the target; the reference data of the extension carries the `!<id>` hint as `reviewId`.
+- **critique:** Block delimiters can be escaped inside review text: a backslash before the last character of a closer (`--\>`, `??\}`, `++\}`...) or after the first character of an opener (`<\!--`, `{\??`, `{\++`...) makes it plain text, also for HTML renderers. Message bodies (`list --json`, `agent show`, `agent status`, the VS Code panel) and summaries read it with one backslash less (`--\>` reads `-->`); the block itself, its id and `rawHash` keep the text as written.
 
 ### Changed
 
@@ -38,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **critique:** Any prefix of an item id, with or without `rvw_`, selects it in `agent show`, `agent respond`, `agent apply` and acknowledgements, so the longer short ids the VS Code panel may show are no longer "not found".
 - **critique:** Breaking: a marker written with a colon (`@me: y`, `@agent: q`, `@: d`) is no longer a marker. A marker is `@agent`, `@me` or `@`, optionally `%<ts>`, followed by a blank or the end of the content, so `<!-- @agent: q -->` is a plain HTML comment and `{?? @me: a ??}` a discussion. A colon after the blank is message text (`@agent : b` has the body `: b`, which changes its id). Stamping (`session start`, `critique timestamp`) leaves the colon form alone instead of writing `@me%<ts>: y`, which made the conversation vanish. The VS Code extension follows the same rule.
 - **critique:** Breaking: only `??}` closes a `{??` block; `?}` is plain text. `{?? @me a ?} b ??}` is one conversation up to `??}` (message `a ?} b`) instead of a conversation ending at `?}`, and a `{??` closed only by `?}` is no longer an item. The VS Code extension already read it this way.
+- **critique:** `agent respond` no longer refuses a message holding `<!--` or `-->`: replies (`agent respond`, the `review` reply) escape the delimiters that would break their block (the block's own opener and closer, other block delimiters left unbalanced, already escaped ones), so `-m "use --> here"` writes `use --\> here` and reads back as typed. A complete quoted block such as `{>> x <<}` is written as is.
 
 ### Fixed
 
