@@ -56,6 +56,15 @@ Review annotations may carry timestamp metadata without a role:
 
 Do not use `@agent` or `@me` inside annotation metadata. Keep roles for conversation messages only.
 
+A long inline message can be wrapped with a backslash at the end of a line; it reads as one space, so the conversation stays inline:
+
+```markdown
+The claim. <!-- @agent This sentence follows the A3 decision, \
+see the glossary entry. -->
+```
+
+The backslash only continues a line inside `<!-- -->` and `{?? ??}`; elsewhere it keeps its Markdown meaning (a hard line break).
+
 ### Delimiters Inside A Message
 
 A block ends at its first closer, and inside a block the delimiters of other block types are plain text. To write a delimiter as text inside a message, escape it with a backslash before the last character of a closer or after the first character of an opener:

@@ -226,13 +226,13 @@ fn marker_at(s: &str, p: usize) -> Option<MarkerParts> {
         }
         let after = p + name.len();
         if b.get(after) == Some(&b'%') {
-            let at_boundary = |e: usize| e == b.len() || is_ws(b[e]);
+            let at_boundary = |e: usize| e == b.len() || blank_at(s, e);
             if let Some(e) = timestamp_value(s, after + 1, at_boundary) {
                 return Some((marker, Some((after + 1, e)), e));
             }
             continue;
         }
-        if b.get(after).is_none_or(|&c| is_ws(c)) {
+        if after == b.len() || blank_at(s, after) {
             return Some((marker, None, after));
         }
     }
@@ -351,6 +351,59 @@ pub(crate) fn is_escaped_at(text: &str, offset: usize) -> bool {
         == 1
 }
 
+/// Length of the line continuation (`\` then `\n`, `\r\n` or `\r`) at `i`,
+/// if the backslash there is the last of an odd run (decided 2026-12-02,
+/// E8; an even run is escaped backslashes, as for markers).
+pub(crate) fn continuation_at(s: &str, i: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    if b.get(i) != Some(&b'\\') || is_escaped_at(s, i) {
+        return None;
+    }
+    match b.get(i + 1) {
+        Some(b'\n') => Some(2),
+        Some(b'\r') if b.get(i + 2) == Some(&b'\n') => Some(3),
+        Some(b'\r') => Some(2),
+        _ => None,
+    }
+}
+
+/// A blank for the marker rules: whitespace, or a line continuation.
+pub(crate) fn blank_at(s: &str, i: usize) -> bool {
+    s.as_bytes().get(i).is_some_and(|&c| is_ws(c)) || continuation_at(s, i).is_some()
+}
+
+/// A message block with its continuations joined, and where each byte of
+/// the joined text comes from.
+pub(crate) struct Joined {
+    pub text: String,
+    /// Offset in the raw block of each joined byte, plus the end.
+    pub raw_offsets: Vec<usize>,
+}
+
+/// `raw` with every line continuation replaced by one space when the block
+/// holds messages (`<!-- -->`, `{?? ??}`); other blocks are document text,
+/// where a trailing backslash is a CommonMark hard line break.
+pub(crate) fn join_continuations(raw: &str) -> Joined {
+    let messages = Syntax::of_block(raw).is_some_and(Syntax::holds_messages);
+    let mut text = String::with_capacity(raw.len());
+    let mut raw_offsets = Vec::with_capacity(raw.len() + 1);
+    let mut i = 0;
+    while i < raw.len() {
+        if messages && let Some(len) = continuation_at(raw, i) {
+            text.push(' ');
+            raw_offsets.push(i);
+            i += len;
+            continue;
+        }
+        let c = raw[i..].chars().next().unwrap_or_default();
+        text.push(c);
+        raw_offsets.extend(i..i + c.len_utf8());
+        i += c.len_utf8();
+    }
+    raw_offsets.push(raw.len());
+    Joined { text, raw_offsets }
+}
+
 /// `lastIndexOf(close)`; every conversation block ends with its closer.
 pub(crate) fn conversation_close_start(raw: &str) -> usize {
     let close = if raw.starts_with("<!--") {
@@ -384,8 +437,12 @@ pub(crate) fn body_start(raw: &str, offset: usize) -> usize {
     k
 }
 
-/// Message lines of a raw block (escaped markers skipped).
+/// Message lines of a raw block (escaped markers skipped), read on its
+/// joined text (see [`join_continuations`]); `marker_start` is in `raw`.
 pub fn review_lines(raw: &str) -> Vec<ReviewLine> {
+    let joined = join_continuations(raw);
+    let raw_offsets = &joined.raw_offsets;
+    let raw = joined.text.as_str();
     let matches: Vec<_> = find_markers(raw)
         .into_iter()
         .filter(|m| !is_escaped_at(raw, m.marker_start()))
@@ -404,7 +461,7 @@ pub fn review_lines(raw: &str) -> Vec<ReviewLine> {
             };
             ReviewLine {
                 marker: m.marker,
-                marker_start: m.marker_start(),
+                marker_start: raw_offsets[m.marker_start()],
                 body: crate::escape::unescape(body),
                 timestamp: m.ts.map(|(a, e)| raw[a..e].to_string()),
             }
@@ -914,6 +971,54 @@ mod tests {
     }
 
     #[test]
+    fn a_continuation_is_one_blank_inside_message_blocks() {
+        // Decided 2026-12-02 (E8): `\`-newline reads as one space.
+        let read = |raw: &str| -> Vec<(Marker, String, Option<String>)> {
+            review_lines(raw)
+                .into_iter()
+                .map(|l| (l.marker, l.body, l.timestamp))
+                .collect()
+        };
+        for eol in ["\n", "\r\n", "\r"] {
+            for (continued, joined) in [
+                (
+                    format!("<!-- @agent a\\{eol}@me b -->"),
+                    "<!-- @agent a @me b -->",
+                ),
+                (format!("{{?? @me\\{eol}body ??}}"), "{?? @me body ??}"),
+                (
+                    format!("<!-- @agent%1VB66I0Y\\{eol}q -->"),
+                    "<!-- @agent%1VB66I0Y q -->",
+                ),
+                (
+                    format!("<!-- @agent one\\{eol}two -->"),
+                    "<!-- @agent one two -->",
+                ),
+            ] {
+                assert_eq!(read(&continued), read(joined), "{continued:?}");
+                assert_eq!(conversation_status(&continued), conversation_status(joined));
+            }
+        }
+        let raw = "<!-- @agent a\\\n@me b -->";
+        assert_eq!(review_lines(raw)[1].marker_start, raw.find("@me").unwrap());
+        // An even run is escaped backslashes, not a continuation.
+        assert_eq!(
+            read("<!-- @agent a\\\\\nb -->")[0].1,
+            "a\\\\\nb".to_string()
+        );
+    }
+
+    #[test]
+    fn stamping_and_converting_see_a_continuation_as_a_blank() {
+        let (count, out) =
+            transform_timestamps("<!-- @me\\\nx -->", "STAMPED0", Format::Compact).unwrap();
+        assert_eq!((count, out.as_str()), (1, "<!-- @me%STAMPED0\\\nx -->"));
+        let (count, out) =
+            convert_timestamps("<!-- @me%2026-01-01T00:00:00Z\\\nx -->", Format::Compact).unwrap();
+        assert_eq!(count, 1, "{out}");
+    }
+
+    #[test]
     fn timestamp_spans_keep_unparsable_values_of_a_valid_shape() {
         let text = "@me%2026-02-30T00:00:00Z x";
         assert_eq!(timestamp_spans(text), [(4, 24)]);
@@ -947,7 +1052,7 @@ fn conversation_ts_matches(text: &str) -> Vec<(usize, usize)> {
             if b.get(after) != Some(&b'%') {
                 return None;
             }
-            let e = timestamp_value(text, after + 1, |e| e == b.len() || is_ws(b[e]))?;
+            let e = timestamp_value(text, after + 1, |e| e == b.len() || blank_at(text, e))?;
             Some((after + 1, e))
         });
         match found {
@@ -1113,9 +1218,7 @@ pub fn transform_timestamps(
             if matches!(b.get(after), Some(b'%' | b'(')) {
                 return None;
             }
-            b.get(after)
-                .is_none_or(|&c| is_ws(c))
-                .then_some((*name, after))
+            (after == b.len() || blank_at(&step1, after)).then_some((*name, after))
         });
         match hit {
             Some((name, after)) => {

@@ -177,7 +177,9 @@ fn payload(ann: &Annotation) -> String {
     let raw = &ann.raw;
     let inner_end = raw.len() - 3;
     match ann.kind {
-        Kind::Conversation | Kind::Discussion => conversation_content(raw).to_string(),
+        Kind::Conversation | Kind::Discussion => {
+            conversation_content(&scan::join_continuations(raw).text).to_string()
+        }
         Kind::Substitution => {
             let start = actions::payload_start(raw, 3);
             match raw[start..].find("~>") {
@@ -198,7 +200,8 @@ pub fn summarize(ann: &Annotation, options: &SummaryOptions) -> String {
     let text = match options.source {
         SummarySource::Payload => collapse_whitespace(&unescape(&payload(ann))),
         SummarySource::Display if ann.kind == Kind::Conversation => {
-            collapse_whitespace(&unescape(conversation_content(&ann.raw)))
+            let joined = scan::join_continuations(&ann.raw).text;
+            collapse_whitespace(&unescape(conversation_content(&joined)))
         }
         SummarySource::Display => render_for_display(ann),
     };
@@ -475,6 +478,13 @@ mod tests {
         assert_eq!(summarize(&ann, &GUI), "@agent a --> b ??} c --\\> d");
         assert_eq!(ann.raw, raw, "the raw block keeps its escapes");
         assert_eq!(payload_summary("{>> a <<\\} b <<}"), "a <<} b");
+    }
+
+    #[test]
+    fn summaries_join_continued_lines() {
+        let ann = first_ann("<!-- @agent a\\\n  b -->");
+        assert_eq!(summarize(&ann, &TUI), "@agent a b");
+        assert_eq!(summarize(&ann, &GUI), "@agent a b");
     }
 
     #[test]

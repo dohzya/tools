@@ -1,0 +1,20 @@
+
+────────────────────────────────────────────────
+1/2 handled conversation KQbLVj doc.md:3-4
+ 1 │ # Continuation
+ 2 │ 
+>3 │ Inline. <!-- @agent A long question \
+>4 │ that goes on. @me Short answer. -->
+<!--
+@agent A long question  that goes on.
+@me Short answer.
+-->
+
+────────────────────────────────────────────────
+2/2 addition 9Y3jD4 doc.md:9-10
+  7 │ kept as is.
+  8 │ 
+> 9 │ Change {++line one\
+>10 │ line two++} applied as written.
+{++line one\
+line two++}

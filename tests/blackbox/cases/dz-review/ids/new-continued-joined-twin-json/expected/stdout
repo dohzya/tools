@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "rvw_KQbLVjjY029",
+      "file": "doc.md",
+      "lineStart": 3,
+      "lineEnd": 3,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@agent",
+        "body": "A long question  that goes on."
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "Short answer."
+      },
+      "context": "@agent A long question that goes on. @me Short answer.",
+      "suggestedAction": "reply",
+      "rawHash": "51ce93bda2909f90"
+    },
+    {
+      "id": "rvw_9Y3jD4jTnJq",
+      "file": "doc.md",
+      "lineStart": 8,
+      "lineEnd": 9,
+      "kind": "addition",
+      "state": "annotation",
+      "context": "{++line one\\\nline two++}",
+      "suggestedAction": "review annotation",
+      "rawHash": "3babbff2d52fb219"
+    }
+  ]
+}

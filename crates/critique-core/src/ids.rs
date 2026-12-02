@@ -42,7 +42,8 @@ fn fnv1a(units: &[u16]) -> u64 {
 pub fn fingerprint(raw: &str) -> String {
     // EOL-normalized so the same block hashes alike in a CRLF, CR or LF file
     // (LF text, hence every value persisted so far, is unchanged).
-    let normalized = md_manipulator::mrfi::normalize_line_endings(raw);
+    let joined = scan::join_continuations(raw).text;
+    let normalized = md_manipulator::mrfi::normalize_line_endings(&joined);
     let units: Vec<u16> = scan::strip_timestamps(&normalized).encode_utf16().collect();
     format!("{:016x}", fnv1a(&units))
 }
@@ -102,6 +103,8 @@ fn anchor(kind: Kind, raw: &str) -> Vec<u16> {
 }
 
 fn key(file: &str, kind: Kind, raw: &str) -> Vec<u16> {
+    // A continued message block hashes like its joined twin (E8).
+    let raw = &scan::join_continuations(raw).text;
     let mut key: Vec<u16> = file.replace('\\', "/").encode_utf16().collect();
     key.push(0);
     key.extend(kind.as_str().encode_utf16());
@@ -214,6 +217,25 @@ mod tests {
 
     use super::*;
     use crate::scan::collect_annotations;
+
+    #[test]
+    fn a_continued_block_has_the_id_and_fingerprint_of_its_joined_twin() {
+        // Decided 2026-12-02 (E8): ids hash the joined text.
+        for (continued, joined) in [
+            ("<!-- @agent a\\\nb -->", "<!-- @agent a b -->"),
+            ("{?? plain\\\r\nnote ??}", "{?? plain note ??}"),
+            (
+                "<!-- @agent%1VB66I0Y\\\nq -->",
+                "<!-- @agent%1VB66I0Y q -->",
+            ),
+        ] {
+            let ids = |text: &str| assign_stable_ids("doc.md", &collect_annotations(text));
+            assert_eq!(ids(continued), ids(joined), "{continued:?}");
+            assert_eq!(fingerprint(continued), fingerprint(joined), "{continued:?}");
+        }
+        // Not a message block: the backslash is document text.
+        assert_ne!(fingerprint("{++a\\\nb++}"), fingerprint("{++a b++}"));
+    }
 
     #[test]
     fn short_ids_extend_until_unique() {

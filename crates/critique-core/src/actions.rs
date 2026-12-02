@@ -88,8 +88,9 @@ pub fn splice(text: &str, start: usize, end: usize, replacement: &str) -> String
     format!("{}{replacement}{}", &text[..start], &text[end..])
 }
 
+/// No line break once continuations are joined (E8).
 fn is_inline(raw: &str) -> bool {
-    !raw.contains(['\n', '\r'])
+    !scan::join_continuations(raw).text.contains(['\n', '\r'])
 }
 
 fn ends_with_ws(s: &str) -> bool {
@@ -304,6 +305,16 @@ mod tests {
         );
         let raw = append_human_reply("<!-- @agent q -->", "a --> b");
         assert_eq!(crate::review::messages(&raw)[1].body, "a --> b");
+    }
+
+    #[test]
+    fn a_continued_block_stays_inline() {
+        assert_eq!(
+            append_human_reply("<!-- @agent a\\\nb -->", "yes"),
+            "<!-- @agent a\\\nb @me yes -->"
+        );
+        // Document text: a trailing backslash is a hard line break, kept.
+        assert_eq!(replacement("{++a\\\nb++}", &Action::Apply), "a\\\nb");
     }
 
     const EOLS: [&str; 3] = ["\n", "\r\n", "\r"];

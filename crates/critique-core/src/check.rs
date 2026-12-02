@@ -215,7 +215,7 @@ fn marker_diagnostics(raw: &str, base: usize, out: &mut Vec<Diagnostic>) {
             );
             continue;
         }
-        let at_blank = |e: usize| e == b.len() || scan::is_ws(b[e]);
+        let at_blank = |e: usize| e == b.len() || scan::blank_at(raw, e);
         if let Some(e) = scan::timestamp_value(raw, after + 1, at_blank) {
             if name == "@" {
                 push(
@@ -340,6 +340,7 @@ mod tests {
             "Prose @me: hi, 100%, x@me%2026-02-30T00:00:00Z, \\@me: y",
             "{++%1VB66I0Y|add++} <!-- @me%1VB66I0Y ok --> {?? \\@me: x ??}",
             "<!-- ref: a.md:3 -->",
+            "<!-- @me%1VB66I0Y\\\nx\\\r\n@agent y -->",
         ] {
             assert_eq!(found(text), [], "{text:?}");
         }
