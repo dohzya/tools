@@ -88,11 +88,6 @@ pub fn splice(text: &str, start: usize, end: usize, replacement: &str) -> String
     format!("{}{replacement}{}", &text[..start], &text[end..])
 }
 
-/// No line break once continuations are joined (E8).
-fn is_inline(raw: &str) -> bool {
-    !scan::join_continuations(raw).text.contains(['\n', '\r'])
-}
-
 fn ends_with_ws(s: &str) -> bool {
     s.ends_with([' ', '\t', '\r', '\n'])
 }
@@ -138,7 +133,7 @@ fn line_start_before(text: &str, pos: usize) -> usize {
 
 /// Appends `line` (a message without trailing newline) before the closing marker.
 fn append_line(raw: &str, close: usize, line: &str) -> String {
-    if is_inline(raw) {
+    if scan::is_inline(raw) {
         let before = &raw[..close];
         let prefix = if ends_with_ws(before) { "" } else { " " };
         return format!("{before}{prefix}{line} {}", &raw[close..]);
@@ -208,7 +203,7 @@ fn toggle_human_ok(raw: &str) -> String {
 
 fn remove_trailing_human_ok(raw: &str, marker_start: usize) -> String {
     let close = scan::conversation_close_start(raw);
-    if is_inline(raw) {
+    if scan::is_inline(raw) {
         let remove_start =
             if marker_start > 0 && matches!(raw.as_bytes()[marker_start - 1], b' ' | b'\t') {
                 marker_start - 1

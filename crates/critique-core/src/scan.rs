@@ -479,6 +479,11 @@ impl MessageSpans {
     }
 }
 
+/// No line break once continuations are joined (E8).
+pub fn is_inline(raw: &str) -> bool {
+    !join_continuations(raw).text.contains(['\n', '\r'])
+}
+
 /// One message line of a conversation.
 #[derive(Debug, Clone)]
 pub struct ReviewLine {
@@ -829,7 +834,11 @@ pub enum Status {
 
 /// Status of a raw conversation block.
 pub fn conversation_status(raw: &str) -> Status {
-    let lines = review_lines(raw);
+    status_of(&review_lines(raw))
+}
+
+/// Status of the message lines of a conversation.
+pub fn status_of(lines: &[ReviewLine]) -> Status {
     let Some(last) = lines.last() else {
         return Status::Open;
     };

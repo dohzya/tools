@@ -12,6 +12,7 @@ pub mod check;
 mod code;
 pub mod escape;
 pub mod ids;
+pub mod layout;
 pub mod refmap;
 pub mod refs;
 pub mod review;
