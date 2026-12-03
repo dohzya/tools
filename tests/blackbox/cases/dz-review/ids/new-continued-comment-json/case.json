@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-continuation",
+  "args": [
+    "list",
+    "doc.md",
+    "--json"
+  ],
+  "ignore_changes": [
+    ".dz-review/reference-map.json"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): a line continuation also applies inside {>> <<} comments: the backslash, the line end and the blanks around them read as one space in the summary, id and rawHash. {++ ++} and the other CriticMarkup changes keep the backslash (a Markdown hard line break). The TS read the backslash as text."
+}

@@ -381,10 +381,10 @@ pub(crate) struct Joined {
 }
 
 /// `raw` with every line continuation replaced by one space when the block
-/// holds messages (`<!-- -->`, `{?? ??}`); other blocks are document text,
-/// where a trailing backslash is a CommonMark hard line break.
+/// holds review text (see [`Syntax::continues_lines`]); other blocks are
+/// document text, where a trailing backslash is a CommonMark hard line break.
 pub(crate) fn join_continuations(raw: &str) -> Joined {
-    let messages = Syntax::of_block(raw).is_some_and(Syntax::holds_messages);
+    let messages = Syntax::of_block(raw).is_some_and(Syntax::continues_lines);
     let mut text = String::with_capacity(raw.len());
     let mut raw_offsets = Vec::with_capacity(raw.len() + 1);
     let mut i = 0;
@@ -548,6 +548,13 @@ impl Syntax {
     /// Whether the block may hold messages (`<!-- -->`, `{?? ??}`).
     pub fn holds_messages(self) -> bool {
         matches!(self, Self::Html | Self::Discussion)
+    }
+
+    /// Whether a trailing backslash continues a line in the block: the
+    /// message blocks and `{>> <<}` comments (decided 2026-12-03), whose
+    /// text is review text, not document text.
+    pub fn continues_lines(self) -> bool {
+        self.holds_messages() || self == Self::Comment
     }
 }
 

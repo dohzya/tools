@@ -225,6 +225,8 @@ mod tests {
             ("<!-- @agent a\\\nb -->", "<!-- @agent a b -->"),
             ("{?? plain\\\r\nnote ??}", "{?? plain note ??}"),
             ("<!-- @agent a \\\n   b -->", "<!-- @agent a b -->"),
+            // A comment holds review text too (decided 2026-12-03).
+            ("{>> a \\\n  b <<}", "{>> a b <<}"),
             (
                 "<!-- @agent%1VB66I0Y\\\nq -->",
                 "<!-- @agent%1VB66I0Y q -->",
@@ -236,6 +238,7 @@ mod tests {
         }
         // Not a message block: the backslash is document text.
         assert_ne!(fingerprint("{++a\\\nb++}"), fingerprint("{++a b++}"));
+        assert_ne!(fingerprint("{==a\\\nb==}"), fingerprint("{==a b==}"));
     }
 
     #[test]

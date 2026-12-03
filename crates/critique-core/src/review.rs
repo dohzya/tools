@@ -174,12 +174,11 @@ fn truncate_summary(text: String, width: usize) -> String {
 }
 
 fn payload(ann: &Annotation) -> String {
-    let raw = &ann.raw;
+    // Continuations joined in the blocks that have them (a no-op elsewhere).
+    let raw = &scan::join_continuations(&ann.raw).text;
     let inner_end = raw.len() - 3;
     match ann.kind {
-        Kind::Conversation | Kind::Discussion => {
-            conversation_content(&scan::join_continuations(raw).text).to_string()
-        }
+        Kind::Conversation | Kind::Discussion => conversation_content(raw).to_string(),
         Kind::Substitution => {
             let start = actions::payload_start(raw, 3);
             match raw[start..].find("~>") {
@@ -188,7 +187,7 @@ fn payload(ann: &Annotation) -> String {
                     &raw[start..start + k],
                     &raw[start + k + 2..inner_end]
                 ),
-                None => raw.clone(),
+                None => raw.to_string(),
             }
         }
         _ => raw[actions::payload_start(raw, 3).min(inner_end)..inner_end].to_string(),
@@ -485,6 +484,10 @@ mod tests {
         let ann = first_ann("<!-- @agent a\\\n  b -->");
         assert_eq!(summarize(&ann, &TUI), "@agent a b");
         assert_eq!(summarize(&ann, &GUI), "@agent a b");
+        let comment = first_ann("{>> a \\\n  b <<}");
+        assert_eq!(summarize(&comment, &GUI), "a b");
+        let addition = first_ann("{++a\\\nb++}");
+        assert_eq!(summarize(&addition, &GUI), "a\\ b");
     }
 
     #[test]

@@ -63,7 +63,7 @@ The claim. <!-- @agent This sentence follows the A3 decision, \
 see the glossary entry. -->
 ```
 
-The backslash only continues a line inside `<!-- -->` and `{?? ??}`; elsewhere it keeps its Markdown meaning (a hard line break).
+The backslash only continues a line inside `<!-- -->`, `{?? ??}` and `{>> <<}`; elsewhere it keeps its Markdown meaning (a hard line break).
 
 ### Delimiters Inside A Message
 
