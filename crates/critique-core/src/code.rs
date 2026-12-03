@@ -46,8 +46,8 @@ fn fence_open(b: &[u8], i: usize) -> Option<(u8, usize)> {
 
 /// End of the fenced block opened on the line starting at `i`: the end of
 /// its closing line (the same character, a run at least as long, then only
-/// blanks), or the text end.
-fn fence_end(b: &[u8], i: usize, c: u8, n: usize) -> usize {
+/// blanks), or `None` when no line closes it.
+fn fence_end(b: &[u8], i: usize, c: u8, n: usize) -> Option<usize> {
     let mut line = next_line(b, i);
     while line < b.len() {
         let end = line_end(b, line);
@@ -56,11 +56,11 @@ fn fence_end(b: &[u8], i: usize, c: u8, n: usize) -> usize {
             && m >= n
             && b[at + m..end].iter().all(|&x| x == b' ' || x == b'\t')
         {
-            return end;
+            return Some(end);
         }
         line = next_line(b, line);
     }
-    b.len()
+    None
 }
 
 /// Whether the line starting at `i` holds only blanks.
@@ -108,16 +108,37 @@ fn span_end(b: &[u8], i: usize, n: usize) -> Option<usize> {
     None
 }
 
-/// Byte ranges of the code of `text`, in order. Left to right, the first
-/// of a review block, a fence (at a line start) and a code span wins.
+/// Byte ranges of the code of `text`, in order.
 pub(crate) fn code_ranges(text: &str) -> Vec<(usize, usize)> {
+    scan_code(text).ranges
+}
+
+/// Opening fence runs (from the first fence character to the line end) of
+/// the fences no line closes: they run to the end of the text.
+pub(crate) fn unclosed_fences(text: &str) -> Vec<(usize, usize)> {
+    scan_code(text).unclosed
+}
+
+struct CodeScan {
+    ranges: Vec<(usize, usize)>,
+    unclosed: Vec<(usize, usize)>,
+}
+
+/// Left to right, the first of a review block, a fence (at a line start)
+/// and a code span wins.
+fn scan_code(text: &str) -> CodeScan {
     let b = text.as_bytes();
     let mut out = Vec::new();
+    let mut unclosed = Vec::new();
     let mut i = 0;
     while i < b.len() {
         let line_start = i == 0 || matches!(b[i - 1], b'\n' | b'\r');
         if line_start && let Some((c, n)) = fence_open(b, i) {
-            let end = fence_end(b, i, c, n);
+            let end = fence_end(b, i, c, n).unwrap_or_else(|| {
+                let at = i + b[i..].iter().take_while(|&&x| x == b' ').count();
+                unclosed.push((at, line_end(b, at)));
+                b.len()
+            });
             out.push((i, end));
             i = end;
             continue;
@@ -147,7 +168,10 @@ pub(crate) fn code_ranges(text: &str) -> Vec<(usize, usize)> {
         }
         i += 1;
     }
-    out
+    CodeScan {
+        ranges: out,
+        unclosed,
+    }
 }
 
 /// `text` with every code byte but line ends replaced by a backtick: same

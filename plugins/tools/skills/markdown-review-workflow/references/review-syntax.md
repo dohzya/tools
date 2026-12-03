@@ -225,7 +225,7 @@ Delete review chatter that no longer has documentary value.
 
 ### Checking The Syntax
 
-`critique check [file...]` reports what reads differently than it looks: an unclosed block or a timestamp that is no date (errors, exit 1), and warnings for a delimiter of another block type left unbalanced inside a block (`{?? <!-- ??}`), a closer outside any block, a former colon marker (`@me:` is text, write `@me` then a blank), a marker glued to a delimiter (`<!--@me x`, `q @me??}`: text, put a blank between them), a `%` after a marker that is no timestamp, and an invalid `ref:` target. `--strict` fails on warnings too; `--json` gives the list. `critique session done` runs the same check on the session files: errors fail the handoff, warnings are listed. Escape a delimiter meant as text (see Delimiters Inside A Message) instead of leaving a warning.
+`critique check [file...]` reports what reads differently than it looks: an unclosed block or a timestamp that is no date (errors, exit 1), and warnings for a delimiter of another block type left unbalanced inside a block (`{?? <!-- ??}`), a closer outside any block, a former colon marker (`@me:` is text, write `@me` then a blank), a marker glued to a delimiter (`<!--@me x`, `q @me??}`: text, put a blank between them), a code fence never closed (the rest of the file is then code, so its review syntax is not read), a `%` after a marker that is no timestamp, and an invalid `ref:` target. `--strict` fails on warnings too; `--json` gives the list. `critique session done` runs the same check on the session files: errors fail the handoff, warnings are listed. Escape a delimiter meant as text (see Delimiters Inside A Message) instead of leaving a warning.
 
 ## Final Answer Checklist
 

@@ -98,6 +98,16 @@ pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
             ));
         }
     }
+    for (a, e) in crate::code::unclosed_fences(text) {
+        out.push(diagnostic(
+            a,
+            e,
+            Severity::Warning,
+            "unclosed-fence",
+            "this code fence is never closed: the rest of the file is code, its review syntax is not read"
+                .to_string(),
+        ));
+    }
     for &(a, e, syntax) in &pass.blocks {
         let from = a + syntax.opener().len();
         let content = &text[from..e - syntax.closer().len()];
@@ -438,6 +448,26 @@ mod tests {
             "`{?? @me: x ??}` and `<!--`",
         ] {
             assert_eq!(found(text), [], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_fence_left_open_warns() {
+        assert_eq!(
+            found("a\n```mermaid\nA --> B\n<!-- @agent q -->"),
+            [("unclosed-fence", Warning, "```mermaid")]
+        );
+        assert_eq!(
+            found("  ~~~~\nx\n~~~\n"),
+            [("unclosed-fence", Warning, "~~~~")]
+        );
+        for text in ["```\nx\n```", "~~~\n~~~", "<!-- @me x\n```\n-->", "```"] {
+            let want: &[(&str, Severity, &str)] = if text == "```" {
+                &[("unclosed-fence", Warning, "```")]
+            } else {
+                &[]
+            };
+            assert_eq!(found(text), want, "{text:?}");
         }
     }
 
