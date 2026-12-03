@@ -15,8 +15,7 @@
         "rvw_LxzcbGBDTUK",
         "rvw_7ok9YjAHlS7",
         "rvw_85i8v29MC8K",
-        "rvw_B9XL0QzLulU",
-        "rvw_GmRdXmiGFof"
+        "rvw_B9XL0QzLulU"
       ],
       "originalContent": "# Title\n\nThe service stores summaries. {?? @me Please say whether sources are stored too. ??}\n\nSome text {++added++} and {--removed--} and {~~old~>new~~} and {==hl==} and {>>note<<}.\n\n<!--\n@agent%<TS> I chose this wording.\n@me%1WzvP91W Can we soften it?\n-->\n\nDone thread. {?? @agent Fixed. @me ok ??}\n\n```\n{?? @me in fence ??}\n```\n"
     }
@@ -139,27 +138,6 @@
       "context": "@agent%<TS> Fixed. @me%<TS> ok",
       "suggestedAction": "clean after validation",
       "rawHash": "a5ef8e06fc8d56b4"
-    },
-    {
-      "id": "rvw_GmRdXmiGFof",
-      "file": "doc.md",
-      "lineStart": 15,
-      "lineEnd": 15,
-      "kind": "conversation",
-      "state": "handled",
-      "firstMessage": {
-        "author": "@me",
-        "body": "in fence",
-        "timestamp": "<TS>"
-      },
-      "lastMessage": {
-        "author": "@me",
-        "body": "in fence",
-        "timestamp": "<TS>"
-      },
-      "context": "@me%<TS> in fence",
-      "suggestedAction": "reply",
-      "rawHash": "b2bb9857fa99b341"
     }
   ]
 }

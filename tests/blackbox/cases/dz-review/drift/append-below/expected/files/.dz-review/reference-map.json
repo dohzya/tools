@@ -65,14 +65,6 @@
       },
       "mrfi": "~{v0;r=12:1-12:42;p=h1[1]/p[3];fh=xxh64:G2lrePIT;hh=smh64:0eb095ba3f3a9f9d;ctx=pre:Xs1V0leU,suf:V1WQ4apO;doc=smh64:0eb095ba3f3a9f9d}"
     },
-    "rvw_GmRdXmiGFof": {
-      "file": "doc.md",
-      "range": {
-        "startLine": 15,
-        "endLine": 15
-      },
-      "mrfi": "~{v0;r=15:1-15:21;p=h1[1];fh=xxh64:7YNcrPq1;hh=smh64:0eb095ba3f3a9f9d;ctx=pre:rvvNR6bp,suf:2BOIgl3r;doc=smh64:0eb095ba3f3a9f9d}"
-    },
     "rvw_1UCGC2KKU6F": {
       "file": "doc.md",
       "range": {

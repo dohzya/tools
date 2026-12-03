@@ -19,6 +19,6 @@
   "sed": [
     "s/\"contentHash\": \"[0-9a-f]+\"/\"contentHash\": \"<H>\"/"
   ],
-  "behavior": "parity",
-  "note": "unstamped items get a now-timestamp; ids printed are those of the unstamped text"
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): Markdown code outside review blocks is no review syntax; the fixture items written inside a fence (or an inline code span) are no longer listed, which also shifts the ids and ordinals of the later items. The TS read review syntax inside code."
 }

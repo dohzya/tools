@@ -114,25 +114,6 @@
       "context": "@agent Fixed. @me OK thanks",
       "suggestedAction": "reply",
       "rawHash": "8d59895bd4d0fa1b"
-    },
-    {
-      "id": "rvw_GmRdXmiGFof",
-      "file": "doc.md",
-      "lineStart": 15,
-      "lineEnd": 15,
-      "kind": "conversation",
-      "state": "handled",
-      "firstMessage": {
-        "author": "@me",
-        "body": "in fence"
-      },
-      "lastMessage": {
-        "author": "@me",
-        "body": "in fence"
-      },
-      "context": "@me in fence",
-      "suggestedAction": "reply",
-      "rawHash": "b2bb9857fa99b341"
     }
   ]
 }

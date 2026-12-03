@@ -10,5 +10,5 @@
     ".dz-review/reference-map.json"
   ],
   "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md): ids keep following their item when lines are inserted, deleted or swapped (the Deno fast path matched by line range only and swapped ids between items)."
+  "note": "New spec (docs/specs/critique.md): ids keep following their item when lines are inserted, deleted or swapped (the Deno fast path matched by line range only and swapped ids between items). Since 2026-12-03 the item inside the fixture fence is skipped (Markdown code is no review syntax), which changes this output."
 }

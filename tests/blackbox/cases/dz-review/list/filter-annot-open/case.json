@@ -9,5 +9,6 @@
   "files": [
     ".dz-review/reference-map.json"
   ],
-  "behavior": "parity"
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): Markdown code outside review blocks is no review syntax; the fixture items written inside a fence (or an inline code span) are no longer listed, which also shifts the ids and ordinals of the later items. The TS read review syntax inside code."
 }

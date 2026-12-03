@@ -59,7 +59,10 @@ fn diagnostic(
 
 /// Diagnostics of `text`, in document order.
 pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
-    let pass = scan::block_pass(text, |_| true);
+    // Code outside blocks is no review syntax: blocks and stray delimiters
+    // are found on the text without it (same offsets).
+    let masked = crate::code::mask(text);
+    let pass = scan::block_pass(&masked, |_| true);
     let mut out = Vec::new();
     for &(at, syntax) in &pass.unclosed {
         let closing = if syntax == Syntax::Substitution {
@@ -80,7 +83,7 @@ pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
     }
     let inside =
         |start: usize, end: usize| pass.blocks.iter().any(|&(a, e, _)| a <= start && end <= e);
-    for d in escape::delimiters(text) {
+    for d in escape::delimiters(&masked) {
         if !d.opener && d.run == 0 && !inside(d.start, d.end) {
             out.push(diagnostic(
                 d.start,
@@ -344,6 +347,31 @@ mod tests {
         ] {
             assert_eq!(found(text), [], "{text:?}");
         }
+    }
+
+    #[test]
+    fn code_outside_blocks_is_not_checked() {
+        for text in [
+            "Use `{++` to add.",
+            "```mermaid\nA --> B\n```",
+            "`<!-- ref: a.md:3 junk -->`",
+            "`<!-- @me%2026-02-30T00:00:00Z x -->`",
+            "`{?? @me: x ??}` and `<!--`",
+        ] {
+            assert_eq!(found(text), [], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn inside_a_block_backticks_are_text() {
+        assert_eq!(
+            found("<!-- @agent `-->` -->"),
+            [("dangling-closer", Warning, "-->")]
+        );
+        assert_eq!(
+            found("{?? @agent `<!--` ??}"),
+            [("unbalanced-delimiter", Warning, "<!--")]
+        );
     }
 
     #[test]

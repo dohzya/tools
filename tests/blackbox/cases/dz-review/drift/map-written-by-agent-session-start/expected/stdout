@@ -56,10 +56,3 @@ state: resolved
 last: @me ok
 context: @agent Fixed. @me ok
 suggested action: clean after validation
-
-id: GmRdXm
-location: doc.md:15
-state: handled
-last: @me in fence
-context: @me in fence
-suggested action: reply

@@ -64,14 +64,6 @@
         "endLine": 14
       },
       "mrfi": "~{v0;r=14:1-14:42;p=h1[1]/p[4];fh=xxh64:G2lrePIT;hh=smh64:0ee894b2bf729fdd;ctx=pre:Xs1V0leU,suf:NYGJnRgR;doc=smh64:0ee894b2bf729fdd}"
-    },
-    "rvw_GmRdXmiGFof": {
-      "file": "doc.md",
-      "range": {
-        "startLine": 17,
-        "endLine": 17
-      },
-      "mrfi": "~{v0;r=17:1-17:21;p=h1[1];fh=xxh64:7YNcrPq1;hh=smh64:0ee894b2bf729fdd;ctx=pre:rvvNR6bp,suf:vJpfHM7I;doc=smh64:0ee894b2bf729fdd}"
     }
   }
 }

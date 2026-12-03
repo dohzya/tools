@@ -574,7 +574,10 @@ fn parse_targets(statement: &str) -> Vec<Target> {
         .collect()
 }
 
+/// `<!-- -->` blocks, code skipped (see [`crate::code`]).
 fn html_comments(text: &str) -> Vec<(usize, usize)> {
+    let masked = crate::code::mask(text);
+    let text = masked.as_ref();
     let mut out = Vec::new();
     let mut i = 0;
     while let Some(k) = text[i..].find("<!--") {
@@ -800,6 +803,16 @@ pub fn utf16_offset(text: &str, byte: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn references_in_code_are_text() {
+        let text = "`<!-- ref: a.md:3 -->`\n```\n<!-- ref%1VB66I0Y: c.md:1 -->\n<!-- ^x -->\n```\n<!-- ref: b.md:1 -->";
+        let refs = collect_references(text);
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].targets[0].path, "b.md");
+        assert_eq!(reference_timestamp_spans(text), []);
+        assert!(collect_reference_ids(text).is_empty());
+    }
 
     #[test]
     fn block_and_inline_references() {

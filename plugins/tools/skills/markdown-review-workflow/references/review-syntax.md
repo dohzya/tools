@@ -78,6 +78,10 @@ A block ends at its first closer, and inside a block the delimiters of other blo
 
 `--\>`, `??\}`, `++\}`, `--\}`, `==\}`, `<<\}`, `~~\}` are escaped closers; `<\!--`, `{\??`, `{\++`, `{\--`, `{\==`, `{\>>`, `{\~~` escaped openers. Tools read them with one backslash less (`--\>` reads `-->`). `critique agent respond` escapes them for you: pass the message as you want it read (`-m "use --> here"`). Write by hand only when editing the file directly. A complete quoted block such as `{>> note <<}` needs no escape.
 
+### Review Syntax In Code
+
+Markdown code outside a review block is never review syntax: `` `{++` ``, `` `<!-- @agent x -->` `` or a fenced block (`` ``` `` or `~~~`, up to 3 spaces of indentation) may quote any delimiter, marker or `ref:` without creating an item, and `critique check` ignores them (a Mermaid `A --> B` in a fence is fine). Indented (4-space) code blocks are not recognised as code. Inside a review block the opposite holds: backticks are plain text, so a delimiter quoted there must still be escaped (``<!-- @agent Use `--\>` here -->``).
+
 ## Passage References
 
 Use `ref:` comments to point at a source passage without copying it:

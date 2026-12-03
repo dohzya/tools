@@ -13,6 +13,6 @@
   "sed": [
     "s/%[0-9A-Za-z]{8}([ |])/%<CTS>\\1/g"
   ],
-  "behavior": "parity",
-  "note": "timestamps are added inside code fences too (no fence awareness)"
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): Markdown code outside review blocks is no review syntax; the fixture items written inside a fence (or an inline code span) are no longer listed, which also shifts the ids and ordinals of the later items. The TS read review syntax inside code."
 }

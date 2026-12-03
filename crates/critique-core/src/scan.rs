@@ -607,8 +607,9 @@ pub(crate) fn find_blocks_with(
 
 /// Raw blocks. `critic` adds the CriticMarkup annotations to the two block
 /// syntaxes of conversations (JS regex alternation, lazy).
+/// Code outside the blocks is skipped (see [`crate::code`]).
 fn find_blocks(text: &str, critic: bool) -> Vec<(usize, usize)> {
-    find_blocks_with(text, |s| critic || s.holds_messages())
+    find_blocks_with(&crate::code::mask(text), |s| critic || s.holds_messages())
         .into_iter()
         .map(|(a, e, _)| (a, e))
         .collect()
@@ -1024,6 +1025,35 @@ mod tests {
         assert_eq!(timestamp_spans(text), [(4, 24)]);
     }
 
+    /// Review syntax quoted in code, around one real conversation (line 5).
+    const CODE: &str = "Use `{++` and `@me x` to add.\n```mermaid\nA --> B {?? @agent q ??}\n```\n<!-- @agent `a` b -->\n";
+
+    #[test]
+    fn code_outside_blocks_holds_no_item() {
+        let spans = |items: Vec<Annotation>| -> Vec<_> {
+            items
+                .iter()
+                .map(|a| (a.raw.clone(), a.line_start))
+                .collect()
+        };
+        let want = vec![("<!-- @agent `a` b -->".to_string(), 5)];
+        assert_eq!(spans(collect_annotations(CODE)), want);
+        assert_eq!(spans(collect_conversations(CODE)), want);
+    }
+
+    #[test]
+    fn stamping_and_conversion_skip_code() {
+        let (count, out) = transform_timestamps(CODE, "STAMPED0", Format::Compact).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(out, CODE.replace("<!-- @agent `", "<!-- @agent%STAMPED0 `"));
+        let quoted = "`<!-- @me%2026-01-01T00:00:00Z x -->` `{++%2026-01-01T00:00:00Z|a++}`";
+        assert_eq!(timestamp_spans(quoted), []);
+        assert_eq!(
+            convert_timestamps(quoted, Format::Compact).unwrap(),
+            (0, quoted.to_string())
+        );
+    }
+
     #[test]
     fn convert_reports_values_out_of_the_target_range() {
         // Year 9999 is past the 6 base62 digits of the compact epoch.
@@ -1034,8 +1064,10 @@ mod tests {
 
 /// `(@agent|@me|@)%TS` followed by whitespace or the end, anywhere in the
 /// text (TS `DISPLAY_CONVERSATION_TIMESTAMP_RE`, no delimiter required);
-/// returns the byte ranges of the values.
+/// returns the byte ranges of the values. Code is skipped.
 fn conversation_ts_matches(text: &str) -> Vec<(usize, usize)> {
+    let masked = crate::code::mask(text);
+    let text = masked.as_ref();
     let b = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -1149,7 +1181,9 @@ fn convert_annotation_timestamps(
     format: crate::timestamp::Format,
     count: &mut usize,
 ) -> Result<String, String> {
-    let spans = find_annotation_timestamps(text).into_iter().map(|m| m.ts);
+    let spans = find_annotation_timestamps(&crate::code::mask(text))
+        .into_iter()
+        .map(|m| m.ts);
     convert_spans(text, spans, format, count)
 }
 
@@ -1160,7 +1194,11 @@ fn convert_annotation_timestamps(
 pub fn timestamp_spans(text: &str) -> Vec<(usize, usize)> {
     let mut spans: Vec<_> = conversation_ts_matches(text)
         .into_iter()
-        .chain(find_annotation_timestamps(text).into_iter().map(|m| m.ts))
+        .chain(
+            find_annotation_timestamps(&crate::code::mask(text))
+                .into_iter()
+                .map(|m| m.ts),
+        )
         .chain(crate::refs::reference_timestamp_spans(text))
         .collect();
     spans.sort_unstable();
@@ -1196,8 +1234,9 @@ pub fn transform_timestamps(
     // 1. Convert `@marker%ts` and `ref%ts:`.
     let step1 = convert_marker_timestamps(text, format, &mut count)?;
 
-    // 2. Stamp bare markers.
-    let b = step1.as_bytes();
+    // 2. Stamp bare markers (found on the text without code).
+    let masked = crate::code::mask(&step1);
+    let b = masked.as_bytes();
     let mut step2 = String::with_capacity(step1.len());
     let mut cursor = 0;
     let mut i = 0;
@@ -1211,14 +1250,14 @@ pub fn transform_timestamps(
             continue;
         };
         let hit = ["@agent", "@me", "@"].iter().find_map(|name| {
-            if !step1[p..].starts_with(name) {
+            if !masked[p..].starts_with(name) {
                 return None;
             }
             let after = p + name.len();
             if matches!(b.get(after), Some(b'%' | b'(')) {
                 return None;
             }
-            (after == b.len() || blank_at(&step1, after)).then_some((*name, after))
+            (after == b.len() || blank_at(&masked, after)).then_some((*name, after))
         });
         match hit {
             Some((name, after)) => {
@@ -1239,8 +1278,9 @@ pub fn transform_timestamps(
     // 3. Convert `{++%ts|`.
     let step3 = convert_annotation_timestamps(&step2, format, &mut count)?;
 
-    // 4. Stamp bare `{++`.
-    let b = step3.as_bytes();
+    // 4. Stamp bare `{++` (found on the text without code).
+    let masked = crate::code::mask(&step3);
+    let b = masked.as_bytes();
     let mut out = String::with_capacity(step3.len());
     let mut cursor = 0;
     let mut i = 0;

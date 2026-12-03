@@ -12,5 +12,5 @@ Some text {++%<CTS>|added++} and {--%<CTS>|removed--} and {~~%<CTS>|old~>new~~} 
 Done thread. {?? @agent%<CTS> Fixed. @me%<CTS> ok ??}
 
 ```
-{?? @me%<CTS> in fence ??}
+{?? @me in fence ??}
 ```

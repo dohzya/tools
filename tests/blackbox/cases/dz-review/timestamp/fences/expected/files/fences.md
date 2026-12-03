@@ -1,15 +1,15 @@
 # Fences and code
 
 ```md
-{?? @me%<CTS> inside backtick fence ??}
-{++%<CTS>|fenced addition++}
+{?? @me inside backtick fence ??}
+{++fenced addition++}
 ```
 
 ~~~
-{?? @me%<CTS> inside tilde fence ??}
+{?? @me inside tilde fence ??}
 ~~~
 
-Inline code `{?? @me%<CTS> inside inline code ??}` here.
+Inline code `{?? @me inside inline code ??}` here.
 
     {?? @me%<CTS> indented code ??}
 
@@ -21,5 +21,5 @@ Real one {?? @me%<CTS> outside ??}
 
 ```
 <!--
-@me%<CTS> unterminated fence comment
+@me unterminated fence comment
 -->
