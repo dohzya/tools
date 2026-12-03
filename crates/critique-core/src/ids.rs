@@ -224,6 +224,7 @@ mod tests {
         for (continued, joined) in [
             ("<!-- @agent a\\\nb -->", "<!-- @agent a b -->"),
             ("{?? plain\\\r\nnote ??}", "{?? plain note ??}"),
+            ("<!-- @agent a \\\n   b -->", "<!-- @agent a b -->"),
             (
                 "<!-- @agent%1VB66I0Y\\\nq -->",
                 "<!-- @agent%1VB66I0Y q -->",

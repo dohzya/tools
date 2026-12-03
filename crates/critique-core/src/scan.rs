@@ -390,9 +390,19 @@ pub(crate) fn join_continuations(raw: &str) -> Joined {
     let mut i = 0;
     while i < raw.len() {
         if messages && let Some(len) = continuation_at(raw, i) {
+            // The blanks around it collapse into its one space (decided
+            // 2026-12-03); the space maps to the first blank removed.
+            let mut at = i;
+            while text.ends_with([' ', '\t']) {
+                text.pop();
+                at = raw_offsets.pop().unwrap_or(at);
+            }
             text.push(' ');
-            raw_offsets.push(i);
+            raw_offsets.push(at);
             i += len;
+            while matches!(raw.as_bytes().get(i), Some(b' ' | b'\t')) {
+                i += 1;
+            }
             continue;
         }
         let c = raw[i..].chars().next().unwrap_or_default();
@@ -995,12 +1005,29 @@ mod tests {
                     format!("<!-- @agent one\\{eol}two -->"),
                     "<!-- @agent one two -->",
                 ),
+                // Blanks around a continuation collapse into its one space
+                // (decided 2026-12-03).
+                (
+                    format!("<!-- @agent question \\{eol}  next -->"),
+                    "<!-- @agent question next -->",
+                ),
+                (format!("{{?? @me a\t\\{eol}\tb ??}}"), "{?? @me a b ??}"),
+                (
+                    format!("<!-- @agent a \\{eol} \\{eol}b -->"),
+                    "<!-- @agent a b -->",
+                ),
+                (
+                    format!("<!-- @agent q @me \\{eol}   body -->"),
+                    "<!-- @agent q @me body -->",
+                ),
             ] {
                 assert_eq!(read(&continued), read(joined), "{continued:?}");
                 assert_eq!(conversation_status(&continued), conversation_status(joined));
             }
         }
         let raw = "<!-- @agent a\\\n@me b -->";
+        assert_eq!(review_lines(raw)[1].marker_start, raw.find("@me").unwrap());
+        let raw = "<!-- @agent a \\\n  @me b -->";
         assert_eq!(review_lines(raw)[1].marker_start, raw.find("@me").unwrap());
         // An even run is escaped backslashes, not a continuation.
         assert_eq!(

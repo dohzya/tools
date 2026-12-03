@@ -56,7 +56,7 @@ Review annotations may carry timestamp metadata without a role:
 
 Do not use `@agent` or `@me` inside annotation metadata. Keep roles for conversation messages only.
 
-A long inline message can be wrapped with a backslash at the end of a line; it reads as one space, so the conversation stays inline:
+A long inline message can be wrapped with a backslash at the end of a line; it reads as one space (with the blanks around it, so the next line may be indented), so the conversation stays inline:
 
 ```markdown
 The claim. <!-- @agent This sentence follows the A3 decision, \

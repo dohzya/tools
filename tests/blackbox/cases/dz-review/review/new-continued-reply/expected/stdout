@@ -6,7 +6,7 @@
 >3 │ Inline. <!-- @agent A long question \
 >4 │ that goes on. @me Short answer. -->
 <!--
-@agent A long question  that goes on.
+@agent A long question that goes on.
 @me Short answer.
 -->
 Action [n]ext [d]elete [o]k [r]eply next-[f]ile [q]uit [?]: Reply: 
