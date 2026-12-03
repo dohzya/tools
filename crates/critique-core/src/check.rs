@@ -121,6 +121,7 @@ pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
         }
         if syntax.holds_messages() {
             marker_diagnostics(&text[a..e], a, &mut out);
+            glued_markers(text, from, e - syntax.closer().len(), syntax, &mut out);
         }
     }
     for (a, e) in scan::timestamp_spans(text) {
@@ -188,6 +189,7 @@ fn word_end(raw: &str, at: usize) -> usize {
 /// former colon form, a `%` that is no timestamp, a timestamped bare `@`.
 fn marker_diagnostics(raw: &str, base: usize, out: &mut Vec<Diagnostic>) {
     let b = raw.as_bytes();
+    let close_start = raw.len() - Syntax::of_block(raw).map_or(0, |s| s.closer().len());
     for p in 1..b.len() {
         // A marker follows a blank (so `\@me` and `<!--@me` are text).
         if b[p] != b'@' || !scan::is_ws(b[p - 1]) {
@@ -230,6 +232,8 @@ fn marker_diagnostics(raw: &str, base: usize, out: &mut Vec<Diagnostic>) {
             }
         } else if let Some(e) = scan::timestamp_value(raw, after + 1, |e| b.get(e) == Some(&b':')) {
             push(e + 1, Severity::Warning, "colon-marker", colon(e + 1));
+        } else if scan::timestamp_value(raw, after + 1, |e| e == close_start).is_some() {
+            // Glued to the closer: reported as `glued-marker`.
         } else {
             let end = word_end(raw, after);
             push(
@@ -242,6 +246,53 @@ fn marker_diagnostics(raw: &str, base: usize, out: &mut Vec<Diagnostic>) {
                 ),
             );
         }
+    }
+}
+
+/// End of a marker written at `at` in `content`: a name, then optionally
+/// `%` and a timestamp, ending at `end_ok` (else no marker shape).
+fn marker_shape(content: &str, at: usize, end_ok: impl Fn(usize) -> bool) -> Option<usize> {
+    ["@agent", "@me", "@"].into_iter().find_map(|name| {
+        let after = at + name.len();
+        if !content[at..].starts_with(name) {
+            return None;
+        }
+        if content.as_bytes().get(after) == Some(&b'%') {
+            return scan::timestamp_value(content, after + 1, &end_ok);
+        }
+        end_ok(after).then_some(after)
+    })
+}
+
+/// A marker glued to the opener (`<!--@me x`) or to the closer
+/// (`q @me-->`) of a message block, which the marker rule reads as text
+/// (decided 2026-12-03). `[from, to)` is the block content.
+fn glued_markers(text: &str, from: usize, to: usize, syntax: Syntax, out: &mut Vec<Diagnostic>) {
+    let content = &text[from..to];
+    let b = content.as_bytes();
+    let mut push = |a: usize, e: usize, glued: &str| {
+        out.push(diagnostic(
+            from + a,
+            from + e,
+            Severity::Warning,
+            "glued-marker",
+            format!(
+                "`{}` is glued to `{glued}`, so it is text: put a blank between them",
+                &content[a..e]
+            ),
+        ));
+    };
+    // After the opener: a marker followed by a blank, a colon or the closer.
+    let opener_end = |e: usize| e == b.len() || scan::blank_at(content, e) || b[e] == b':';
+    if let Some(e) = marker_shape(content, 0, opener_end) {
+        let e = if b.get(e) == Some(&b':') { e + 1 } else { e };
+        push(0, e, syntax.opener());
+        return;
+    }
+    // Before the closer: the last word, after a blank, is a whole marker.
+    let start = b.iter().rposition(|&c| scan::is_ws(c)).map_or(0, |k| k + 1);
+    if start > 0 && marker_shape(content, start, |e| e == b.len()).is_some() {
+        push(start, b.len(), syntax.closer());
     }
 }
 
@@ -325,6 +376,34 @@ mod tests {
             found("{?? @me%1VB66I0Yx y ??}"),
             [("invalid-marker-timestamp", Warning, "@me%1VB66I0Yx")]
         );
+    }
+
+    #[test]
+    fn a_marker_glued_to_a_delimiter_warns() {
+        for (text, marker) in [
+            ("<!--@me x -->", "@me"),
+            ("{??@agent%1VB66I0Y q ??}", "@agent%1VB66I0Y"),
+            ("<!--@ x -->", "@"),
+            ("<!--@me: x -->", "@me:"),
+            ("<!--@me-->", "@me"),
+            ("<!-- @agent q @me-->", "@me"),
+            ("{?? @agent q\n@me%1VB66I0Y??}", "@me%1VB66I0Y"),
+        ] {
+            assert_eq!(found(text), [("glued-marker", Warning, marker)], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn what_only_looks_glued_is_silent() {
+        for text in [
+            "<!--@mention -->",
+            "<!-- @agent mail me@me-->",
+            "<!-- @agent q \\@me-->",
+            "{++@me x++} {>>@me<<}",
+            "<!--\\@me x -->",
+        ] {
+            assert_eq!(found(text), [], "{text:?}");
+        }
     }
 
     #[test]
