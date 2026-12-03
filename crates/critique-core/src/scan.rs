@@ -424,6 +424,61 @@ pub(crate) fn conversation_close_start(raw: &str) -> usize {
     raw.rfind(close).unwrap_or(raw.len())
 }
 
+/// A byte range `[start, end)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    /// First byte.
+    pub start: usize,
+    /// Byte after the last one.
+    pub end: usize,
+}
+
+impl Span {
+    /// The empty span at `at`.
+    pub fn empty(at: usize) -> Self {
+        Self { start: at, end: at }
+    }
+
+    /// The span moved `by` bytes forward.
+    pub fn shifted(self, by: usize) -> Self {
+        Self {
+            start: self.start + by,
+            end: self.end + by,
+        }
+    }
+}
+
+/// Where the parts of a message line are written, as raw byte ranges: they
+/// keep escapes and line continuations as written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MessageSpans {
+    /// The blanks before the marker when only blanks precede it on its
+    /// physical line (a line after a continuation counts); otherwise empty,
+    /// at the marker.
+    pub indent: Span,
+    /// The marker with its `%timestamp` (`@me%1VB66I0Y`).
+    pub marker: Span,
+    /// The timestamp value, without the `%`.
+    pub timestamp: Option<Span>,
+    /// The trimmed message text; empty at the marker end for an empty message.
+    pub body: Span,
+    /// The body of a human message reading `ok` (any case).
+    pub ok: Option<Span>,
+}
+
+impl MessageSpans {
+    /// The spans moved `by` bytes forward.
+    pub fn shifted(self, by: usize) -> Self {
+        Self {
+            indent: self.indent.shifted(by),
+            marker: self.marker.shifted(by),
+            timestamp: self.timestamp.map(|s| s.shifted(by)),
+            body: self.body.shifted(by),
+            ok: self.ok.map(|s| s.shifted(by)),
+        }
+    }
+}
+
 /// One message line of a conversation.
 #[derive(Debug, Clone)]
 pub struct ReviewLine {
@@ -435,6 +490,8 @@ pub struct ReviewLine {
     pub body: String,
     /// Timestamp value after `%`.
     pub timestamp: Option<String>,
+    /// Where its parts are written in the raw block.
+    pub spans: MessageSpans,
 }
 
 /// Offset of the message text after a marker (skips blanks).
@@ -451,32 +508,64 @@ pub(crate) fn body_start(raw: &str, offset: usize) -> usize {
 /// joined text (see [`join_continuations`]); `marker_start` is in `raw`.
 pub fn review_lines(raw: &str) -> Vec<ReviewLine> {
     let joined = join_continuations(raw);
-    let raw_offsets = &joined.raw_offsets;
-    let raw = joined.text.as_str();
-    let matches: Vec<_> = find_markers(raw)
+    let text = joined.text.as_str();
+    // Raw range of the joined bytes `[a, e)`, `e > a`.
+    let to_raw = |a: usize, e: usize| Span {
+        start: joined.raw_offsets[a],
+        end: joined.raw_offsets[e - 1] + 1,
+    };
+    let matches: Vec<_> = find_markers(text)
         .into_iter()
-        .filter(|m| !is_escaped_at(raw, m.marker_start()))
+        .filter(|m| !is_escaped_at(text, m.marker_start()))
         .collect();
-    let close = conversation_close_start(raw);
+    let close = conversation_close_start(text);
     matches
         .iter()
         .enumerate()
         .map(|(i, m)| {
-            let start = body_start(raw, m.end);
+            let start = body_start(text, m.end);
             let next = matches.get(i + 1).map_or(close, MarkerMatch::marker_start);
-            let body = if next > start {
-                md_manipulator::mrfi::js_trim(&raw[start..next])
+            let slice = if next > start { &text[start..next] } else { "" };
+            let body = md_manipulator::mrfi::js_trim(slice);
+            let marker = to_raw(m.marker_start(), m.end);
+            let body_span = if body.is_empty() {
+                Span::empty(marker.end)
             } else {
-                ""
+                let lead = slice.len()
+                    - slice
+                        .trim_start_matches(md_manipulator::mrfi::is_js_whitespace)
+                        .len();
+                to_raw(start + lead, start + lead + body.len())
             };
+            let human = m.marker != Marker::Agent;
             ReviewLine {
                 marker: m.marker,
-                marker_start: raw_offsets[m.marker_start()],
+                marker_start: marker.start,
                 body: crate::escape::unescape(body),
-                timestamp: m.ts.map(|(a, e)| raw[a..e].to_string()),
+                timestamp: m.ts.map(|(a, e)| text[a..e].to_string()),
+                spans: MessageSpans {
+                    indent: indent(raw, marker.start),
+                    marker,
+                    timestamp: m.ts.map(|(a, e)| to_raw(a, e)),
+                    body: body_span,
+                    ok: (human && body.eq_ignore_ascii_case("ok")).then_some(body_span),
+                },
             }
         })
         .collect()
+}
+
+/// The blanks before `marker` when nothing else precedes it on its line.
+fn indent(raw: &str, marker: usize) -> Span {
+    let before = raw[..marker].trim_end_matches([' ', '\t']);
+    if before.ends_with(['\n', '\r']) {
+        Span {
+            start: before.len(),
+            end: marker,
+        }
+    } else {
+        Span::empty(marker)
+    }
 }
 
 fn has_roles(raw: &str) -> bool {
@@ -1086,6 +1175,135 @@ mod tests {
             convert_timestamps(quoted, Format::Compact).unwrap(),
             (0, quoted.to_string())
         );
+    }
+
+    /// Text of each span of every message of `raw`: indent, marker,
+    /// timestamp, body, ok.
+    type SpanTexts<'a> = (&'a str, &'a str, Option<&'a str>, &'a str, Option<&'a str>);
+
+    fn span_texts(raw: &str) -> Vec<SpanTexts<'_>> {
+        let at = |s: Span| &raw[s.start..s.end];
+        review_lines(raw)
+            .iter()
+            .map(|l| {
+                let s = l.spans;
+                (
+                    at(s.indent),
+                    at(s.marker),
+                    s.timestamp.map(at),
+                    at(s.body),
+                    s.ok.map(at),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn message_spans_of_a_multiline_block() {
+        for eol in ["\n", "\r\n", "\r"] {
+            let raw = format!("<!--{eol}  @agent%1VB66I0Y q{eol}\t@me ok{eol}-->");
+            assert_eq!(
+                span_texts(&raw),
+                vec![
+                    ("  ", "@agent%1VB66I0Y", Some("1VB66I0Y"), "q", None),
+                    ("\t", "@me", None, "ok", Some("ok")),
+                ],
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_marker_after_other_text_has_an_empty_indent_at_the_marker() {
+        let raw = "<!-- @agent q @me OK -->";
+        assert_eq!(
+            span_texts(raw),
+            vec![
+                ("", "@agent", None, "q", None),
+                ("", "@me", None, "OK", Some("OK")),
+            ]
+        );
+        for l in review_lines(raw) {
+            assert_eq!(l.spans.indent, Span::empty(l.spans.marker.start));
+            assert_eq!(l.spans.marker.start, l.marker_start);
+        }
+        // `- item` before the opener is not an indent either.
+        assert_eq!(span_texts("- item <!-- @me x -->")[0].0, "");
+    }
+
+    #[test]
+    fn ok_spans_cover_human_ok_messages_only() {
+        let raw = "<!--\n@ ok\n@me ok\n@me OK\n@me not ok\n@agent ok\n-->";
+        let oks: Vec<_> = span_texts(raw).iter().map(|t| t.4).collect();
+        assert_eq!(oks, [Some("ok"), Some("ok"), Some("OK"), None, None]);
+        assert_eq!(span_texts("{?? @agent note @ ok ??}")[1].4, Some("ok"));
+    }
+
+    #[test]
+    fn an_empty_body_is_an_empty_span_at_the_marker_end() {
+        for raw in [
+            "<!-- @agent q @me -->",
+            "<!-- @agent q @me%1VB66I0Y -->",
+            "<!--\n@agent q\n@me\n-->",
+            "<!-- @agent q @me \\\n -->",
+        ] {
+            let lines = review_lines(raw);
+            let s = lines[1].spans;
+            assert_eq!(s.body, Span::empty(s.marker.end), "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn spans_of_continued_messages_are_raw_ranges() {
+        for eol in ["\n", "\r\n", "\r"] {
+            // A body spanning a continuation keeps its raw bytes; a marker
+            // at the start of a continued line is indented by its blanks.
+            let raw = format!("<!-- @agent long \\{eol}  text \\{eol}  @me \\{eol} ok -->");
+            assert_eq!(
+                span_texts(&raw),
+                vec![
+                    (
+                        "",
+                        "@agent",
+                        None,
+                        format!("long \\{eol}  text").as_str(),
+                        None
+                    ),
+                    ("  ", "@me", None, "ok", Some("ok")),
+                ],
+                "{raw:?}"
+            );
+        }
+        let raw = "<!-- @agent%1VB66I0Y\\\nq -->";
+        assert_eq!(
+            span_texts(raw),
+            vec![("", "@agent%1VB66I0Y", Some("1VB66I0Y"), "q", None)]
+        );
+    }
+
+    #[test]
+    fn body_spans_keep_escapes_as_written() {
+        let raw = "<!-- @agent a --\\> b \\@me c -->";
+        let lines = review_lines(raw);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].body, "a --> b \\@me c");
+        assert_eq!(span_texts(raw)[0].3, "a --\\> b \\@me c");
+    }
+
+    #[test]
+    fn without_continuation_or_escape_the_body_span_is_the_body() {
+        for raw in [
+            "<!-- @agent%1VB66I0Y q\n  @me a  b \n@ ok -->",
+            "{?? @agent q ?} r @me ??}",
+            "<!--\r\n  @agent é ü\r\n-->",
+        ] {
+            for l in review_lines(raw) {
+                let s = l.spans;
+                assert_eq!(&raw[s.body.start..s.body.end], l.body, "{raw:?}");
+                assert!(s.ok.is_none_or(|ok| ok == s.body));
+                assert_eq!(s.marker.start, l.marker_start);
+            }
+        }
     }
 
     #[test]
