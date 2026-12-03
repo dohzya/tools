@@ -70,8 +70,16 @@ fn blank_line(b: &[u8], i: usize) -> bool {
         .all(|&x| x == b' ' || x == b'\t')
 }
 
+/// Whether the line starting at `i` opens an HTML comment after up to 3
+/// spaces (a CommonMark HTML block, which ends a paragraph).
+fn html_comment_line(b: &[u8], i: usize) -> bool {
+    let indent = b[i..].iter().take(4).take_while(|&&c| c == b' ').count();
+    indent <= 3 && b[i + indent..].starts_with(b"<!--")
+}
+
 /// End of the code span opened by the backtick run `[i, i + n)`: the next
-/// run of exactly `n` backticks before a blank line or a fence line.
+/// run of exactly `n` backticks before a blank line, a fence line or a
+/// line opening an HTML comment.
 fn span_end(b: &[u8], i: usize, n: usize) -> Option<usize> {
     let mut k = i + n;
     while k < b.len() {
@@ -85,7 +93,11 @@ fn span_end(b: &[u8], i: usize, n: usize) -> Option<usize> {
             }
             b'\n' | b'\r' => {
                 let line = next_line(b, k);
-                if line == b.len() || blank_line(b, line) || fence_open(b, line).is_some() {
+                if line == b.len()
+                    || blank_line(b, line)
+                    || fence_open(b, line).is_some()
+                    || html_comment_line(b, line)
+                {
                     return None;
                 }
                 k = line;
@@ -225,6 +237,17 @@ mod tests {
     #[test]
     fn a_fence_ends_a_span_search() {
         assert_eq!(code("a `b\n```\nc`\n```\nd"), ["```\nc`\n```"]);
+    }
+
+    #[test]
+    fn an_html_comment_line_ends_a_span_search() {
+        // CommonMark: a line starting an HTML block ends the paragraph.
+        let text = "Use the ` key.\n<!-- @agent what about `x`? -->";
+        assert_eq!(code(text), Vec::<&str>::new());
+        assert_eq!(code("a ` b\n   <!-- c ` -->"), Vec::<&str>::new());
+        // Not at a line start, or indented by 4: the span goes on.
+        assert_eq!(code("a `b\nc <!-- d` e -->"), ["`b\nc <!-- d`"]);
+        assert_eq!(code("a `b\n    <!-- d` e"), ["`b\n    <!-- d`"]);
     }
 
     #[test]

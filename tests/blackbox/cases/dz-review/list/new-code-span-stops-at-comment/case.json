@@ -1,0 +1,13 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-code",
+  "args": [
+    "list",
+    "doc.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/reference-map.json"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): an inline code span search stops at a line opening <!-- after up to 3 spaces (a CommonMark HTML block ends the paragraph), so an unmatched backtick does not hide the conversation on the next line. The TS read no code at all."
+}
