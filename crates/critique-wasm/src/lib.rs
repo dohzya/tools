@@ -5,10 +5,11 @@
 //! the extension and `critique` always agree.
 
 use critique_core::agent::{self, AgentMessage};
+use critique_core::layout::{self, LayoutOptions};
 use critique_core::refmap::{self, ReferenceMap};
 use critique_core::refs;
 use critique_core::review::{self, Filter, SummaryOptions, SummarySource};
-use critique_core::scan::{self, Kind};
+use critique_core::scan::{self, Kind, Span};
 use critique_core::state;
 use critique_core::timestamp::{self, Format, ReviewTimestamp};
 use serde::Serialize;
@@ -323,6 +324,178 @@ pub fn reference_targets(text: &str) -> String {
         })
         .collect();
     serde_json::to_string(&targets).unwrap_or_else(|_| "[]".into())
+}
+
+/// Byte offsets of a text to UTF-16 offsets, counted once: a layout holds
+/// about ten offsets per message, and [`utf16`] counts from the start each
+/// time.
+struct Utf16Index(Vec<u32>);
+
+impl Utf16Index {
+    fn new(text: &str) -> Self {
+        let mut units = Vec::with_capacity(text.len() + 1);
+        let mut unit = 0;
+        for c in text.chars() {
+            units.extend(std::iter::repeat_n(unit, c.len_utf8()));
+            unit += c.len_utf16() as u32;
+        }
+        units.push(unit);
+        Self(units)
+    }
+
+    fn at(&self, byte: usize) -> usize {
+        self.0[byte] as usize
+    }
+
+    fn span(&self, s: Span) -> SpanView {
+        SpanView {
+            start: self.at(s.start),
+            end: self.at(s.end),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct SpanView {
+    start: usize,
+    end: usize,
+}
+
+#[derive(Serialize)]
+struct MessageSpansView {
+    indent: SpanView,
+    marker: SpanView,
+    role: SpanView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stamp: Option<SpanView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timestamp: Option<SpanView>,
+    body: SpanView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ok: Option<SpanView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MessageView {
+    author: &'static str,
+    line: usize,
+    line_offset: usize,
+    body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timestamp: Option<String>,
+    spans: MessageSpansView,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConversationView {
+    start: usize,
+    end: usize,
+    state: &'static str,
+    line_start: usize,
+    line_end: usize,
+    inline: bool,
+    open: SpanView,
+    close: SpanView,
+    content: SpanView,
+    messages: Vec<MessageView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AnnotationView {
+    start: usize,
+    end: usize,
+    kind: &'static str,
+    line_start: usize,
+    line_end: usize,
+}
+
+#[derive(Serialize)]
+struct LayoutView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conversations: Option<Vec<ConversationView>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    annotations: Option<Vec<AnnotationView>>,
+}
+
+fn message_view(index: &Utf16Index, m: layout::MessageLayout) -> MessageView {
+    let s = m.spans;
+    let span = |x: Span| index.span(x);
+    MessageView {
+        author: m.role.as_str(),
+        line: m.line,
+        line_offset: index.at(m.line_offset),
+        body: m.body,
+        timestamp: m.timestamp,
+        spans: MessageSpansView {
+            indent: span(s.indent),
+            marker: span(s.marker),
+            role: span(s.role),
+            stamp: s.stamp.map(span),
+            timestamp: s.timestamp.map(span),
+            body: span(s.body),
+            ok: s.ok.map(span),
+        },
+    }
+}
+
+fn conversation_view(index: &Utf16Index, c: layout::ConversationLayout) -> ConversationView {
+    ConversationView {
+        start: index.at(c.span.start),
+        end: index.at(c.span.end),
+        state: agent::status_name(c.status),
+        line_start: c.line_start,
+        line_end: c.line_end,
+        inline: c.inline,
+        open: index.span(c.open),
+        close: index.span(c.close),
+        content: index.span(c.content),
+        messages: c
+            .messages
+            .into_iter()
+            .map(|m| message_view(index, m))
+            .collect(),
+    }
+}
+
+/// [`layout::layout`] of `text` as JSON, offsets in UTF-16 units, states and
+/// kinds named as in `list --json`; a part not selected is absent.
+pub fn layout_json(text: &str, options: LayoutOptions) -> String {
+    let index = Utf16Index::new(text);
+    let laid = layout::layout(text, options);
+    let view = LayoutView {
+        conversations: laid.conversations.map(|all| {
+            all.into_iter()
+                .map(|c| conversation_view(&index, c))
+                .collect()
+        }),
+        annotations: laid.annotations.map(|all| {
+            all.into_iter()
+                .map(|a| AnnotationView {
+                    start: index.at(a.span.start),
+                    end: index.at(a.span.end),
+                    kind: a.kind.as_str(),
+                    line_start: a.line_start,
+                    line_end: a.line_end,
+                })
+                .collect()
+        }),
+    };
+    serde_json::to_string(&view).unwrap_or_else(|_| "{}".into())
+}
+
+/// JS entry point of [`layout_json`]: both parts unless turned off.
+#[wasm_bindgen(js_name = layout)]
+pub fn layout_js(text: &str, conversations: Option<bool>, annotations: Option<bool>) -> String {
+    layout_json(
+        text,
+        LayoutOptions {
+            conversations: conversations.unwrap_or(true),
+            annotations: annotations.unwrap_or(true),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -843,5 +1016,107 @@ mod spans_tests {
         let targets = parse(&reference_targets("<!-- ref: a.md:3 junk!x -->"));
         assert_eq!(targets[0].get("lineRange"), None);
         assert_eq!(targets[0].get("reviewId"), None);
+    }
+
+    fn both() -> LayoutOptions {
+        LayoutOptions::default()
+    }
+
+    #[test]
+    fn layout_offsets_are_utf16_units() {
+        let text = "😀 é\n<!-- @agent%1VB66I0Y 🙂 q\n  @me ok -->\n";
+        let out = parse(&layout_json(text, both()));
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let at = |v: &serde_json::Value| {
+            let (a, e) = (v["start"].as_u64().unwrap(), v["end"].as_u64().unwrap());
+            String::from_utf16(&units[a as usize..e as usize]).unwrap()
+        };
+        let c = &out["conversations"][0];
+        assert_eq!(at(c), "<!-- @agent%1VB66I0Y 🙂 q\n  @me ok -->");
+        assert_eq!(c["state"], "resolved");
+        assert_eq!(
+            (c["lineStart"].as_u64(), c["lineEnd"].as_u64()),
+            (Some(2), Some(3))
+        );
+        assert_eq!(c["inline"], false);
+        assert_eq!(
+            (at(&c["open"]), at(&c["close"])),
+            ("<!--".into(), "-->".into())
+        );
+        let m = &c["messages"];
+        assert_eq!(m[0]["author"], "@agent");
+        assert_eq!(m[0]["line"], 2);
+        assert_eq!(m[0]["lineOffset"], 5);
+        assert_eq!(m[0]["body"], "🙂 q");
+        assert_eq!(m[0]["timestamp"], "1VB66I0Y");
+        let spans = &m[0]["spans"];
+        assert_eq!(
+            [
+                at(&spans["marker"]),
+                at(&spans["role"]),
+                at(&spans["stamp"]),
+                at(&spans["timestamp"]),
+                at(&spans["body"])
+            ],
+            ["@agent%1VB66I0Y", "@agent", "%1VB66I0Y", "1VB66I0Y", "🙂 q"]
+        );
+        assert!(spans.get("ok").is_none());
+        let spans = &m[1]["spans"];
+        assert_eq!(
+            (at(&spans["indent"]), at(&spans["ok"])),
+            ("  ".into(), "ok".into())
+        );
+        assert!(spans.get("stamp").is_none() && m[1].get("timestamp").is_none());
+        let a = &out["annotations"][0];
+        assert_eq!(
+            (a["kind"].as_str(), a["lineStart"].as_u64()),
+            (Some("conversation"), Some(2))
+        );
+        assert_eq!(at(a), at(c));
+    }
+
+    #[test]
+    fn layout_lines_count_crlf_and_lone_cr() {
+        for eol in ["\r\n", "\r"] {
+            let text = format!("é{eol}{eol}{{>> c <<}}{eol}<!--{eol}@agent q{eol}-->{eol}");
+            let out = parse(&layout_json(&text, both()));
+            let lines: Vec<_> = out["annotations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| {
+                    (
+                        a["lineStart"].as_u64().unwrap(),
+                        a["lineEnd"].as_u64().unwrap(),
+                    )
+                })
+                .collect();
+            assert_eq!(lines, [(3, 3), (4, 6)], "{text:?}");
+            let m = &out["conversations"][0]["messages"][0];
+            assert_eq!(m["line"], 5);
+            let offset = text.find("@agent").unwrap() - 1;
+            assert_eq!(m["lineOffset"].as_u64(), Some(offset as u64), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn layout_leaves_out_what_is_not_selected() {
+        let text = "{>> c <<} <!-- @agent q -->";
+        let only = |conversations, annotations| {
+            let out = parse(&layout_json(
+                text,
+                LayoutOptions {
+                    conversations,
+                    annotations,
+                },
+            ));
+            (
+                out.get("conversations").is_some(),
+                out.get("annotations").is_some(),
+            )
+        };
+        assert_eq!(only(true, false), (true, false));
+        assert_eq!(only(false, true), (false, true));
+        assert_eq!(only(false, false), (false, false));
     }
 }

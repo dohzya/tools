@@ -28,4 +28,9 @@ declare module "*/critique_wasm.js" {
   export function convertTimestamps(text: string, format: string): string;
   export function timestampSpans(text: string): string;
   export function referenceTargets(text: string): string;
+  export function layout(
+    text: string,
+    conversations?: boolean,
+    annotations?: boolean,
+  ): string;
 }

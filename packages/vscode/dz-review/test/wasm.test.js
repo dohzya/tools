@@ -254,3 +254,95 @@ test("critique wasm locates reference targets in UTF-16 units", () => {
     ],
   );
 });
+
+// Plain JSON values: objects built inside the vm context fail strict
+// deepEqual.
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test("critique wasm lays out conversations in UTF-16 units", () => {
+  const text = "😀\n<!-- @agent%1VB66I0Y é\n  @me ok -->\n{>> c <<}\n";
+  const { conversations, annotations } = loadCritique().layout(text, {
+    annotations: false,
+  });
+  const at = ({ start, end }) => text.slice(start, end);
+
+  assert.equal(annotations, undefined);
+  assert.equal(conversations.length, 1);
+  const [c] = conversations;
+  assert.deepEqual(
+    plain({
+      span: at(c),
+      state: c.state,
+      lines: [c.lineStart, c.lineEnd],
+      inline: c.inline,
+      delimiters: [at(c.open), at(c.close)],
+      content: at(c.content),
+    }),
+    {
+      span: "<!-- @agent%1VB66I0Y é\n  @me ok -->",
+      state: "resolved",
+      lines: [2, 3],
+      inline: false,
+      delimiters: ["<!--", "-->"],
+      content: "@agent%1VB66I0Y é\n  @me ok ",
+    },
+  );
+  assert.deepEqual(
+    plain(c.messages.map((m) => ({
+      author: m.author,
+      line: m.line,
+      lineOffset: m.lineOffset,
+      body: m.body,
+      timestamp: m.timestamp,
+      spans: Object.fromEntries(
+        Object.entries(m.spans).map(([name, span]) => [name, at(span)]),
+      ),
+    }))),
+    [
+      {
+        author: "@agent",
+        line: 2,
+        lineOffset: 3,
+        body: "é",
+        timestamp: "1VB66I0Y",
+        spans: {
+          indent: "",
+          marker: "@agent%1VB66I0Y",
+          role: "@agent",
+          stamp: "%1VB66I0Y",
+          timestamp: "1VB66I0Y",
+          body: "é",
+        },
+      },
+      {
+        author: "@me",
+        line: 3,
+        lineOffset: 26,
+        body: "ok",
+        spans: {
+          indent: "  ",
+          marker: "@me",
+          role: "@me",
+          body: "ok",
+          ok: "ok",
+        },
+      },
+    ],
+  );
+});
+
+test("critique wasm lays out every review item for navigation", () => {
+  const text = "😀 {>> c <<}\n<!-- @agent q -->\n";
+  const critique = loadCritique();
+  const { conversations, annotations } = critique.layout(text);
+
+  assert.equal(conversations.length, 1);
+  assert.deepEqual(plain(annotations), [
+    { start: 3, end: 12, kind: "comment", lineStart: 1, lineEnd: 1 },
+    { start: 13, end: 30, kind: "conversation", lineStart: 2, lineEnd: 2 },
+  ]);
+  assert.equal(
+    critique.layout(text, { conversations: false }).conversations,
+    undefined,
+  );
+});

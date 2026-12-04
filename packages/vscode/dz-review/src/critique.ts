@@ -3,6 +3,7 @@ import {
   convertTimestamps as convertTimestampsWasm,
   encodeTimestamp as encodeTimestampWasm,
   initSync,
+  layout as layoutJson,
   parseTimestamp as parseTimestampJson,
   referenceTargets as referenceTargetsJson,
   reviewItems as reviewItemsJson,
@@ -11,19 +12,23 @@ import {
 } from "../wasm/critique_wasm.js";
 import wasmBytes from "../wasm/critique_wasm_bg.wasm";
 
+const kindSchema = z.enum([
+  "addition",
+  "deletion",
+  "substitution",
+  "highlight",
+  "comment",
+  "discussion",
+  "conversation",
+]);
+
+const conversationStateSchema = z.enum(["open", "wip", "handled", "resolved"]);
+
 const reviewItemsSchema = z.object({
   items: z.array(z.object({
     id: z.string(),
     shortId: z.string(),
-    kind: z.enum([
-      "addition",
-      "deletion",
-      "substitution",
-      "highlight",
-      "comment",
-      "discussion",
-      "conversation",
-    ]),
+    kind: kindSchema,
     state: z.enum([
       "open",
       "wip",
@@ -208,4 +213,72 @@ export type ReferenceTarget = z.infer<typeof referenceTargetsSchema>[number];
 export function referenceTargets(text: string): ReferenceTarget[] {
   ensureInitialized();
   return referenceTargetsSchema.parse(JSON.parse(referenceTargetsJson(text)));
+}
+
+const spanSchema = z.object({ start: z.number(), end: z.number() });
+
+/** A UTF-16 range `[start, end)` of a document. */
+export type Span = z.infer<typeof spanSchema>;
+
+const layoutSchema = z.object({
+  conversations: z.optional(z.array(z.object({
+    start: z.number(),
+    end: z.number(),
+    state: conversationStateSchema,
+    lineStart: z.number(),
+    lineEnd: z.number(),
+    inline: z.boolean(),
+    open: spanSchema,
+    close: spanSchema,
+    content: spanSchema,
+    messages: z.array(z.object({
+      author: z.enum(["@agent", "@me", "@"]),
+      line: z.number(),
+      lineOffset: z.number(),
+      body: z.string(),
+      timestamp: z.optional(z.string()),
+      spans: z.object({
+        indent: spanSchema,
+        marker: spanSchema,
+        role: spanSchema,
+        stamp: z.optional(spanSchema),
+        timestamp: z.optional(spanSchema),
+        body: spanSchema,
+        ok: z.optional(spanSchema),
+      }),
+    })),
+  }))),
+  annotations: z.optional(z.array(z.object({
+    start: z.number(),
+    end: z.number(),
+    kind: kindSchema,
+    lineStart: z.number(),
+    lineEnd: z.number(),
+  }))),
+});
+
+/**
+ * Where the review items and conversations of a document are written: UTF-16
+ * ranges, 1-based lines as `critique list` reports them. A conversation
+ * gives its delimiters (`open`, `close`), the text between them (`content`)
+ * and per message the line of its marker, the start of that line
+ * (`lineOffset`) and the ranges of its parts: `marker` is `role` then
+ * `stamp` (`%` and the timestamp value), `ok` is only on the human `ok` that
+ * resolves the conversation.
+ */
+export type Layout = z.infer<typeof layoutSchema>;
+export type ConversationLayout = NonNullable<Layout["conversations"]>[number];
+
+/**
+ * Layout of `text`: its conversations and its review items (conversations
+ * included), each unless turned off in `options`.
+ */
+export function layout(
+  text: string,
+  options: { conversations?: boolean; annotations?: boolean } = {},
+): Layout {
+  ensureInitialized();
+  return layoutSchema.parse(
+    JSON.parse(layoutJson(text, options.conversations, options.annotations)),
+  );
 }
