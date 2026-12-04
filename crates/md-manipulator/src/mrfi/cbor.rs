@@ -238,24 +238,40 @@ const ALPHABET: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn
 /// lost and a zero value is `"0"`, exactly like the TS `BigInt` codec (hash
 /// prefixes depend on it; `dz_encodings::base62` keeps leading zeros instead).
 pub fn base62_encode(bytes: &[u8]) -> String {
-    let mut number: Vec<u8> = bytes.iter().copied().skip_while(|&b| b == 0).collect();
-    if number.is_empty() {
+    let bytes = &bytes[bytes.iter().take_while(|&&b| b == 0).count()..];
+    if bytes.is_empty() {
         return "0".to_owned();
     }
+    // Big-endian 32-bit limbs divided by 62^5 per pass: five digits per pass
+    // instead of one (hash prefixes encode a digest per scanned window).
+    const CHUNK: u64 = 62u64.pow(5);
+    let pad = (4 - bytes.len() % 4) % 4;
+    let mut limbs: Vec<u32> = std::iter::repeat_n(0, pad)
+        .chain(bytes.iter().copied())
+        .collect::<Vec<u8>>()
+        .chunks(4)
+        .map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    let mut first = 0;
     let mut digits = vec![];
-    while !number.is_empty() {
-        let mut remainder = 0u32;
-        let mut quotient = Vec::with_capacity(number.len());
-        for &b in &number {
-            let acc = (remainder << 8) | b as u32;
-            let q = (acc / 62) as u8;
-            remainder = acc % 62;
-            if !quotient.is_empty() || q != 0 {
-                quotient.push(q);
+    while first < limbs.len() {
+        let mut remainder = 0u64;
+        for limb in &mut limbs[first..] {
+            let acc = (remainder << 32) | u64::from(*limb);
+            *limb = (acc / CHUNK) as u32;
+            remainder = acc % CHUNK;
+        }
+        while first < limbs.len() && limbs[first] == 0 {
+            first += 1;
+        }
+        // The last pass holds the leading digits: no zero padding there.
+        for _ in 0..5 {
+            digits.push(ALPHABET[(remainder % 62) as usize]);
+            remainder /= 62;
+            if first == limbs.len() && remainder == 0 {
+                break;
             }
         }
-        digits.push(ALPHABET[remainder as usize]);
-        number = quotient;
     }
     digits.reverse();
     String::from_utf8(digits).expect("ASCII alphabet")
@@ -294,4 +310,45 @@ pub fn hangul_encode(bytes: &[u8], bits: u32) -> String {
 pub fn hangul_decode(payload: &str, bits: u32) -> Result<Vec<u8>, MrfiError> {
     dz_encodings::hangul::decode_bytes_with_bits(payload, bits)
         .map_err(|_| err("Invalid Hangul MRFI payload"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `base62_encode` as first ported (one digit per pass over the bytes).
+    fn historical_base62_encode(bytes: &[u8]) -> String {
+        let mut number: Vec<u8> = bytes.iter().copied().skip_while(|&b| b == 0).collect();
+        if number.is_empty() {
+            return "0".to_owned();
+        }
+        let mut digits = vec![];
+        while !number.is_empty() {
+            let mut remainder = 0u32;
+            let mut quotient = Vec::with_capacity(number.len());
+            for &b in &number {
+                let acc = (remainder << 8) | b as u32;
+                let q = (acc / 62) as u8;
+                remainder = acc % 62;
+                if !quotient.is_empty() || q != 0 {
+                    quotient.push(q);
+                }
+            }
+            digits.push(ALPHABET[remainder as usize]);
+            number = quotient;
+        }
+        digits.reverse();
+        String::from_utf8(digits).expect("ASCII alphabet")
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn base62_encode_equals_the_historical_codec(
+            bytes in proptest::collection::vec(proptest::prop_oneof![Just(0u8), proptest::num::u8::ANY], 0..48),
+        ) {
+            proptest::prop_assert_eq!(base62_encode(&bytes), historical_base62_encode(&bytes));
+        }
+    }
+
+    use proptest::strategy::Just;
 }
