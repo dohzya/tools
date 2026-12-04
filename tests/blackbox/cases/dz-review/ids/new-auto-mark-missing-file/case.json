@@ -1,0 +1,18 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "list",
+    "doc.md",
+    "--json"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1767312000"
+  },
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: when a command writes the reference map, the entries of files that no longer exist are marked orphanedAt (purged after the TTL)."
+}

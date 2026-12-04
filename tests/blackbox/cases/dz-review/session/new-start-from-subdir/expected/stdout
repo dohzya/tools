@@ -1,0 +1,65 @@
+Agent inbox
+Snapshot: <WORK>/.dz-review/agent-session.json
+
+id: I0jkCs
+location: doc.md:3
+state: handled
+last: @me Please say whether sources are stored too.
+context: @me%<TS> Please say whether sources are stored too.
+suggested action: reply
+
+id: 6tESni
+location: doc.md:5
+state: annotation
+last: -
+context: {++%<TS>|added++}
+suggested action: review annotation
+
+id: 566De1
+location: doc.md:5
+state: annotation
+last: -
+context: {--%<TS>|removed--}
+suggested action: review annotation
+
+id: 3mWSfK
+location: doc.md:5
+state: annotation
+last: -
+context: {~~%<TS>|old~>new~~}
+suggested action: review annotation
+
+id: JaznMN
+location: doc.md:5
+state: annotation
+last: -
+context: {==%<TS>|highlighted==}
+suggested action: review annotation
+
+id: DvN4lY
+location: doc.md:5
+state: annotation
+last: -
+context: {>>%<TS>|a note<<}
+suggested action: review annotation
+
+id: I0jjtW
+location: doc.md:7
+state: handled
+last: @me Can we soften it?
+context: @agent%<TS> I chose this wording. @me%<TS> Can we soften it?
+suggested action: reply
+
+id: I0jkpb
+location: doc.md:12
+state: resolved
+last: @me ok
+context: @agent%<TS> Fixed. @me%<TS> ok
+suggested action: clean after validation
+
+id: I0jkWF
+location: doc.md:14
+state: open
+last: @agent Answer.
+context: @me%<TS> Q. @agent%<TS> Answer.
+suggested action: answer

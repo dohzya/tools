@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "rvw_1PnqPcOg656",
+      "file": "doc.md",
+      "lineStart": 3,
+      "lineEnd": 3,
+      "kind": "comment",
+      "state": "annotation",
+      "context": "{>> a <<}",
+      "suggestedAction": "review annotation",
+      "rawHash": "9a4ed398d584a812"
+    },
+    {
+      "id": "rvw_8xAmcAnD28w",
+      "file": "doc.md",
+      "lineStart": 7,
+      "lineEnd": 7,
+      "kind": "comment",
+      "state": "annotation",
+      "context": "{>> c <<}",
+      "suggestedAction": "review annotation",
+      "rawHash": "973eeb2eea481b7c"
+    }
+  ]
+}

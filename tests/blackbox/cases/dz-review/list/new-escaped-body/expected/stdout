@@ -1,0 +1,28 @@
+
+────────────────────────────────────────────────
+1/3 handled conversation FRnCHZ escapes.md:3-3
+ 1 │ # Escapes
+ 2 │ 
+>3 │ Escaped closer. <!-- @agent a --\> b @me see ??\} and --\\> too -->
+<!--
+@agent a --> b
+@me see ??} and --\> too
+-->
+
+────────────────────────────────────────────────
+2/3 handled conversation 9jdg5v escapes.md:5-5
+ 3 │ Escaped closer. <!-- @agent a --\> b @me see ??\} and --\\> too -->
+ 4 │ 
+>5 │ Quoted block. {?? @me keep {>> x <<} and <\!-- here ??}
+{??
+@me keep {>> x <<} and <!-- here
+??}
+
+────────────────────────────────────────────────
+3/3 open conversation Gl6epV escapes.md:7-7
+ 5 │ Quoted block. {?? @me keep {>> x <<} and <\!-- here ??}
+ 6 │ 
+>7 │ Open question. <!-- @agent Which arrow? -->
+<!--
+@agent Which arrow?
+-->

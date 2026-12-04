@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "rvw_1PnqPcOg656",
+      "file": "doc.md",
+      "lineStart": 3,
+      "lineEnd": 3,
+      "kind": "comment",
+      "state": "annotation",
+      "context": "{>> a <<}",
+      "suggestedAction": "review annotation",
+      "rawHash": "9a4ed398d584a812"
+    }
+  ]
+}

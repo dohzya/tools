@@ -1,0 +1,10 @@
+# Colon markers
+
+<!--
+@agent: question ?
+@me: y
+-->
+
+Spaced {?? @agent%<TS> : b @me:c @: d ??}
+
+Tight close {?? @agent%<TS> q @me:??}

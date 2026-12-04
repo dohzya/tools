@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "rvw_CjJjpks01gE",
+      "file": "closer.md",
+      "lineStart": 3,
+      "lineEnd": 3,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@me",
+        "body": "a ?} b"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "a ?} b"
+      },
+      "context": "@me a ?} b",
+      "suggestedAction": "reply",
+      "rawHash": "b82f2cae3cf72fb4"
+    }
+  ]
+}

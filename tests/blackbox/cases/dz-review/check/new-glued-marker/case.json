@@ -1,0 +1,10 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-glued",
+  "args": [
+    "check",
+    "glued.md"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): check warns (glued-marker) on a marker glued to the opener (<!--@me x) or to the closer (q @me??}) of a message block, which the marker rule reads as text. The TS had no check."
+}

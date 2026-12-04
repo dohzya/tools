@@ -1,0 +1,11 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "--ids-ttl",
+    "soon",
+    "list"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec: --ids-ttl takes a whole number of days."
+}

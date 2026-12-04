@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "startedAt": "<TS>",
+  "cwd": "<WORK>/sub",
+  "files": [
+    {
+      "path": "sub/doc.md",
+      "timestampFormat": "iso",
+      "contentHash": "<H>",
+      "itemIds": [
+        "rvw_I0jkCsz8E4t",
+        "rvw_6tESnitvYNK",
+        "rvw_566De1EP7SS",
+        "rvw_3mWSfKOTL37",
+        "rvw_JaznMNi5hJI",
+        "rvw_DvN4lY6FZeJ",
+        "rvw_I0jjtWopU9M",
+        "rvw_I0jkpbJjhvx",
+        "rvw_I0jkWF9Qy0Q"
+      ],
+      "originalContent": "# Title\n\nQuestion for the agent. {?? @me%<TS> Please say whether sources are stored too. ??}\n\nAnnotations: {++%<TS>|added++} {--%<TS>|removed--} {~~%<TS>|old~>new~~} {==%<TS>|highlighted==} {>>%<TS>|a note<<}\n\n<!--\n@agent%<TS> I chose this wording.\n@me%<TS> Can we soften it?\n-->\n\nValidated thread. {?? @agent%<TS> Fixed. @me%<TS> ok ??}\n\nWaiting on human. {?? @me%<TS> Q. @agent%<TS> Answer. ??}\n"
+    }
+  ],
+  "items": [
+    {
+      "id": "rvw_I0jkCsz8E4t",
+      "file": "sub/doc.md",
+      "lineStart": 3,
+      "lineEnd": 3,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@me",
+        "body": "Please say whether sources are stored too.",
+        "timestamp": "<TS>"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "Please say whether sources are stored too.",
+        "timestamp": "<TS>"
+      },
+      "context": "@me%<TS> Please say whether sources are stored too.",
+      "suggestedAction": "reply",
+      "rawHash": "c93ed83e4aa51eaa"
+    },
+    {
+      "id": "rvw_6tESnitvYNK",
+      "file": "sub/doc.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "kind": "addition",
+      "state": "annotation",
+      "context": "{++%<TS>|added++}",
+      "suggestedAction": "review annotation",
+      "rawHash": "9557d86731625d0f"
+    },
+    {
+      "id": "rvw_566De1EP7SS",
+      "file": "sub/doc.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "kind": "deletion",
+      "state": "annotation",
+      "context": "{--%<TS>|removed--}",
+      "suggestedAction": "review annotation",
+      "rawHash": "d3457dc71bec9235"
+    },
+    {
+      "id": "rvw_3mWSfKOTL37",
+      "file": "sub/doc.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "kind": "substitution",
+      "state": "annotation",
+      "context": "{~~%<TS>|old~>new~~}",
+      "suggestedAction": "review annotation",
+      "rawHash": "3caff2b4ccadcf5a"
+    },
+    {
+      "id": "rvw_JaznMNi5hJI",
+      "file": "sub/doc.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "kind": "highlight",
+      "state": "annotation",
+      "context": "{==%<TS>|highlighted==}",
+      "suggestedAction": "review annotation",
+      "rawHash": "c49ae988a23857ea"
+    },
+    {
+      "id": "rvw_DvN4lY6FZeJ",
+      "file": "sub/doc.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "kind": "comment",
+      "state": "annotation",
+      "context": "{>>%<TS>|a note<<}",
+      "suggestedAction": "review annotation",
+      "rawHash": "117a3c14190aae66"
+    },
+    {
+      "id": "rvw_I0jjtWopU9M",
+      "file": "sub/doc.md",
+      "lineStart": 7,
+      "lineEnd": 10,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@agent",
+        "body": "I chose this wording.",
+        "timestamp": "<TS>"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "Can we soften it?",
+        "timestamp": "<TS>"
+      },
+      "context": "@agent%<TS> I chose this wording. @me%<TS> Can we soften it?",
+      "suggestedAction": "reply",
+      "rawHash": "457fd8992602e303"
+    },
+    {
+      "id": "rvw_I0jkpbJjhvx",
+      "file": "sub/doc.md",
+      "lineStart": 12,
+      "lineEnd": 12,
+      "kind": "conversation",
+      "state": "resolved",
+      "firstMessage": {
+        "author": "@agent",
+        "body": "Fixed.",
+        "timestamp": "<TS>"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "ok",
+        "timestamp": "<TS>"
+      },
+      "context": "@agent%<TS> Fixed. @me%<TS> ok",
+      "suggestedAction": "clean after validation",
+      "rawHash": "a5ef8e06fc8d56b4"
+    },
+    {
+      "id": "rvw_I0jkWF9Qy0Q",
+      "file": "sub/doc.md",
+      "lineStart": 14,
+      "lineEnd": 14,
+      "kind": "conversation",
+      "state": "open",
+      "firstMessage": {
+        "author": "@me",
+        "body": "Q.",
+        "timestamp": "<TS>"
+      },
+      "lastMessage": {
+        "author": "@agent",
+        "body": "Answer.",
+        "timestamp": "<TS>"
+      },
+      "context": "@me%<TS> Q. @agent%<TS> Answer.",
+      "suggestedAction": "answer",
+      "rawHash": "edb03af1fee8307f"
+    }
+  ]
+}

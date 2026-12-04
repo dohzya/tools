@@ -1,0 +1,16 @@
+Agent handoff
+files annotated: 2
+files modified: 0
+conversations answered: 0
+validated/cleanable conversations: 0
+remaining open items: 2
+guardrail failures: 0
+
+check warnings:
+- colon.md:4:1 colon-marker `@agent:` is no marker any more (the colon form was removed); write `@agent` then a blank
+- colon.md:5:1 colon-marker `@me:` is no marker any more (the colon form was removed); write `@me` then a blank
+- colon.md:8:49 colon-marker `@me:` is no marker any more (the colon form was removed); write `@me` then a blank
+- colon.md:8:55 colon-marker `@:` is no marker any more (the colon form was removed); write `@` then a blank
+- colon.md:10:52 colon-marker `@me:` is no marker any more (the colon form was removed); write `@me` then a blank
+- compact.md:11:1 colon-marker `@agent:` is no marker any more (the colon form was removed); write `@agent` then a blank
+- compact.md:12:1 colon-marker `@me:` is no marker any more (the colon form was removed); write `@me` then a blank

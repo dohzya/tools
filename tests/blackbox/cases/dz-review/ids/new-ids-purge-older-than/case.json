@@ -1,0 +1,16 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "ids",
+    "purge",
+    "--older-than",
+    "2"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1767398400"
+  },
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: ids purge --older-than <days> only removes entries orphaned for at least that many days (here 1 day: kept with 2)."
+}

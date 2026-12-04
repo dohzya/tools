@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "entries": {
+    "rvw_1PnqPcOg656": {
+      "createdAt": 1767225600,
+      "file": "doc.md",
+      "range": {
+        "startLine": 1,
+        "endLine": 1
+      },
+      "mrfi": "~{v0;r=1:1-1:10;p=p[1];fh=xxh64:5vEsqNUj;hh=smh64:8cb401c3022a6ca8;ctx=suf:rzWtdMwJ;doc=smh64:8cb401c3022a6ca8}"
+    },
+    "rvw_9WGuND2KniC": {
+      "createdAt": 1767225600,
+      "orphanedAt": 1767312000,
+      "file": "other.md",
+      "range": {
+        "startLine": 1,
+        "endLine": 1
+      },
+      "mrfi": "~{v0;r=1:1-1:13;p=p[1];fh=xxh64:IkOESofu;hh=smh64:8852dda93cf076f8;ctx=suf:rzWtdMwJ;doc=smh64:8852dda93cf076f8}"
+    },
+    "rvw_G7HLZvke9Sf": {
+      "createdAt": 1767312000,
+      "file": "doc.md",
+      "range": {
+        "startLine": 3,
+        "endLine": 3
+      },
+      "mrfi": "~{v0;r=3:1-3:10;p=p[2];fh=xxh64:IRrMCrOL;hh=smh64:eadcc958008a8158;ctx=pre:8qoIUab2,suf:rzWtdMwJ;doc=smh64:acdcf5c5408f154c}"
+    }
+  }
+}

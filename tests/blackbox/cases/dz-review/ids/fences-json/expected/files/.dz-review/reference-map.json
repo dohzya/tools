@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "entries": {
+    "rvw_D9X97DWbY5b": {
+      "file": "fences.md",
+      "range": {
+        "startLine": 14,
+        "endLine": 14
+      },
+      "mrfi": "~{v0;r=14:1-14:30;p=h1[1];fh=xxh64:JWftB0kV;hh=smh64:c4aed6d0874fe957;ctx=pre:BXSD0prd,suf:QRSLQWIP;doc=smh64:c4aed6d0874fe957}"
+    },
+    "rvw_7OTqiX4hETB": {
+      "file": "fences.md",
+      "range": {
+        "startLine": 16,
+        "endLine": 16
+      },
+      "mrfi": "~{v0;r=16:1-16:28;p=h1[1]/blockquote[1];fh=xxh64:7NRQE6AP;hh=smh64:c4aed6d0874fe957;ctx=pre:R9lHFfbn,suf:rbylPaLg;doc=smh64:c4aed6d0874fe957}"
+    },
+    "rvw_AisxCI7k5dO": {
+      "file": "fences.md",
+      "range": {
+        "startLine": 18,
+        "endLine": 18
+      },
+      "mrfi": "~{v0;r=18:1-18:27;p=h1[1]/ul[1]/li[1];fh=xxh64:LIO72DIU;hh=smh64:c4aed6d0874fe957;ctx=pre:2if1rf9R,suf:Kg5SaNRW;doc=smh64:c4aed6d0874fe957}"
+    },
+    "rvw_EhN9pVrx36q": {
+      "file": "fences.md",
+      "range": {
+        "startLine": 20,
+        "endLine": 20
+      },
+      "mrfi": "~{v0;r=20:1-20:29;p=h1[1]/p[2];fh=xxh64:FRvDT1BP;hh=smh64:c4aed6d0874fe957;ctx=pre:EopW6hBq,suf:799YuAZi;doc=smh64:c4aed6d0874fe957}"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+Agent status
+Snapshot: <WORK>/.dz-review/agent-session.json
+files annotated: 1
+files modified: 0
+conversations answered: 0
+validated/cleanable conversations: 1
+remaining open items: 1
+guardrail failures: 1
+
+id: I0jkCs doc.md:3 handled reply
+id: 6tESni doc.md:5 annotation review annotation
+id: 566De1 doc.md:5 annotation review annotation
+id: 3mWSfK doc.md:5 annotation review annotation
+id: JaznMN doc.md:5 annotation review annotation
+id: DvN4lY doc.md:5 annotation review annotation
+id: I0jjtW doc.md:7 handled reply
+id: I0jkpb doc.md:12 resolved clean after validation
+id: I0jkWF doc.md:14 open answer
+
+- I0jkpb doc.md:12 validated conversation remains cleanable

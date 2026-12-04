@@ -1,0 +1,18 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "ids",
+    "purge",
+    "--json"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1767398400"
+  },
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: an entry whose file no longer exists is orphaned and purged; --json lists the purged entries."
+}

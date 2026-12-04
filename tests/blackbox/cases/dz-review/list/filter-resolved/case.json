@@ -1,0 +1,15 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-syntax",
+  "args": [
+    "list",
+    "states.md",
+    "--resolved",
+    "--json"
+  ],
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-11-27): @role: is not a marker, so the fixture's {?? @me: Colon form. @agent: Reply. ??} (states.md:21) is a discussion without roles, not an open conversation. Every other line is the Deno output."
+}

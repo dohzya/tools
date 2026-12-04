@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-ref-review-id",
+  "args": [
+    "ref",
+    "check",
+    "norange.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/*"
+  ],
+  "behavior": "new-spec",
+  "note": "Review-id hint: !<id> after the target (source.md:3!<id>, source.md!<id>, or !<id> for the document holding the reference) names a review item by any unique prefix of its id, case-insensitive, with or without rvw_, among the ids of the project reference map. The Deno tool had no such syntax (it only read an accidental file~~<id>). A target with a review id needs no line range."
+}

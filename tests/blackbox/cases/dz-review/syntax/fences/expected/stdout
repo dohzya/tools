@@ -1,0 +1,36 @@
+
+────────────────────────────────────────────────
+1/4 handled conversation D9X97D fences.md:14-14
+ 12 │ Inline code `{?? @me inside inline code ??}` here.
+ 13 │ 
+>14 │     {?? @me indented code ??}
+{??
+@me indented code
+??}
+
+────────────────────────────────────────────────
+2/4 handled conversation 7OTqiX fences.md:16-16
+ 14 │     {?? @me indented code ??}
+ 15 │ 
+>16 │ > {?? @me in blockquote ??}
+{??
+@me in blockquote
+??}
+
+────────────────────────────────────────────────
+3/4 handled conversation AisxCI fences.md:18-18
+ 16 │ > {?? @me in blockquote ??}
+ 17 │ 
+>18 │ - list {?? @me in list ??}
+{??
+@me in list
+??}
+
+────────────────────────────────────────────────
+4/4 handled conversation EhN9pV fences.md:20-20
+ 18 │ - list {?? @me in list ??}
+ 19 │ 
+>20 │ Real one {?? @me outside ??}
+{??
+@me outside
+??}

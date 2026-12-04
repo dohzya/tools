@@ -1,0 +1,10 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-code",
+  "args": [
+    "check",
+    "code.md"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): Markdown code outside review blocks is no review syntax: fenced code (``` or ~~~ after up to 3 spaces, to a closing fence or the end of the file) and inline code spans (CommonMark: a backtick run closed by a run of the same length before a blank line) hold no item, marker, timestamp, reference or check diagnostic. Inside a block, backticks are plain text. The TS read review syntax inside code."
+}

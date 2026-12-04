@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "diagnostics": [
+    {
+      "code": "unbalanced-delimiter",
+      "column": 28,
+      "endColumn": 32,
+      "endLine": 3,
+      "file": "warnings.md",
+      "line": 3,
+      "message": "`<!--` has no matching `-->` in this `{??` block; escape it as `<\\!--`",
+      "severity": "warning"
+    },
+    {
+      "code": "dangling-closer",
+      "column": 48,
+      "endColumn": 51,
+      "endLine": 3,
+      "file": "warnings.md",
+      "line": 3,
+      "message": "`-->` closes no block; escape it as `--\\>` if it is text",
+      "severity": "warning"
+    },
+    {
+      "code": "colon-marker",
+      "column": 20,
+      "endColumn": 27,
+      "endLine": 5,
+      "file": "warnings.md",
+      "line": 5,
+      "message": "`@agent:` is no marker any more (the colon form was removed); write `@agent` then a blank",
+      "severity": "warning"
+    },
+    {
+      "code": "invalid-marker-timestamp",
+      "column": 17,
+      "endColumn": 30,
+      "endLine": 7,
+      "file": "warnings.md",
+      "line": 7,
+      "message": "`@me%1VB66I0Yx` is no marker: `%` must be followed by a timestamp then a blank",
+      "severity": "warning"
+    },
+    {
+      "code": "bare-marker-timestamp",
+      "column": 18,
+      "endColumn": 28,
+      "endLine": 9,
+      "file": "warnings.md",
+      "line": 9,
+      "message": "timestamped bare @ marker should be @me",
+      "severity": "warning"
+    },
+    {
+      "code": "invalid-target",
+      "column": 22,
+      "endColumn": 33,
+      "endLine": 11,
+      "file": "warnings.md",
+      "line": 11,
+      "message": "invalid target: unexpected text \"junk\"",
+      "severity": "warning"
+    },
+    {
+      "code": "invalid-timestamp",
+      "column": 23,
+      "endColumn": 43,
+      "endLine": 3,
+      "file": "errors.md",
+      "line": 3,
+      "message": "`2026-02-30T00:00:00Z` has the shape of a timestamp but is no date",
+      "severity": "error"
+    },
+    {
+      "code": "unclosed-block",
+      "column": 14,
+      "endColumn": 17,
+      "endLine": 5,
+      "file": "errors.md",
+      "line": 5,
+      "message": "`{++` is never closed by `++}`: what follows is no review item",
+      "severity": "error"
+    }
+  ]
+}

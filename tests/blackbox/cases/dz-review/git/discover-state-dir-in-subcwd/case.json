@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-session",
+  "cwd": "sub",
+  "args": [
+    "list",
+    "../doc.md"
+  ],
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec: inside a git repo the default state dir is <git root>/.dz-review even from a subdirectory, and map paths and ids are relative to that root: run from sub/, ../doc.md is stored and hashed as doc.md, so it gets the ids a run from the root gives. The Deno tool stored and hashed the cwd-relative ../doc.md."
+}

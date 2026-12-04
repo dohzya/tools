@@ -1,0 +1,8 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-colon-markers",
+  "args": ["list", "colon.md", "compact.md"],
+  "behavior": "new-spec",
+  "ignore_changes": [".dz-review/reference-map.json"],
+  "note": "New spec (docs/specs/critique.md, decided 2026-11-27): @role: is not a marker. The HTML comment of @agent: / @me: lines is not a conversation; in {?? @agent : b @me:c @: d ??} the only marker is @agent (blank after it) and its message is ': b @me:c @: d'; {?? @agent q @me:??} is one @agent message 'q @me:'. The TS read all of them as markers."
+}
