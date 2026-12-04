@@ -453,15 +453,19 @@ impl<'a> Resolver<'a> {
         let passage = doc.range_text(&current);
         let mut diagnostics = vec!["range matched".to_owned()];
         let range_section = doc.section_containing_line(current.start_line as usize);
-        let passage_smh = smh64(&passage);
+        // Only `ph` and a heading hash outside any section read it, and a
+        // default-profile reference has no `ph`: hashing every passage
+        // dominated resolving references that still match.
+        let passage_smh = std::cell::OnceCell::new();
+        let passage_smh = || *passage_smh.get_or_init(|| smh64(&passage));
         let heading_distance = parsed.heading_hash.map(|h| {
-            let heading = range_section.map_or(passage_smh, |s| doc.section_scope_smh64(s));
+            let heading = range_section.map_or_else(passage_smh, |s| doc.section_scope_smh64(s));
             hamming(heading, h.hash)
         });
         if let Some(d) = heading_distance {
             diagnostics.push(format!("range smh64 distance {d}"));
         }
-        let ph_distance = parsed.passage_hash.map(|h| hamming(passage_smh, h.hash));
+        let ph_distance = parsed.passage_hash.map(|h| hamming(passage_smh(), h.hash));
         if let Some(d) = ph_distance {
             diagnostics.push(format!("range ph distance {d}"));
         }
