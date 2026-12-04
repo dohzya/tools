@@ -66,8 +66,8 @@ function createHarness() {
   const mockVscode = {
     window: {
       activeTextEditor: undefined,
-      createTextEditorDecorationType() {
-        return {};
+      createTextEditorDecorationType(options) {
+        return { options };
       },
       createStatusBarItem() {
         const item = {
@@ -366,7 +366,10 @@ function createHarness() {
       revealRange(range, revealType) {
         this.revealedRanges.push({ range, revealType });
       },
-      setDecorations() {},
+      decorations: new Map(),
+      setDecorations(type, ranges) {
+        this.decorations.set(type, ranges);
+      },
     };
 
     mockVscode.window.activeTextEditor = editor;
@@ -2429,19 +2432,23 @@ test("brace-percent blocks are not treated as review conversations", () => {
   );
 });
 
+// Text under each decoration of `text`, by decoration name (plain arrays:
+// the ones built in the vm context fail strict deepEqual).
+function decorated(harness, text) {
+  return Object.fromEntries(
+    Object.entries(harness.api.getConversationDecorations(text)).map((
+      [name, spans],
+    ) => [name, Array.from(spans, ({ start, end }) => text.slice(start, end))]),
+  );
+}
+
 test("conversation content decorations exclude marker-only delimiter lines", () => {
   const harness = createHarness();
-  const text = "foo {==bar==}{??\n@me note\n??} baz";
-  const conversation = harness.api.collectConversations(text)[0];
-  const document = { positionAt: (offset) => positionAt(text, offset) };
 
-  const [range] = harness.api.getConversationContentRanges(
-    document,
-    conversation,
+  assert.deepEqual(
+    decorated(harness, "foo {==bar==}{??\n@me note\n??} baz").handled,
+    ["@me note\n"],
   );
-
-  assert.deepEqual(range.start, { line: 1, character: 0 });
-  assert.deepEqual(range.end, { line: 2, character: 0 });
 });
 
 test("compact conversation decorations exclude markers after highlighted selections", () => {
@@ -2453,20 +2460,34 @@ test("compact conversation decorations exclude markers after highlighted selecti
       "foo {==bar==}{?? @me note ??} baz",
     ]
   ) {
-    const conversation = harness.api.collectConversations(text)[0];
-    const document = { positionAt: (offset) => positionAt(text, offset) };
-
-    const [range] = harness.api.getConversationContentRanges(
-      document,
-      conversation,
-    );
-    const decoratedText = text.slice(
-      offsetAt(text, range.start),
-      offsetAt(text, range.end),
-    );
-
-    assert.equal(decoratedText, "@me note ");
+    assert.deepEqual(decorated(harness, text).handled, ["@me note "]);
   }
+});
+
+test("content decorations follow the conversation state", () => {
+  const harness = createHarness();
+  const text = [
+    "<!-- @agent open -->",
+    "<!-- @agent q @me -->",
+    "<!-- @agent q @me a -->",
+    "<!-- @agent q @me ok -->",
+  ].join("\n");
+  const got = decorated(harness, text);
+
+  assert.deepEqual(
+    [got.open, got.wip, got.handled, got.resolved],
+    [["@agent open "], ["@agent q @me "], ["@agent q @me a "], [
+      "@agent q @me ok ",
+    ]],
+  );
+  assert.deepEqual(got.gutter, ["", "", "", ""]);
+  assert.deepEqual(
+    Array.from(
+      harness.api.getConversationDecorations(text).gutter,
+      ({ start }) => positionAt(text, start).line,
+    ),
+    [0, 1, 2, 3],
+  );
 });
 
 test("marker decorations target only review delimiters", () => {
@@ -2478,19 +2499,8 @@ test("marker decorations target only review delimiters", () => {
       "- Bla {??\n  @agent note\n  ??}",
     ]
   ) {
-    const conversation = harness.api.collectConversations(text)[0];
-    const document = { positionAt: (offset) => positionAt(text, offset) };
-
-    const ranges = harness.api.getConversationMarkerRanges(
-      document,
-      conversation,
-    );
-    const decoratedText = ranges.map((range) =>
-      text.slice(offsetAt(text, range.start), offsetAt(text, range.end))
-    );
-
     assert.deepEqual(
-      [...decoratedText],
+      decorated(harness, text).delimiter,
       text.includes("<!--") ? ["<!--", "-->"] : ["{??", "??}"],
     );
   }
@@ -2500,56 +2510,78 @@ test("role decorations only cover role markers in multiline and compact list con
   const harness = createHarness();
 
   for (
-    const [text, expected] of [
-      ["- Bla <!--\n  @agent Bla\n  @ Bla\n  -->", ["@agent", "@"]],
-      ["- Bla <!-- @agent Bla -->", ["@agent"]],
-      ["- Bla <!-- @agent Bla -->", ["@agent"]],
-      ["- Bla {??\n  @agent Bla\n  @me Bla\n  ??}", ["@agent", "@me"]],
-      ["- Bla {??\n  @agent Bla\n  @me Bla\n  ??}", ["@agent", "@me"]],
-      ["- Bla {?? @agent Bla ??}", ["@agent"]],
-      ["- Bla {?? @agent Bla ??}", ["@agent"]],
-      ["- Bla {?? @agent Bla @me Bla ??}", ["@agent", "@me"]],
+    const [text, agent, me, quick] of [
+      ["- Bla <!--\n  @agent Bla\n  @ Bla\n  -->", ["@agent"], [], ["@"]],
+      ["- Bla <!-- @agent Bla -->", ["@agent"], [], []],
+      ["- Bla {??\n  @agent Bla\n  @me Bla\n  ??}", ["@agent"], ["@me"], []],
+      ["- Bla {?? @agent Bla ??}", ["@agent"], [], []],
+      ["- Bla {?? @agent Bla @me Bla ??}", ["@agent"], ["@me"], []],
     ]
   ) {
-    const conversation = harness.api.collectConversations(text)[0];
-    const document = { positionAt: (offset) => positionAt(text, offset) };
-
-    const roleRanges = harness.api.getConversationRoleRanges(
-      document,
-      conversation,
-    );
-    const decoratedText = roleRanges.map(({ range }) =>
-      text.slice(offsetAt(text, range.start), offsetAt(text, range.end))
-    );
-
-    assert.deepEqual([...decoratedText], expected);
+    const got = decorated(harness, text);
+    assert.deepEqual([got.agent, got.me, got.quick], [agent, me, quick], text);
   }
 });
 
-test("ok decorations only cover ok replies", () => {
+test("timestamps get their own decoration, apart from the role", () => {
+  const harness = createHarness();
+  const got = decorated(
+    harness,
+    "<!-- @agent%1VB66I0Y q\n@me%갚뚭씀갼 a\n@ b -->",
+  );
+
+  assert.deepEqual(
+    [got.agent, got.me, got.quick, got.timestamp],
+    [["@agent"], ["@me"], ["@"], ["%1VB66I0Y", "%갚뚭씀갼"]],
+  );
+});
+
+test("ok decorations only cover the ok that resolves the conversation", () => {
   const harness = createHarness();
 
   for (
     const [text, expected] of [
-      ["<!--\n@ ok\n@me ok\n@me OK\n@me not ok\n@agent ok\n-->", [
-        "ok",
-        "ok",
-        "OK",
-      ]],
+      ["<!--\n@ ok\n@me ok\n@me OK\n@me not ok\n@agent ok\n-->", []],
+      ["<!--\n@agent q\n@me ok\n@agent r\n@me OK\n-->", ["OK"]],
       ["{?? @agent note @ ok ??}", ["ok"]],
     ]
   ) {
-    const conversation = harness.api.collectConversations(text)[0];
-    const document = { positionAt: (offset) => positionAt(text, offset) };
-
-    const okRanges = harness.api.getConversationOkRanges(
-      document,
-      conversation,
-    );
-    const decoratedText = okRanges.map((range) =>
-      text.slice(offsetAt(text, range.start), offsetAt(text, range.end))
-    );
-
-    assert.deepEqual([...decoratedText], expected);
+    assert.deepEqual(decorated(harness, text).ok, expected, text);
   }
+});
+
+test("decorations follow the core reading of blocks (D11, D12)", () => {
+  const harness = createHarness();
+
+  assert.deepEqual(
+    Object.values(decorated(harness, "<!--@me x --> <!-- \\@me y -->"))
+      .flat(),
+    [],
+  );
+  assert.deepEqual(decorated(harness, "{?? @me a ?} b ??}").handled, [
+    "@me a ?} b ",
+  ]);
+});
+
+test("decorations are set on the editor with a discreet timestamp style", () => {
+  const harness = createHarness();
+  const text = "intro\n<!-- @agent%1VB66I0Y q @me ok -->\n";
+  const editor = harness.createEditor(text, { line: 0, character: 0 });
+
+  harness.api.activate({ subscriptions: [], extensionUri: "extension-uri" });
+
+  const byStyle = (match) => {
+    const ranges = [...editor.decorations].find(([type]) =>
+      Object.entries(match).every(([key, value]) => type.options[key] === value)
+    )?.[1];
+    return ranges &&
+      Array.from(ranges, (range) =>
+        range.start.line === range.end.line &&
+          range.start.character === range.end.character
+          ? `gutter ${range.start.line}`
+          : text.slice(offsetAt(text, range.start), offsetAt(text, range.end)));
+  };
+  assert.deepEqual(byStyle({ opacity: "0.6" }), ["%1VB66I0Y"]);
+  assert.deepEqual(byStyle({ gutterIconSize: "contain" }), ["gutter 1"]);
+  assert.deepEqual(byStyle({ fontWeight: "bold", color: undefined }), ["ok"]);
 });

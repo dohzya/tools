@@ -37,11 +37,6 @@ interface ReviewLine {
   timestamp?: string;
 }
 
-interface RoleRange {
-  role: ReviewRole;
-  range: vscode.Range;
-}
-
 interface ReviewBlock {
   start: number;
   end: number;
@@ -112,6 +107,7 @@ let agentDecorationType: vscode.TextEditorDecorationType | undefined;
 let humanDecorationType: vscode.TextEditorDecorationType | undefined;
 let quickHumanDecorationType: vscode.TextEditorDecorationType | undefined;
 let okDecorationType: vscode.TextEditorDecorationType | undefined;
+let timestampDecorationType: vscode.TextEditorDecorationType | undefined;
 let reviewMode: ReviewMode = "edit";
 let reviewModeStatusBarItem: vscode.StatusBarItem | undefined;
 let reviewPanelProvider: ReviewPanelProvider | undefined;
@@ -280,6 +276,11 @@ export function activate(context: vscode.ExtensionContext): void {
   okDecorationType = vscode.window.createTextEditorDecorationType({
     fontWeight: "bold",
   });
+  // Dims whatever colour the theme gives the `%timestamp`, so it reads as
+  // secondary to the role before it.
+  timestampDecorationType = vscode.window.createTextEditorDecorationType({
+    opacity: "0.6",
+  });
   reviewModeStatusBarItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
     100,
@@ -304,6 +305,7 @@ export function activate(context: vscode.ExtensionContext): void {
     humanDecorationType,
     quickHumanDecorationType,
     okDecorationType,
+    timestampDecorationType,
     reviewModeStatusBarItem,
     vscode.window.registerWebviewViewProvider(
       REVIEW_PANEL_VIEW_ID,
@@ -2525,6 +2527,61 @@ async function compactConversation(
   });
 }
 
+type ConversationDecoration =
+  | critique.ConversationLayout["state"]
+  | "delimiter"
+  | "agent"
+  | "me"
+  | "quick"
+  | "timestamp"
+  | "ok"
+  | "gutter";
+
+const ROLE_DECORATIONS = {
+  "@agent": "agent",
+  "@me": "me",
+  "@": "quick",
+} as const;
+
+/**
+ * UTF-16 ranges of `text` under each conversation decoration, from the core
+ * layout; `gutter` holds the empty range at the start of each conversation.
+ */
+function getConversationDecorations(
+  text: string,
+): Record<ConversationDecoration, critique.Span[]> {
+  const decorations: Record<ConversationDecoration, critique.Span[]> = {
+    open: [],
+    wip: [],
+    handled: [],
+    resolved: [],
+    delimiter: [],
+    agent: [],
+    me: [],
+    quick: [],
+    timestamp: [],
+    ok: [],
+    gutter: [],
+  };
+  const { conversations = [] } = critique.layout(text, { annotations: false });
+  for (const conversation of conversations) {
+    if (conversation.content.start < conversation.content.end) {
+      decorations[conversation.state].push(conversation.content);
+    }
+    decorations.delimiter.push(conversation.open, conversation.close);
+    decorations.gutter.push({
+      start: conversation.start,
+      end: conversation.start,
+    });
+    for (const { author, spans } of conversation.messages) {
+      decorations[ROLE_DECORATIONS[author]].push(spans.role);
+      spans.stamp && decorations.timestamp.push(spans.stamp);
+      spans.ok && decorations.ok.push(spans.ok);
+    }
+  }
+  return decorations;
+}
+
 function updateConversationDecorations(
   editor: vscode.TextEditor | undefined,
 ): void {
@@ -2532,74 +2589,38 @@ function updateConversationDecorations(
     return;
   }
 
-  const conversations = collectConversations(editor.document.getText());
-  const contentDecorationsByStatus: Record<ConversationStatus, vscode.Range[]> =
-    {
-      open: [],
-      wip: [],
-      handled: [],
-      resolved: [],
-    };
-  for (const conversation of conversations) {
-    contentDecorationsByStatus[getConversationStatus(conversation)].push(
-      ...getConversationContentRanges(editor.document, conversation),
+  const document = editor.document;
+  const decorations = getConversationDecorations(document.getText());
+  const types: [
+    vscode.TextEditorDecorationType | undefined,
+    ConversationDecoration,
+  ][] = [
+    [openConversationDecorationType, "open"],
+    [wipConversationDecorationType, "wip"],
+    [handledConversationDecorationType, "handled"],
+    [resolvedConversationDecorationType, "resolved"],
+    [markerDecorationType, "delimiter"],
+    [agentDecorationType, "agent"],
+    [humanDecorationType, "me"],
+    [quickHumanDecorationType, "quick"],
+    [timestampDecorationType, "timestamp"],
+    [okDecorationType, "ok"],
+  ];
+  for (const [type, name] of types) {
+    type && editor.setDecorations(
+      type,
+      decorations[name].map(({ start, end }) =>
+        new vscode.Range(document.positionAt(start), document.positionAt(end))
+      ),
     );
   }
-  const markerDecorations = conversations.flatMap((conversation) =>
-    getConversationMarkerRanges(editor.document, conversation)
+  conversationGutterDecorationType && editor.setDecorations(
+    conversationGutterDecorationType,
+    decorations.gutter.map(({ start }) => {
+      const line = document.positionAt(start).line;
+      return new vscode.Range(line, 0, line, 0);
+    }),
   );
-  const roleDecorations = conversations.flatMap((conversation) =>
-    getConversationRoleRanges(editor.document, conversation)
-  );
-  const okDecorations = conversations.flatMap((conversation) =>
-    getConversationOkRanges(editor.document, conversation)
-  );
-  const gutterDecorations = conversations.map((conversation) => {
-    const line = editor.document.positionAt(conversation.start).line;
-    return new vscode.Range(line, 0, line, 0);
-  });
-
-  openConversationDecorationType &&
-    editor.setDecorations(
-      openConversationDecorationType,
-      contentDecorationsByStatus.open,
-    );
-  wipConversationDecorationType &&
-    editor.setDecorations(
-      wipConversationDecorationType,
-      contentDecorationsByStatus.wip,
-    );
-  handledConversationDecorationType && editor.setDecorations(
-    handledConversationDecorationType,
-    contentDecorationsByStatus.handled,
-  );
-  resolvedConversationDecorationType && editor.setDecorations(
-    resolvedConversationDecorationType,
-    contentDecorationsByStatus.resolved,
-  );
-  markerDecorationType &&
-    editor.setDecorations(markerDecorationType, markerDecorations);
-  agentDecorationType && editor.setDecorations(
-    agentDecorationType,
-    roleDecorations.filter((decoration) => decoration.role === "agent").map((
-      decoration,
-    ) => decoration.range),
-  );
-  humanDecorationType && editor.setDecorations(
-    humanDecorationType,
-    roleDecorations.filter((decoration) => decoration.role === "me").map((
-      decoration,
-    ) => decoration.range),
-  );
-  quickHumanDecorationType && editor.setDecorations(
-    quickHumanDecorationType,
-    roleDecorations.filter((decoration) => decoration.role === "quick-me").map((
-      decoration,
-    ) => decoration.range),
-  );
-  okDecorationType && editor.setDecorations(okDecorationType, okDecorations);
-  conversationGutterDecorationType &&
-    editor.setDecorations(conversationGutterDecorationType, gutterDecorations);
 }
 
 function provideTimestampHover(
@@ -2814,120 +2835,6 @@ function escapeMarkdownHtml(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function getConversationContentRanges(
-  document: vscode.TextDocument,
-  conversation: Conversation,
-): vscode.Range[] {
-  const { open: openMarker, close: closeMarker } = getConversationMarkers(
-    conversation.raw,
-  );
-  const openEnd = openMarker.length;
-  const closeStart = conversation.raw.lastIndexOf(closeMarker);
-
-  if (closeStart < openEnd) {
-    return [];
-  }
-
-  let contentStart = openEnd;
-  const afterOpen = conversation.raw.slice(contentStart, closeStart);
-  const markerOnlyOpeningLine = afterOpen.match(/^[ \t]*(?:\r?\n)/);
-  const inlinePadding = afterOpen.match(/^[ \t]+/);
-  if (markerOnlyOpeningLine) {
-    contentStart += markerOnlyOpeningLine[0].length;
-  } else if (inlinePadding) {
-    contentStart += inlinePadding[0].length;
-  }
-
-  let contentEnd = closeStart;
-  const closeLineStart = conversation.raw.lastIndexOf("\n", closeStart) + 1;
-  if (/^[ \t]*$/.test(conversation.raw.slice(closeLineStart, closeStart))) {
-    contentEnd = closeLineStart;
-  }
-
-  if (contentStart >= contentEnd) {
-    return [];
-  }
-
-  return [
-    new vscode.Range(
-      document.positionAt(conversation.start + contentStart),
-      document.positionAt(conversation.start + contentEnd),
-    ),
-  ];
-}
-
-function getConversationMarkerRanges(
-  document: vscode.TextDocument,
-  conversation: Conversation,
-): vscode.Range[] {
-  const { open: openMarker, close: closeMarker } = getConversationMarkers(
-    conversation.raw,
-  );
-  const closeStart = conversation.raw.lastIndexOf(closeMarker);
-
-  if (closeStart < openMarker.length) {
-    return [];
-  }
-
-  return [
-    new vscode.Range(
-      document.positionAt(conversation.start),
-      document.positionAt(conversation.start + openMarker.length),
-    ),
-    new vscode.Range(
-      document.positionAt(conversation.start + closeStart),
-      document.positionAt(conversation.start + closeStart + closeMarker.length),
-    ),
-  ];
-}
-
-function getConversationRoleRanges(
-  document: vscode.TextDocument,
-  conversation: Conversation,
-): RoleRange[] {
-  return getReviewLines(conversation.raw).map((line) => {
-    const role = line.marker === "@agent"
-      ? "agent"
-      : line.marker === "@me"
-      ? "me"
-      : "quick-me";
-    const start = conversation.start + getReviewLineMarkerStart(line);
-    const end = conversation.start +
-      getReviewLineMarkerEnd(line);
-
-    return {
-      role,
-      range: new vscode.Range(
-        document.positionAt(start),
-        document.positionAt(end),
-      ),
-    };
-  });
-}
-
-function getConversationOkRanges(
-  document: vscode.TextDocument,
-  conversation: Conversation,
-): vscode.Range[] {
-  return getReviewLines(conversation.raw)
-    .filter((line) =>
-      (line.marker === "@me" || line.marker === "@") &&
-      line.body.trim().toLowerCase() === "ok"
-    )
-    .map((line) => {
-      const leadingWhitespaceLength = line.body.match(/^[ \t]*/)?.[0].length ??
-        0;
-      const okStart = conversation.start + line.bodyStart +
-        leadingWhitespaceLength;
-      const okEnd = okStart + line.body.trim().length;
-
-      return new vscode.Range(
-        document.positionAt(okStart),
-        document.positionAt(okEnd),
-      );
-    });
-}
-
 function findCurrentConversation(
   conversations: Conversation[],
   offset: number,
@@ -3073,10 +2980,6 @@ function trimReviewBodyEnd(
 
 function getReviewLineMarkerStart(line: ReviewLine): number {
   return line.start + line.indent.length;
-}
-
-function getReviewLineMarkerEnd(line: ReviewLine): number {
-  return getReviewLineMarkerStart(line) + line.marker.length;
 }
 
 function getLastNonBlankContentLineStart(raw: string): number | undefined {
@@ -3286,10 +3189,7 @@ export const __test = {
   enterLiveMode,
   fillReviewLineAfterNativeNewline,
   filterReviewItems,
-  getConversationContentRanges,
-  getConversationMarkerRanges,
-  getConversationOkRanges,
-  getConversationRoleRanges,
+  getConversationDecorations,
   getConversationStatus,
   getReviewPanelDocumentPath,
   moveToConversation,

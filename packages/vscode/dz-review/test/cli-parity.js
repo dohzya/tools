@@ -2,7 +2,8 @@
 // Compares what the extension gets from critique-wasm (the bundled
 // out/extension.js) with what the `critique` CLI prints, over a corpus of
 // Markdown files: review items (ids, short ids, kind, state, lines,
-// messages), the reference map, references and timestamp conversion.
+// messages), the reference map, references, timestamp conversion, and the
+// layout (items and conversations: kind, state, lines).
 //
 // Usage: node test/cli-parity.js [file-or-dir...]
 //   CRITIQUE_BIN  critique binary (default: <repo>/target/debug/critique)
@@ -30,6 +31,7 @@ const BIN = process.env.CRITIQUE_BIN ??
 // Guards against a vacuous pass (empty corpus, everything skipped).
 const MIN_FILES = 250;
 const MIN_ITEMS = 150;
+const MIN_CONVERSATIONS = 80;
 
 // The repo's Markdown has almost no CR-only, CRLF or astral text around
 // items: the cases where the wasm facade converts offsets and lines.
@@ -202,6 +204,42 @@ function compareItems(report, rel, text, wasm, cli, critique) {
   );
 }
 
+// The layout feeds decorations and navigation: it must list the items and
+// conversations of `list`, on the same lines.
+function compareLayout(report, rel, text, cli, critique) {
+  const { conversations, annotations } = critique.layout(text);
+  const lines = (i) => [i.lineStart, i.lineEnd];
+  same(
+    report,
+    rel,
+    "layout annotations",
+    cli.items.map((i) => [i.kind, ...lines(i)]),
+    annotations.map((a) => [a.kind, ...lines(a)]),
+  );
+  same(
+    report,
+    rel,
+    "layout conversations",
+    cli.items.filter((i) => i.kind === "conversation").map((i) => [
+      i.state,
+      ...lines(i),
+    ]),
+    conversations.map((c) => [c.state, ...lines(c)]),
+  );
+  // Message lines against the UTF-16 offsets of the markers.
+  const lineOf = (offset) => text.slice(0, offset).split(/\r\n|\r|\n/).length;
+  same(
+    report,
+    rel,
+    "layout message lines",
+    conversations.flatMap((c) =>
+      c.messages.map((m) => lineOf(m.spans.marker.start))
+    ),
+    conversations.flatMap((c) => c.messages.map((m) => m.line)),
+  );
+  report.conversations += conversations.length;
+}
+
 function compareRefs(report, rel, cwd, file, text, critique) {
   const out = run(cwd, ["ref", "list", file, "--json", "--no-pager"]);
   if (out.status !== 0) {
@@ -286,6 +324,7 @@ function main() {
   const report = {
     files: 0,
     items: 0,
+    conversations: 0,
     refs: 0,
     spans: 0,
     skipped: [],
@@ -317,6 +356,7 @@ function main() {
         width: 80,
       }, { now: NOW });
       compareItems(report, rel, text, wasm, cli, critique);
+      compareLayout(report, rel, text, cli, critique);
       compareRefs(report, rel, cwd, file, text, critique);
       compareTimestamps(report, rel, cwd, file, critique);
       report.files += 1;
@@ -327,14 +367,17 @@ function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   console.log(
-    `${report.files} files, ${report.items} items, ${report.refs} references, ${report.spans} timestamps compared`,
+    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps compared`,
   );
   for (const s of report.skipped) console.log(`skipped: ${s}`);
   for (const d of report.divergences) console.log(`DIVERGENCE ${d}`);
   if (process.argv.length <= 2) {
-    if (report.files < MIN_FILES || report.items < MIN_ITEMS) {
+    if (
+      report.files < MIN_FILES || report.items < MIN_ITEMS ||
+      report.conversations < MIN_CONVERSATIONS
+    ) {
       console.log(
-        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items)`,
+        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations)`,
       );
       process.exitCode = 1;
     }
