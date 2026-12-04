@@ -177,30 +177,69 @@ pub fn assign_stable_ids_avoiding(
 
 /// Display id: shortest prefix (min 5, plus one) that no other id shares.
 pub fn short_id(id: &str, all_ids: &[String]) -> String {
-    let strip = |s: &str| s.strip_prefix(PREFIX).unwrap_or(s).to_string();
-    let display: Vec<char> = strip(id).chars().collect();
-    let others: Vec<String> = all_ids.iter().map(|i| strip(i)).collect();
-    let me: String = display.iter().collect();
-    let mut len = 5;
-    while len < display.len() {
-        let prefix: String = display[..len].iter().collect::<String>().to_lowercase();
-        let conflict = others
-            .iter()
-            .any(|o| *o != me && o.to_lowercase().starts_with(&prefix));
-        if !conflict {
-            return display[..(len + 1).min(display.len())].iter().collect();
-        }
-        len += 1;
-    }
-    me
+    Others::new(all_ids).short_id(id)
 }
 
 /// Id as displayed: [`short_id`] for minted ids, ids from elsewhere in full.
 pub fn display_id(id: &str, all_ids: &[String]) -> String {
-    if id.starts_with(PREFIX) {
-        short_id(id, all_ids)
-    } else {
-        id.to_string()
+    Others::new(all_ids).display_id(id)
+}
+
+/// [`display_id`] of each of `ids` among `all_ids`, the ids being stripped
+/// and lowercased once rather than once per id.
+pub fn display_ids(ids: &[String], all_ids: &[String]) -> Vec<String> {
+    let others = Others::new(all_ids);
+    ids.iter().map(|id| others.display_id(id)).collect()
+}
+
+fn strip(id: &str) -> &str {
+    id.strip_prefix(PREFIX).unwrap_or(id)
+}
+
+/// The ids a display id must not be a prefix of, stripped and lowercased.
+struct Others<'a> {
+    stripped: Vec<&'a str>,
+    lowered: Vec<String>,
+}
+
+impl<'a> Others<'a> {
+    fn new(all_ids: &'a [String]) -> Self {
+        let stripped: Vec<&str> = all_ids.iter().map(|i| strip(i)).collect();
+        let lowered = stripped.iter().map(|s| s.to_lowercase()).collect();
+        Self { stripped, lowered }
+    }
+
+    fn display_id(&self, id: &str) -> String {
+        if id.starts_with(PREFIX) {
+            self.short_id(id)
+        } else {
+            id.to_string()
+        }
+    }
+
+    fn short_id(&self, id: &str) -> String {
+        let me = strip(id);
+        let display: Vec<char> = me.chars().collect();
+        let all: Vec<usize> = (0..self.stripped.len())
+            .filter(|&k| self.stripped[k] != me)
+            .collect();
+        let mut rivals = all.clone();
+        let mut len = 5;
+        while len < display.len() {
+            let prefix: String = display[..len].iter().collect::<String>().to_lowercase();
+            // A rival of a longer prefix rivals the shorter one, except
+            // through a context-dependent lowercase (final sigma): only an
+            // ASCII id may narrow the previous rivals.
+            if !me.is_ascii() {
+                rivals.clone_from(&all);
+            }
+            rivals.retain(|&k| self.lowered[k].starts_with(&prefix));
+            if rivals.is_empty() {
+                return display[..(len + 1).min(display.len())].iter().collect();
+            }
+            len += 1;
+        }
+        me.to_string()
     }
 }
 
@@ -239,6 +278,59 @@ mod tests {
         // Not a message block: the backslash is document text.
         assert_ne!(fingerprint("{++a\\\nb++}"), fingerprint("{++a b++}"));
         assert_ne!(fingerprint("{==a\\\nb==}"), fingerprint("{==a b==}"));
+    }
+
+    /// `short_id` as first ported (allocations per comparison): the oracle
+    /// of the batch version.
+    fn historical_short_id(id: &str, all_ids: &[String]) -> String {
+        let strip = |s: &str| s.strip_prefix(PREFIX).unwrap_or(s).to_string();
+        let display: Vec<char> = strip(id).chars().collect();
+        let others: Vec<String> = all_ids.iter().map(|i| strip(i)).collect();
+        let me: String = display.iter().collect();
+        let mut len = 5;
+        while len < display.len() {
+            let prefix: String = display[..len].iter().collect::<String>().to_lowercase();
+            let conflict = others
+                .iter()
+                .any(|o| *o != me && o.to_lowercase().starts_with(&prefix));
+            if !conflict {
+                return display[..(len + 1).min(display.len())].iter().collect();
+            }
+            len += 1;
+        }
+        me
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn batch_display_ids_equal_the_historical_ones(
+            ids in proptest::collection::vec("(rvw_)?[aAbBΣσς]{0,9}", 0..12),
+            extra in proptest::collection::vec("(rvw_)?[aAbB]{4,8}", 0..6),
+        ) {
+            let mut all = ids.clone();
+            all.extend(extra);
+            let expected: Vec<String> = ids
+                .iter()
+                .map(|id| if id.starts_with(PREFIX) {
+                    historical_short_id(id, &all)
+                } else {
+                    id.clone()
+                })
+                .collect();
+            proptest::prop_assert_eq!(display_ids(&ids, &all), expected);
+        }
+    }
+
+    #[test]
+    fn a_final_sigma_does_not_hide_a_rival_of_a_longer_prefix() {
+        // "aaaaΣ" lowers to "aaaaς", "aaaaΣa" to "aaaaσa": the rival of the
+        // longer prefix is not a rival of the shorter one.
+        let all: Vec<String> = ["rvw_aaaaΣaZZZ", "rvw_aaaaςb", "rvw_aaaaσa"]
+            .map(String::from)
+            .to_vec();
+        let expected = historical_short_id(&all[0], &all);
+        assert_eq!(expected, "aaaaΣaZZ");
+        assert_eq!(display_ids(&all[..1], &all), [expected]);
     }
 
     #[test]

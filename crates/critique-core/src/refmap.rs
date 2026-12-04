@@ -470,8 +470,7 @@ pub fn project_ids(map: &ReferenceMap, ids: &[String]) -> Vec<String> {
 
 /// Display ids of `ids`, unique among every id of the project ([`project_ids`]).
 pub fn display_ids(map: &ReferenceMap, ids: &[String]) -> Vec<String> {
-    let all = project_ids(map, ids);
-    ids.iter().map(|id| ids::display_id(id, &all)).collect()
+    ids::display_ids(ids, &project_ids(map, ids))
 }
 
 #[cfg(test)]
