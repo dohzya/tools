@@ -49,8 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
-- **critique:** Assigning item ids no longer slows down quadratically with the size of a document: a file with a thousand items took tens of seconds the first time its ids were assigned and seconds afterwards (`list`, `session start`, the `agent` commands), now a fraction of a second. Line numbers, `ref:` statements and timestamps are found in linear time too.
-- **vscode:** The review panel and the conversation decorations no longer freeze the editor on large documents: on a 90 KB document with a thousand items, refreshing the panel took about a minute the first time and 5 s afterwards (now about 0.2 s and 0.06 s), and decorating it 145 ms per change (now 15 ms).
+- **critique:** Assigning item ids is much faster on large documents: on a 90 KB file with a thousand items, a first `critique list` (no reference map yet) took tens of seconds and later runs seconds; both now take a fraction of a second. Line numbers, `ref:` statements and timestamps are found in linear time. Still slow: re-identifying items after lines were inserted above many of them, and an item edited in place.
+- **vscode:** The review panel and the conversation decorations are much faster on large documents: on a 90 KB document with a thousand items, refreshing the panel took about a minute the first time and 6 s afterwards (now about 0.2 s and 0.07 s), and decorating it 145 ms per change (now 15 ms). Still slow: refreshing the panel right after lines were inserted above many items (minutes), and while an item is edited in place (about 0.3 s per refresh).
 - **critique:** An emoji (or any character outside the BMP) on an item's line no longer makes the command fail with `Range column is outside the document line`.
 - **critique:** `critique review` accepts `-c` / `--context` like `critique list`.
 - **critique:** Edits (`agent respond`, `agent apply`, `agent clean`, `review` replies) work on CRLF and CR files: a multi-line conversation is no longer treated as inline, deleting an item no longer leaves a stray `\r`, and inserted lines use the line ending of the edited block.
