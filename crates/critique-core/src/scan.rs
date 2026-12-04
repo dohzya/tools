@@ -97,6 +97,28 @@ pub(crate) fn line_of(text: &str, offset: usize) -> usize {
         .count()
 }
 
+/// [`line_of`] for many offsets of one text: the line ends are found once,
+/// so numbering every item of a document stays linear.
+pub(crate) struct LineIndex(Vec<usize>);
+
+impl LineIndex {
+    pub(crate) fn new(text: &str) -> Self {
+        let bytes = text.as_bytes();
+        Self(
+            (0..bytes.len())
+                .filter(|&i| {
+                    bytes[i] == b'\n' || (bytes[i] == b'\r' && bytes.get(i + 1) != Some(&b'\n'))
+                })
+                .collect(),
+        )
+    }
+
+    /// 1-based line of a byte offset, as [`line_of`].
+    pub(crate) fn line_of(&self, offset: usize) -> usize {
+        1 + self.0.partition_point(|&end| end < offset)
+    }
+}
+
 /// Source lines without their terminator (`\n`, `\r\n` or `\r`); a final
 /// terminator leaves an empty last line, like `split('\n')` did.
 pub fn lines(text: &str) -> Vec<&str> {
@@ -777,6 +799,7 @@ fn metadata_timestamp(raw: &str) -> Option<String> {
 
 fn make(
     text: &str,
+    lines: &LineIndex,
     index: usize,
     start: usize,
     end: usize,
@@ -789,14 +812,15 @@ fn make(
         end,
         raw: text[start..end].to_string(),
         kind,
-        line_start: line_of(text, start),
-        line_end: line_of(text, start.max(end - 1)),
+        line_start: lines.line_of(start),
+        line_end: lines.line_of(start.max(end - 1)),
         timestamp,
     }
 }
 
 /// Collects every annotation, in document order.
 pub fn collect_annotations(text: &str) -> Vec<Annotation> {
+    let lines = LineIndex::new(text);
     let mut out = Vec::new();
     for (start, end) in find_blocks(text, true) {
         let raw = &text[start..end];
@@ -805,6 +829,7 @@ pub fn collect_annotations(text: &str) -> Vec<Annotation> {
         };
         out.push(make(
             text,
+            &lines,
             out.len() + 1,
             start,
             end,
@@ -817,11 +842,13 @@ pub fn collect_annotations(text: &str) -> Vec<Annotation> {
 
 /// Conversation blocks only (`<!-- -->` or `{?? ??}` holding at least one marker).
 pub fn collect_conversations(text: &str) -> Vec<Annotation> {
+    let lines = LineIndex::new(text);
     let mut out = Vec::new();
     for (start, end) in find_blocks(text, false) {
         if has_roles(&text[start..end]) {
             out.push(make(
                 text,
+                &lines,
                 out.len() + 1,
                 start,
                 end,
@@ -944,6 +971,17 @@ mod tests {
         assert_eq!(collect_annotations(text)[0].line_start, 3);
         assert_eq!(line_of(text, 2), 1);
         assert_eq!(line_of(text, 3), 2);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn a_line_index_numbers_offsets_like_line_of(
+            text in "[a\r\n\u{e9}]{0,40}",
+            at in 0usize..48,
+        ) {
+            let index = LineIndex::new(&text);
+            proptest::prop_assert_eq!(index.line_of(at), line_of(&text, at));
+        }
     }
 
     #[test]

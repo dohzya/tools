@@ -1,7 +1,7 @@
 //! Passage references written in documents: `<!-- ref: path:12-14~mrfi^id -->`
 //! with optional `{&&label ... label&&}` snapshots.
 
-use crate::scan::{self, is_escaped_at, is_ws, line_of, timestamp_value};
+use crate::scan::{self, LineIndex, is_escaped_at, is_ws, timestamp_value};
 use md_manipulator::mrfi::{is_js_whitespace, js_trim};
 
 /// Inclusive 1-based lines.
@@ -664,15 +664,15 @@ fn make(
     raw: &str,
     start: usize,
     end: usize,
-    text: &str,
+    lines: &LineIndex,
     timestamp: Option<String>,
     targets: Vec<Target>,
 ) -> Reference {
     Reference {
         end,
         index,
-        line_end: line_of(text, start.max(end.saturating_sub(1))),
-        line_start: line_of(text, start),
+        line_end: lines.line_of(start.max(end.saturating_sub(1))),
+        line_start: lines.line_of(start),
         raw: raw.to_string(),
         start,
         targets,
@@ -682,6 +682,7 @@ fn make(
 
 /// All references of a document, in order.
 pub fn collect_references(text: &str) -> Vec<Reference> {
+    let lines = LineIndex::new(text);
     let mut refs: Vec<Reference> = Vec::new();
     for (start, end) in html_comments(text) {
         let raw = &text[start..end];
@@ -694,7 +695,7 @@ pub fn collect_references(text: &str) -> Vec<Reference> {
                 raw,
                 start,
                 end,
-                text,
+                &lines,
                 timestamp,
                 targets,
             ));
@@ -733,7 +734,7 @@ pub fn collect_references(text: &str) -> Vec<Reference> {
                 statement,
                 start + 4 + st,
                 start + 4 + en,
-                text,
+                &lines,
                 None,
                 targets,
             ));
