@@ -30,7 +30,13 @@ pub fn js_trim(s: &str) -> &str {
 /// NFC, lowercase, whitespace runs collapsed to one space, trimmed: the
 /// normalization every hash and witness comparison applies.
 pub fn normalize_for_compare(value: &str) -> String {
-    let lowered: String = value.nfc().collect::<String>().to_lowercase();
+    // ASCII text is its own NFC form and lowercases byte by byte; the
+    // general path dominated scanning a document window by window.
+    let lowered: String = if value.is_ascii() {
+        value.to_ascii_lowercase()
+    } else {
+        value.nfc().collect::<String>().to_lowercase()
+    };
     let mut out = String::with_capacity(lowered.len());
     let mut pending = false;
     for c in lowered.chars() {
@@ -218,3 +224,36 @@ pub fn hamming(left: u64, right: u64) -> u32 {
 
 /// Acceptance distance of `hh`, `ph` and `doc` when the reference has none.
 pub const DEFAULT_SMH64_MAX_DISTANCE: u32 = 8;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `normalize_for_compare` as first ported (NFC on every input).
+    fn historical_normalize(value: &str) -> String {
+        let lowered: String = value.nfc().collect::<String>().to_lowercase();
+        let mut out = String::with_capacity(lowered.len());
+        let mut pending = false;
+        for c in lowered.chars() {
+            if is_js_whitespace(c) {
+                pending = true;
+            } else {
+                if pending && !out.is_empty() {
+                    out.push(' ');
+                }
+                pending = false;
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn normalization_equals_the_historical_one(
+            value in "[ -~\t\n\r\u{b}\u{c}\u{a0}\u{feff}e\u{301}\u{e9}\u{3a3}]{0,24}",
+        ) {
+            proptest::prop_assert_eq!(normalize_for_compare(&value), historical_normalize(&value));
+        }
+    }
+}
