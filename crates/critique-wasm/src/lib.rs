@@ -98,6 +98,7 @@ pub fn review_items_json(
         assigned.write = Some(purged);
     }
     let short_ids = refmap::display_ids(assigned.write.as_ref().unwrap_or(&map), &assigned.ids);
+    let units = Utf16Index::new(text);
     let items = collected
         .iter()
         .zip(&assigned.ids)
@@ -115,8 +116,8 @@ pub fn review_items_json(
                 short_id,
                 kind: view.kind,
                 state: view.state,
-                start: utf16(text, item.ann.start),
-                end: utf16(text, item.ann.end),
+                start: units.at(item.ann.start),
+                end: units.at(item.ann.end),
                 line_start: item.ann.line_start,
                 line_end: item.ann.line_end,
                 summary: view.context,
@@ -130,10 +131,6 @@ pub fn review_items_json(
         map: assigned.write.map(|m| m.to_json()),
     };
     serde_json::to_string(&out).map_err(|e| e.to_string())
-}
-
-fn utf16(text: &str, byte: usize) -> usize {
-    text[..byte].encode_utf16().count()
 }
 
 /// JS entry point of [`review_items_json`].
@@ -270,11 +267,12 @@ struct TimestampSpan<'a> {
 /// [`scan::timestamp_spans`]), UTF-16 offsets without the `%`, as JSON.
 #[wasm_bindgen(js_name = timestampSpans)]
 pub fn timestamp_spans(text: &str) -> String {
+    let units = Utf16Index::new(text);
     let spans: Vec<_> = scan::timestamp_spans(text)
         .into_iter()
         .map(|(a, e)| TimestampSpan {
-            start: utf16(text, a),
-            end: utf16(text, e),
+            start: units.at(a),
+            end: units.at(e),
             value: &text[a..e],
         })
         .collect();
@@ -308,12 +306,13 @@ struct ReferenceTarget {
 #[wasm_bindgen(js_name = referenceTargets)]
 pub fn reference_targets(text: &str) -> String {
     let references = refs::collect_references(text);
+    let units = Utf16Index::new(text);
     let targets: Vec<_> = references
         .iter()
         .flat_map(refs::target_spans)
         .map(|(a, e, target)| ReferenceTarget {
-            start: utf16(text, a),
-            end: utf16(text, e),
+            start: units.at(a),
+            end: units.at(e),
             path: target.path.clone(),
             line_range: target.line_range.map(|r| LineRangeView {
                 start: r.start,
@@ -326,9 +325,8 @@ pub fn reference_targets(text: &str) -> String {
     serde_json::to_string(&targets).unwrap_or_else(|_| "[]".into())
 }
 
-/// Byte offsets of a text to UTF-16 offsets, counted once: a layout holds
-/// about ten offsets per message, and [`utf16`] counts from the start each
-/// time.
+/// Byte offsets of a text to UTF-16 offsets, counted once: counting from
+/// the start of the text for each of its items or spans is quadratic.
 struct Utf16Index(Vec<u32>);
 
 impl Utf16Index {
