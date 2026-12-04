@@ -40,6 +40,8 @@ pub struct MrfiDoc {
     // reference per review item would rehash the whole document each time.
     document_smh64: OnceCell<u64>,
     scope_smh64: Vec<OnceCell<u64>>,
+    // Found by reading the document from its start (code fences toggle).
+    section_anchors: Vec<OnceCell<Option<String>>>,
 }
 
 /// Replaces `\r\n` and lone `\r` by `\n`.
@@ -91,6 +93,7 @@ impl MrfiDoc {
             chars,
             line_starts,
             scope_smh64: vec![OnceCell::new(); sections.len()],
+            section_anchors: vec![OnceCell::new(); sections.len()],
             sections,
             text,
             document_smh64: OnceCell::new(),
@@ -329,6 +332,12 @@ impl MrfiDoc {
 
     /// First anchor comment found at or after the section's heading, up to its end.
     pub fn first_section_anchor(&self, index: usize) -> Option<String> {
+        self.section_anchors[index]
+            .get_or_init(|| self.find_section_anchor(index))
+            .clone()
+    }
+
+    fn find_section_anchor(&self, index: usize) -> Option<String> {
         let s = &self.sections[index];
         let mut in_code = false;
         for line in 1..=s.line_end {

@@ -124,3 +124,12 @@ fn document_and_section_hashes_are_the_smh64_of_their_text() {
         }
     }
 }
+
+#[test]
+fn a_section_anchor_is_found_once_and_ignores_fenced_comments() {
+    let doc = MrfiDoc::new("# A\n```\n<!-- ^fenced -->\n```\n<!-- ^a -->\n# B\ntext\n");
+    for _ in 0..2 {
+        assert_eq!(doc.first_section_anchor(0).as_deref(), Some("a"));
+        assert_eq!(doc.first_section_anchor(1), None);
+    }
+}
