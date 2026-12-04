@@ -458,11 +458,17 @@ pub struct MessageSpans {
     pub indent: Span,
     /// The marker with its `%timestamp` (`@me%1VB66I0Y`).
     pub marker: Span,
+    /// The marker without its `%timestamp` (`@me`).
+    pub role: Span,
+    /// The `%timestamp` after the role (`%1VB66I0Y`), so the two can be
+    /// coloured apart.
+    pub stamp: Option<Span>,
     /// The timestamp value, without the `%`.
     pub timestamp: Option<Span>,
     /// The trimmed message text; empty at the marker end for an empty message.
     pub body: Span,
-    /// The body of a human message reading `ok` (any case).
+    /// The body of the last message of the conversation when it is a human
+    /// `ok` (any case), the one that resolves it; earlier ones have none.
     pub ok: Option<Span>,
 }
 
@@ -472,6 +478,8 @@ impl MessageSpans {
         Self {
             indent: self.indent.shifted(by),
             marker: self.marker.shifted(by),
+            role: self.role.shifted(by),
+            stamp: self.stamp.map(|s| s.shifted(by)),
             timestamp: self.timestamp.map(|s| s.shifted(by)),
             body: self.body.shifted(by),
             ok: self.ok.map(|s| s.shifted(by)),
@@ -542,7 +550,8 @@ pub fn review_lines(raw: &str) -> Vec<ReviewLine> {
                         .len();
                 to_raw(start + lead, start + lead + body.len())
             };
-            let human = m.marker != Marker::Agent;
+            // Only a last human `ok` closes the conversation (Resolved).
+            let closing = m.marker != Marker::Agent && i + 1 == matches.len();
             ReviewLine {
                 marker: m.marker,
                 marker_start: marker.start,
@@ -551,9 +560,14 @@ pub fn review_lines(raw: &str) -> Vec<ReviewLine> {
                 spans: MessageSpans {
                     indent: indent(raw, marker.start),
                     marker,
+                    // `marker_at` reads the `%` right after the role.
+                    role: m
+                        .ts
+                        .map_or(marker, |(a, _)| to_raw(m.marker_start(), a - 1)),
+                    stamp: m.ts.map(|(a, e)| to_raw(a - 1, e)),
                     timestamp: m.ts.map(|(a, e)| to_raw(a, e)),
                     body: body_span,
-                    ok: (human && body.eq_ignore_ascii_case("ok")).then_some(body_span),
+                    ok: (closing && body.eq_ignore_ascii_case("ok")).then_some(body_span),
                 },
             }
         })
@@ -1240,12 +1254,69 @@ mod tests {
         assert_eq!(span_texts("- item <!-- @me x -->")[0].0, "");
     }
 
+    // Only the `ok` that closes the conversation is one: an earlier `ok`
+    // was answered since, and an agent `ok` resolves nothing.
     #[test]
-    fn ok_spans_cover_human_ok_messages_only() {
-        let raw = "<!--\n@ ok\n@me ok\n@me OK\n@me not ok\n@agent ok\n-->";
-        let oks: Vec<_> = span_texts(raw).iter().map(|t| t.4).collect();
-        assert_eq!(oks, [Some("ok"), Some("ok"), Some("OK"), None, None]);
-        assert_eq!(span_texts("{?? @agent note @ ok ??}")[1].4, Some("ok"));
+    fn an_ok_span_marks_only_a_final_human_ok() {
+        for (raw, expected) in [
+            (
+                "<!--\n@ ok\n@me ok\n@me OK\n@me not ok\n@agent ok\n-->",
+                vec![None; 5],
+            ),
+            ("<!-- @agent q @me ok @agent sure -->", vec![None; 3]),
+            (
+                "<!-- @agent q @me ok @me OK -->",
+                vec![None, None, Some("OK")],
+            ),
+            ("{?? @agent note @ ok ??}", vec![None, Some("ok")]),
+            ("<!-- @agent q @agent ok -->", vec![None, None]),
+        ] {
+            let oks: Vec<_> = span_texts(raw).iter().map(|t| t.4).collect();
+            assert_eq!(oks, expected, "{raw:?}");
+            let lines = review_lines(raw);
+            assert_eq!(
+                lines.last().unwrap().spans.ok.is_some(),
+                status_of(&lines) == Status::Resolved,
+                "{raw:?}"
+            );
+        }
+    }
+
+    // The role and its `%timestamp` are coloured apart, so the marker is
+    // split in two spans that tile it.
+    #[test]
+    fn role_and_stamp_spans_tile_the_marker() {
+        for eol in ["\n", "\r\n", "\r"] {
+            let raw = format!(
+                "<!--{eol}  @agent%1VB66I0Y q \\{eol}  @me%2026-01-01T00:00:00Z \\{eol} @ ok{eol}-->"
+            );
+            let got: Vec<_> = review_lines(&raw)
+                .iter()
+                .map(|l| {
+                    let s = l.spans;
+                    let at = |s: Span| &raw[s.start..s.end];
+                    assert_eq!(s.role.start, s.marker.start);
+                    match s.stamp {
+                        Some(stamp) => {
+                            assert_eq!((s.role.end, stamp.end), (stamp.start, s.marker.end));
+                            assert_eq!(stamp.start + 1, s.timestamp.unwrap().start);
+                            assert_eq!(stamp.end, s.timestamp.unwrap().end);
+                        }
+                        None => assert_eq!(s.role.end, s.marker.end),
+                    }
+                    (at(s.role), s.stamp.map(at))
+                })
+                .collect();
+            assert_eq!(
+                got,
+                vec![
+                    ("@agent", Some("%1VB66I0Y")),
+                    ("@me", Some("%2026-01-01T00:00:00Z")),
+                    ("@", None),
+                ],
+                "{raw:?}"
+            );
+        }
     }
 
     #[test]

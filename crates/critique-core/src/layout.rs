@@ -1,16 +1,19 @@
-//! Where the parts of each conversation are written in a document, for
-//! editors that decorate them or move between them (byte offsets).
+//! Where the review items and the parts of each conversation are written in
+//! a document, for editors that decorate them or move between them (byte
+//! offsets, 1-based lines as `list` reports them).
 
-use crate::scan::{self, Kind, Marker, MessageSpans, Span, Status, Syntax};
+use crate::scan::{self, Annotation, Kind, Marker, MessageSpans, Span, Status, Syntax};
 
 /// One message of a conversation, in the document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageLayout {
     /// Author marker.
     pub role: Marker,
+    /// Line of the marker.
+    pub line: usize,
     /// Start of the physical line holding the marker (before the opener
     /// when the marker sits on the opener's line).
-    pub line_start: usize,
+    pub line_offset: usize,
     /// Message text as read (escapes resolved, continuations joined).
     pub body: String,
     /// Timestamp value after `%`.
@@ -28,6 +31,10 @@ pub struct ConversationLayout {
     pub syntax: Syntax,
     /// State, from the last message.
     pub status: Status,
+    /// First line.
+    pub line_start: usize,
+    /// Last line.
+    pub line_end: usize,
     /// No line break once continuations are joined.
     pub inline: bool,
     /// The opener.
@@ -79,62 +86,140 @@ fn content(raw: &str, open: usize, close: usize) -> Span {
     }
 }
 
-/// Every conversation of `text`, in order: the items `list` reports as
-/// conversations (code holds none).
-pub fn conversation_layout(text: &str) -> Vec<ConversationLayout> {
-    scan::collect_annotations(text)
-        .into_iter()
-        .filter(|a| a.kind == Kind::Conversation)
-        .map(|a| {
-            let raw = a.raw.as_str();
-            let syntax = Syntax::of_block(raw).unwrap_or(Syntax::Html);
-            let open = syntax.opener().len();
-            let close = scan::conversation_close_start(raw);
-            let lines = scan::review_lines(raw);
-            let messages = lines
+/// A review item, as `list` reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnnotationLayout {
+    /// The whole item.
+    pub span: Span,
+    /// Kind.
+    pub kind: Kind,
+    /// First line.
+    pub line_start: usize,
+    /// Last line.
+    pub line_end: usize,
+}
+
+/// What [`layout`] lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutOptions {
+    /// The conversations, with their messages.
+    pub conversations: bool,
+    /// Every review item, conversations included.
+    pub annotations: bool,
+}
+
+impl Default for LayoutOptions {
+    fn default() -> Self {
+        Self {
+            conversations: true,
+            annotations: true,
+        }
+    }
+}
+
+/// The selected parts of a document; `None` when not asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layout {
+    /// Conversations, in order.
+    pub conversations: Option<Vec<ConversationLayout>>,
+    /// Review items, in order.
+    pub annotations: Option<Vec<AnnotationLayout>>,
+}
+
+/// The review items of `text` (the items of `list`, code holds none) and
+/// its conversations, as `options` selects, from one scan.
+pub fn layout(text: &str, options: LayoutOptions) -> Layout {
+    let items = if options.conversations || options.annotations {
+        scan::collect_annotations(text)
+    } else {
+        Vec::new()
+    };
+    Layout {
+        conversations: options.conversations.then(|| {
+            items
                 .iter()
-                .map(|l| MessageLayout {
-                    role: l.marker,
-                    line_start: line_start(text, a.start + l.marker_start),
-                    body: l.body.clone(),
-                    timestamp: l.timestamp.clone(),
-                    spans: l.spans.shifted(a.start),
+                .filter(|a| a.kind == Kind::Conversation)
+                .map(|a| conversation(text, a))
+                .collect()
+        }),
+        annotations: options.annotations.then(|| {
+            items
+                .iter()
+                .map(|a| AnnotationLayout {
+                    span: Span {
+                        start: a.start,
+                        end: a.end,
+                    },
+                    kind: a.kind,
+                    line_start: a.line_start,
+                    line_end: a.line_end,
                 })
-                .collect();
-            ConversationLayout {
-                span: Span {
-                    start: a.start,
-                    end: a.end,
-                },
-                syntax,
-                status: scan::status_of(&lines),
-                inline: scan::is_inline(raw),
-                open: Span {
-                    start: a.start,
-                    end: a.start + open,
-                },
-                close: Span {
-                    start: a.start + close,
-                    end: a.start + close + syntax.closer().len(),
-                },
-                content: content(raw, open, close).shifted(a.start),
-                messages,
-            }
+                .collect()
+        }),
+    }
+}
+
+fn conversation(text: &str, a: &Annotation) -> ConversationLayout {
+    let raw = a.raw.as_str();
+    let syntax = Syntax::of_block(raw).unwrap_or(Syntax::Html);
+    let open = syntax.opener().len();
+    let close = scan::conversation_close_start(raw);
+    let lines = scan::review_lines(raw);
+    let messages = lines
+        .iter()
+        .map(|l| MessageLayout {
+            role: l.marker,
+            // Counted in the block: the whole text would be read again per
+            // message.
+            line: a.line_start + scan::line_of(raw, l.marker_start) - 1,
+            line_offset: line_start(text, a.start + l.marker_start),
+            body: l.body.clone(),
+            timestamp: l.timestamp.clone(),
+            spans: l.spans.shifted(a.start),
         })
-        .collect()
+        .collect();
+    ConversationLayout {
+        span: Span {
+            start: a.start,
+            end: a.end,
+        },
+        syntax,
+        status: scan::status_of(&lines),
+        line_start: a.line_start,
+        line_end: a.line_end,
+        inline: scan::is_inline(raw),
+        open: Span {
+            start: a.start,
+            end: a.start + open,
+        },
+        close: Span {
+            start: a.start + close,
+            end: a.start + close + syntax.closer().len(),
+        },
+        content: content(raw, open, close).shifted(a.start),
+        messages,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scan::{Marker, Span, Status, Syntax};
 
     fn at(text: &str, s: Span) -> &str {
         &text[s.start..s.end]
     }
 
+    const CONVERSATIONS: LayoutOptions = LayoutOptions {
+        conversations: true,
+        annotations: false,
+    };
+
+    fn conversations(text: &str) -> Vec<ConversationLayout> {
+        layout(text, CONVERSATIONS).conversations.unwrap()
+    }
+
     fn only(text: &str) -> ConversationLayout {
-        let mut all = conversation_layout(text);
+        let mut all = conversations(text);
         assert_eq!(all.len(), 1, "{text:?}");
         all.remove(0)
     }
@@ -232,14 +317,16 @@ mod tests {
         }
     }
 
-    // Extension test "ok decorations only cover ok replies".
+    // Extension test "ok decorations only cover the ok that resolves the
+    // conversation".
     #[test]
     fn ok_spans_in_the_document() {
         for (text, expected) in [
             (
                 "<!--\n@ ok\n@me ok\n@me OK\n@me not ok\n@agent ok\n-->",
-                vec!["ok", "ok", "OK"],
+                vec![],
             ),
+            ("<!--\n@agent q\n@me ok\n@agent r\n@me OK\n-->", vec!["OK"]),
             ("{?? @agent note @ ok ??}", vec!["ok"]),
         ] {
             let got: Vec<_> = only(text)
@@ -265,10 +352,7 @@ mod tests {
             "",
         ]
         .join("\n");
-        let got: Vec<_> = conversation_layout(&text)
-            .iter()
-            .map(|c| c.status)
-            .collect();
+        let got: Vec<_> = conversations(&text).iter().map(|c| c.status).collect();
         assert_eq!(
             got,
             [
@@ -295,7 +379,7 @@ mod tests {
             "`<!-- @me x -->`",
             "```\n<!-- @me x -->\n```\n",
         ] {
-            assert!(conversation_layout(text).is_empty(), "{text:?}");
+            assert!(conversations(text).is_empty(), "{text:?}");
         }
         let text = "<!-- @agent q \\@me x -->";
         assert_eq!(only(text).messages.len(), 1);
@@ -329,7 +413,7 @@ mod tests {
                 .iter()
                 .map(|m| {
                     (
-                        m.line_start,
+                        m.line_offset,
                         at(&text, m.spans.indent),
                         at(&text, m.spans.marker),
                         m.spans.timestamp.map(|s| at(&text, s)),
@@ -357,5 +441,80 @@ mod tests {
             );
             assert_eq!(c.messages[1].spans.marker.start, me);
         }
+    }
+
+    #[test]
+    fn lines_are_one_based_like_list() {
+        for eol in ["\n", "\r\n", "\r"] {
+            let text = format!(
+                "intro{eol}{eol}<!--{eol}@agent q{eol}@me a \\{eol} b{eol}-->{eol}x <!-- @agent r --> y{eol}"
+            );
+            let got: Vec<_> = conversations(&text)
+                .iter()
+                .map(|c| {
+                    let lines: Vec<_> = c.messages.iter().map(|m| m.line).collect();
+                    (c.line_start, c.line_end, lines)
+                })
+                .collect();
+            assert_eq!(got, vec![(3, 7, vec![4, 5]), (8, 8, vec![8])], "{text:?}");
+            let expected: Vec<_> = scan::collect_annotations(&text)
+                .iter()
+                .map(|a| (a.line_start, a.line_end))
+                .collect();
+            let got: Vec<_> = conversations(&text)
+                .iter()
+                .map(|c| (c.line_start, c.line_end))
+                .collect();
+            assert_eq!(got, expected);
+        }
+    }
+
+    // Navigation moves between every item `list` reports, conversations
+    // included (D13).
+    #[test]
+    fn annotations_are_the_items_of_list() {
+        let text = "a {++%1VB66I0Y|add++}\n<!--\n@agent see {>> inner <<}\n-->\n`{>> code <<}` {?? plain ??}\n";
+        let got: Vec<_> = layout(
+            text,
+            LayoutOptions {
+                conversations: false,
+                annotations: true,
+            },
+        )
+        .annotations
+        .unwrap()
+        .iter()
+        .map(|a| (at(text, a.span), a.kind, a.line_start, a.line_end))
+        .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("{++%1VB66I0Y|add++}", Kind::Addition, 1, 1),
+                (
+                    "<!--\n@agent see {>> inner <<}\n-->",
+                    Kind::Conversation,
+                    2,
+                    4
+                ),
+                ("{?? plain ??}", Kind::Discussion, 5, 5),
+            ]
+        );
+    }
+
+    #[test]
+    fn options_select_what_is_laid_out() {
+        let text = "{>> c <<} <!-- @agent q -->";
+        let both = layout(text, LayoutOptions::default());
+        assert_eq!(both.conversations.map(|c| c.len()), Some(1));
+        assert_eq!(both.annotations.map(|a| a.len()), Some(2));
+        let none = layout(
+            text,
+            LayoutOptions {
+                conversations: false,
+                annotations: false,
+            },
+        );
+        assert_eq!((none.conversations, none.annotations), (None, None));
+        assert!(layout(text, CONVERSATIONS).annotations.is_none());
     }
 }
