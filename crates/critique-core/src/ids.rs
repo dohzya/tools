@@ -200,13 +200,34 @@ fn strip(id: &str) -> &str {
 struct Others<'a> {
     stripped: Vec<&'a str>,
     lowered: Vec<String>,
+    /// Indexes by lowercased id: the ids sharing a prefix are contiguous.
+    sorted: Vec<usize>,
 }
 
 impl<'a> Others<'a> {
     fn new(all_ids: &'a [String]) -> Self {
         let stripped: Vec<&str> = all_ids.iter().map(|i| strip(i)).collect();
-        let lowered = stripped.iter().map(|s| s.to_lowercase()).collect();
-        Self { stripped, lowered }
+        let lowered: Vec<String> = stripped.iter().map(|s| s.to_lowercase()).collect();
+        let mut sorted: Vec<usize> = (0..lowered.len()).collect();
+        sorted.sort_by(|&a, &b| lowered[a].cmp(&lowered[b]));
+        Self {
+            stripped,
+            lowered,
+            sorted,
+        }
+    }
+
+    /// Indexes of the other ids whose lowercase starts with `prefix`.
+    fn starting_with(&self, prefix: &str, me: &str) -> Vec<usize> {
+        let from = self
+            .sorted
+            .partition_point(|&k| self.lowered[k].as_str() < prefix);
+        self.sorted[from..]
+            .iter()
+            .copied()
+            .take_while(|&k| self.lowered[k].starts_with(prefix))
+            .filter(|&k| self.stripped[k] != me)
+            .collect()
     }
 
     fn display_id(&self, id: &str) -> String {
@@ -220,20 +241,20 @@ impl<'a> Others<'a> {
     fn short_id(&self, id: &str) -> String {
         let me = strip(id);
         let display: Vec<char> = me.chars().collect();
-        let all: Vec<usize> = (0..self.stripped.len())
-            .filter(|&k| self.stripped[k] != me)
-            .collect();
-        let mut rivals = all.clone();
+        let mut rivals: Option<Vec<usize>> = None;
         let mut len = 5;
         while len < display.len() {
             let prefix: String = display[..len].iter().collect::<String>().to_lowercase();
             // A rival of a longer prefix rivals the shorter one, except
             // through a context-dependent lowercase (final sigma): only an
             // ASCII id may narrow the previous rivals.
-            if !me.is_ascii() {
-                rivals.clone_from(&all);
-            }
-            rivals.retain(|&k| self.lowered[k].starts_with(&prefix));
+            let rivals = match rivals.as_mut().filter(|_| me.is_ascii()) {
+                Some(previous) => {
+                    previous.retain(|&k| self.lowered[k].starts_with(&prefix));
+                    previous
+                }
+                None => rivals.insert(self.starting_with(&prefix, me)),
+            };
             if rivals.is_empty() {
                 return display[..(len + 1).min(display.len())].iter().collect();
             }
