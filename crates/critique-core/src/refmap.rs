@@ -24,7 +24,7 @@ use md_manipulator::mrfi::{
 };
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 /// Current file format version.
@@ -67,12 +67,6 @@ pub struct Entry {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Entries(pub Vec<(String, Entry)>);
 
-impl Entries {
-    fn position(&self, id: &str) -> Option<usize> {
-        self.0.iter().position(|(k, _)| k == id)
-    }
-}
-
 impl<'de> Deserialize<'de> for Entries {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         struct V;
@@ -83,11 +77,15 @@ impl<'de> Deserialize<'de> for Entries {
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Entries, A::Error> {
                 let mut out: Vec<(String, Entry)> = Vec::new();
+                let mut seen: HashMap<String, usize> = HashMap::new();
                 while let Some((k, v)) = map.next_entry::<String, Entry>()? {
                     // JS objects keep the first position of a duplicated key, last value.
-                    match out.iter_mut().find(|(ek, _)| *ek == k) {
-                        Some(slot) => slot.1 = v,
-                        None => out.push((k, v)),
+                    match seen.get(&k) {
+                        Some(&i) => out[i].1 = v,
+                        None => {
+                            seen.insert(k.clone(), out.len());
+                            out.push((k, v));
+                        }
                     }
                 }
                 Ok(Entries(out))
@@ -193,6 +191,14 @@ pub fn assign_persistent_ids(
 ) -> Assigned {
     let normalized = normalize_file(file);
     let mut entries = map.entries.clone();
+    // Entry positions by id: entries are only replaced in place or appended,
+    // so positions stay valid (a linear lookup per id made the passes cubic).
+    let mut index: HashMap<String, usize> = entries
+        .0
+        .iter()
+        .enumerate()
+        .map(|(i, (id, _))| (id.clone(), i))
+        .collect();
     let ids_for_file: Vec<String> = entries
         .0
         .iter()
@@ -200,8 +206,8 @@ pub fn assign_persistent_ids(
         .map(|(k, _)| k.clone())
         .collect();
     if items.is_empty() {
-        let marked =
-            now.is_some_and(|t| mark_orphans(&mut entries, &ids_for_file, &HashSet::new(), t));
+        let marked = now
+            .is_some_and(|t| mark_orphans(&mut entries, &index, &ids_for_file, &HashSet::new(), t));
         return Assigned {
             ids: Vec::new(),
             write: marked.then(|| ReferenceMap {
@@ -219,41 +225,52 @@ pub fn assign_persistent_ids(
     // still resolves with confidence to a place *not overlapping* the item is skipped; the
     // document is only parsed (lazily) when a range matches.
     let mut doc_cache: Option<MrfiDoc> = None;
-    let mut elsewhere: std::collections::HashMap<String, Option<(i64, i64)>> =
-        std::collections::HashMap::new();
+    // Where each stored locator resolves with confidence, by id. Resolving
+    // does not depend on the item, so each locator is resolved once for
+    // both passes.
+    let mut resolved: HashMap<String, Option<(i64, i64)>> = HashMap::new();
+    let resolve_entry = |doc: &MrfiDoc, mrfi: &str| {
+        let r = resolve(doc, mrfi, &ResolveOptions::default());
+        match (r.status, r.range) {
+            (Status::Exact | Status::Confident, Some(range)) => {
+                Some((range.start_line as i64, range.end_line as i64))
+            }
+            _ => None,
+        }
+    };
+    let mut by_range: HashMap<(i64, i64), Vec<&String>> = HashMap::new();
+    for id in &ids_for_file {
+        let range = entries.0[index[id]].1.range;
+        by_range
+            .entry((range.start_line, range.end_line))
+            .or_default()
+            .push(id);
+    }
     for (i, item) in items.iter().enumerate() {
         let (s, e) = (item.line_start as i64, item.line_end as i64);
-        let candidates: Vec<String> = ids_for_file
+        let Some(candidates) = by_range.get(&(s, e)) else {
+            continue;
+        };
+        let hit = candidates
             .iter()
-            .filter(|id| {
-                let range = entries.0[entries.position(id).unwrap_or(0)].1.range;
-                range.start_line == s && range.end_line == e && !consumed.contains(*id)
-            })
-            .cloned()
-            .collect();
-        let hit = candidates.into_iter().find(|id| {
-            let doc = doc_cache.get_or_insert_with(|| MrfiDoc::new(content));
-            let resolved = elsewhere.entry(id.clone()).or_insert_with(|| {
-                let pos = entries.position(id)?;
-                let r = resolve(doc, &entries.0[pos].1.mrfi, &ResolveOptions::default());
-                match (r.status, r.range) {
-                    (Status::Exact | Status::Confident, Some(range)) => {
-                        Some((range.start_line as i64, range.end_line as i64))
-                    }
-                    _ => None,
-                }
+            .filter(|id| !consumed.contains(**id))
+            .find(|id| {
+                let doc = doc_cache.get_or_insert_with(|| MrfiDoc::new(content));
+                let at = resolved
+                    .entry((**id).clone())
+                    .or_insert_with(|| resolve_entry(doc, &entries.0[index[**id]].1.mrfi));
+                // A coarser resolution (the whole section) still covers the item.
+                at.is_none_or(|(rs, re)| rs <= e && re >= s)
             });
-            // A coarser resolution (the whole section) still covers the item.
-            resolved.is_none_or(|(rs, re)| rs <= e && re >= s)
-        });
         if let Some(id) = hit {
-            consumed.insert(id.clone());
-            results[i] = Some(id);
+            consumed.insert((*id).clone());
+            results[i] = Some((*id).clone());
         }
     }
     let unresolved: Vec<usize> = (0..items.len()).filter(|&i| results[i].is_none()).collect();
     if unresolved.is_empty() {
-        let marked = now.is_some_and(|t| mark_orphans(&mut entries, &ids_for_file, &consumed, t));
+        let marked =
+            now.is_some_and(|t| mark_orphans(&mut entries, &index, &ids_for_file, &consumed, t));
         return Assigned {
             ids: results.into_iter().flatten().collect(),
             write: marked.then(|| ReferenceMap {
@@ -264,6 +281,17 @@ pub fn assign_persistent_ids(
     }
 
     let doc = doc_cache.unwrap_or_else(|| MrfiDoc::new(content));
+    // Reference of each unresolved item's lines: the pass-2 target and the
+    // locator pass 3 stores.
+    let mut item_refs: HashMap<usize, String> = HashMap::new();
+    let mut item_ref = |i: usize| -> String {
+        item_refs
+            .entry(i)
+            .or_insert_with(|| {
+                debug_reference(&doc, items[i].line_start as i64, items[i].line_end as i64)
+            })
+            .clone()
+    };
 
     // Pass 2: resolve stored locators against the current document, closest
     // first. The target is a real reference of the item's current lines, so
@@ -276,22 +304,23 @@ pub fn assign_persistent_ids(
             .iter()
             .filter(|id| !consumed.contains(*id))
             .collect();
+        if pool.is_empty() {
+            break;
+        }
         let stored: Vec<&str> = pool
             .iter()
-            .filter_map(|id| entries.position(id).map(|p| entries.0[p].1.mrfi.as_str()))
+            .map(|id| entries.0[index[*id]].1.mrfi.as_str())
             .collect();
-        let target = debug_reference(&doc, item.line_start as i64, item.line_end as i64);
+        let target = item_ref(i);
         for ranked in rank(&target, &stored) {
             let id = pool[ranked.index];
-            let Some(pos) = entries.position(id) else {
+            let pos = index[id];
+            let at = resolved
+                .entry(id.clone())
+                .or_insert_with(|| resolve_entry(&doc, &entries.0[pos].1.mrfi));
+            let Some((rs, re)) = *at else {
                 continue;
             };
-            let result = resolve(&doc, &entries.0[pos].1.mrfi, &ResolveOptions::default());
-            let (Status::Exact | Status::Confident, Some(range)) = (result.status, result.range)
-            else {
-                continue;
-            };
-            let (rs, re) = (range.start_line as i64, range.end_line as i64);
             if !(rs <= item.line_end as i64 && re >= item.line_start as i64) {
                 continue;
             }
@@ -325,9 +354,10 @@ pub fn assign_persistent_ids(
         {
             let item = &items[i];
             let (s, e) = (item.line_start as i64, item.line_end as i64);
+            let existing = index.get(&id).copied();
             let entry = Entry {
                 // A reminted id keeps the creation date of its stale entry.
-                created_at: match entries.position(&id) {
+                created_at: match existing {
                     Some(pos) => entries.0[pos].1.created_at,
                     None => now,
                 },
@@ -337,18 +367,21 @@ pub fn assign_persistent_ids(
                     start_line: s,
                     end_line: e,
                 },
-                mrfi: debug_reference(&doc, s, e),
+                mrfi: item_ref(i),
             };
-            match entries.position(&id) {
+            match existing {
                 Some(pos) => entries.0[pos].1 = entry,
-                None => entries.0.push((id.clone(), entry)),
+                None => {
+                    index.insert(id.clone(), entries.0.len());
+                    entries.0.push((id.clone(), entry));
+                }
             }
             consumed.insert(id.clone());
             results[i] = Some(id);
         }
     }
     if let Some(t) = now {
-        mark_orphans(&mut entries, &ids_for_file, &consumed, t);
+        mark_orphans(&mut entries, &index, &ids_for_file, &consumed, t);
     }
     Assigned {
         ids: results.into_iter().flatten().collect(),
@@ -364,13 +397,14 @@ pub fn assign_persistent_ids(
 /// anything changed.
 fn mark_orphans(
     entries: &mut Entries,
+    index: &HashMap<String, usize>,
     file_ids: &[String],
     adopted: &HashSet<String>,
     now: u64,
 ) -> bool {
     let mut changed = false;
     for id in file_ids {
-        let Some(pos) = entries.position(id) else {
+        let Some(&pos) = index.get(id) else {
             continue;
         };
         let mark = &mut entries.0[pos].1.orphaned_at;
@@ -660,5 +694,32 @@ mod tests {
         assert_eq!(orphan_marks(&map), [None, None, Some(NOW + 1)]);
         assert!(!mark_missing_files(&mut map, exists, NOW + 2));
         assert_eq!(orphan_marks(&map), [None, None, Some(NOW + 1)]);
+    }
+
+    #[test]
+    fn a_duplicated_id_keeps_its_first_position_and_last_entry() {
+        let entry = |file: &str| {
+            format!(r#"{{"file":"{file}","range":{{"startLine":1,"endLine":1}},"mrfi":"m"}}"#)
+        };
+        let json = format!(
+            r#"{{"version":1,"entries":{{"a":{},"b":{},"a":{}}}}}"#,
+            entry("one.md"),
+            entry("two.md"),
+            entry("three.md")
+        );
+        let files: Vec<(String, String)> = ReferenceMap::parse(&json)
+            .unwrap()
+            .entries
+            .0
+            .into_iter()
+            .map(|(id, e)| (id, e.file))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                ("a".to_string(), "three.md".to_string()),
+                ("b".to_string(), "two.md".to_string())
+            ]
+        );
     }
 }
