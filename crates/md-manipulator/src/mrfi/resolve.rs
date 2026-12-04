@@ -355,7 +355,9 @@ impl<'a> Resolver<'a> {
             return self.prefix_cache[start] == 2;
         }
         let max = start.min(64);
-        let found = (1..=max).any(|w| {
+        // Widest first: a generated prefix is the widest window (up to 64),
+        // so a locator that still matches needs one hash, not 64.
+        let found = (1..=max).rev().any(|w| {
             let text: String = self.chars[start - w..start].iter().collect();
             sha256_prefix(&text, 8) == expected
         });
@@ -373,7 +375,8 @@ impl<'a> Resolver<'a> {
             return self.suffix_cache[end] == 2;
         }
         let max = 64.min(self.chars.len().saturating_sub(end));
-        let found = (1..=max).any(|w| {
+        // Widest first, as for the prefix.
+        let found = (1..=max).rev().any(|w| {
             let text: String = self.chars[end..end + w].iter().collect();
             sha256_prefix(&text, 8) == expected
         });
