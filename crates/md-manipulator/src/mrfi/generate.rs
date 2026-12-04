@@ -108,7 +108,7 @@ pub fn generate_mrfi(
                 parsed.extent = Some(extent);
                 // `hh` of a scope reference is the enclosing heading's scope.
                 parsed.heading_hash = doc.parent_section(index).map(|p| FuzzyHash {
-                    hash: smh64(&doc.section_scope_text(p)),
+                    hash: doc.section_scope_smh64(p),
                     max_distance: None,
                 });
             }
@@ -192,7 +192,7 @@ fn build(doc: &MrfiDoc, range: &SourceRange, quote: Option<String>) -> Mrfi {
     let selected = doc.range_text(range);
     let section = doc.section_containing_line(range.start_line as usize);
     let (start, end) = doc.offsets_of(range);
-    let heading_text = section.map_or_else(|| selected.clone(), |s| doc.section_scope_text(s));
+    let passage_hash = smh64(&selected);
     Mrfi {
         range: Some(*range),
         offset_range: Some(OffsetRange {
@@ -205,16 +205,16 @@ fn build(doc: &MrfiDoc, range: &SourceRange, quote: Option<String>) -> Mrfi {
             prefix: xxh64_prefix(&selected, 8),
         }),
         heading_hash: Some(FuzzyHash {
-            hash: smh64(&heading_text),
+            hash: section.map_or(passage_hash, |s| doc.section_scope_smh64(s)),
             max_distance: None,
         }),
         passage_hash: Some(FuzzyHash {
-            hash: smh64(&selected),
+            hash: passage_hash,
             max_distance: None,
         }),
         context: Some(context_hashes(doc, start, end)),
         document_hash: Some(FuzzyHash {
-            hash: smh64(doc.text()),
+            hash: doc.document_smh64(),
             max_distance: None,
         }),
         anchor: section.and_then(|s| doc.first_section_anchor(s)),

@@ -7,8 +7,9 @@
 //! [`MrfiDoc::column_from_utf16`] and [`MrfiDoc::column_to_utf16`].
 
 use super::codec::SourceRange;
-use super::text::{is_js_whitespace, js_trim};
+use super::text::{is_js_whitespace, js_trim, smh64};
 use crate::Document;
+use std::cell::OnceCell;
 
 /// A heading seen by MRFI.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +36,10 @@ pub struct MrfiDoc {
     line_starts: Vec<usize>,
     sections: Vec<DocSection>,
     text: String,
+    // smh64 hashes a SHA-256 per token: generating or resolving one
+    // reference per review item would rehash the whole document each time.
+    document_smh64: OnceCell<u64>,
+    scope_smh64: Vec<OnceCell<u64>>,
 }
 
 /// Replaces `\r\n` and lone `\r` by `\n`.
@@ -62,7 +67,7 @@ impl MrfiDoc {
     pub fn new(text: &str) -> Self {
         let text = normalize_line_endings(text);
         let parsed = Document::parse(&text);
-        let sections = parsed
+        let sections: Vec<DocSection> = parsed
             .sections()
             .iter()
             .enumerate()
@@ -85,9 +90,21 @@ impl MrfiDoc {
         Self {
             chars,
             line_starts,
+            scope_smh64: vec![OnceCell::new(); sections.len()],
             sections,
             text,
+            document_smh64: OnceCell::new(),
         }
+    }
+
+    /// `smh64` of the normalized text, computed once.
+    pub fn document_smh64(&self) -> u64 {
+        *self.document_smh64.get_or_init(|| smh64(&self.text))
+    }
+
+    /// `smh64` of [`Self::section_scope_text`], computed once per section.
+    pub fn section_scope_smh64(&self, index: usize) -> u64 {
+        *self.scope_smh64[index].get_or_init(|| smh64(&self.section_scope_text(index)))
     }
 
     /// The normalized text.

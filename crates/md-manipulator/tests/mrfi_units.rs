@@ -4,7 +4,7 @@
 use md_manipulator::Document;
 use md_manipulator::mrfi::{
     Extent, Format, GenerateOptions, MrfiDoc, Profile, ResolveOptions, SourceRange, Status, Target,
-    generate, resolve,
+    generate, resolve, smh64,
 };
 
 #[test]
@@ -108,4 +108,19 @@ fn an_extent_result_names_its_identity_heading() {
     assert!(matches!(result.status, Status::Exact | Status::Confident));
     assert_eq!(result.scope_section, Some(0));
     assert_eq!(result.range.unwrap().start_line, 2);
+}
+
+#[test]
+fn document_and_section_hashes_are_the_smh64_of_their_text() {
+    let doc = MrfiDoc::new("intro words\r\n# A\nalpha beta\n\n## B\ngamma\n# C\n");
+    assert_eq!(doc.document_smh64(), smh64(doc.text()));
+    for i in 0..doc.sections().len() {
+        // Asked twice: the second answer comes from the cache.
+        for _ in 0..2 {
+            assert_eq!(
+                doc.section_scope_smh64(i),
+                smh64(&doc.section_scope_text(i))
+            );
+        }
+    }
 }

@@ -441,12 +441,11 @@ impl<'a> Resolver<'a> {
         let passage = doc.range_text(&current);
         let mut diagnostics = vec!["range matched".to_owned()];
         let range_section = doc.section_containing_line(current.start_line as usize);
-        let heading_text =
-            range_section.map_or_else(|| passage.clone(), |s| doc.section_scope_text(s));
         let passage_smh = smh64(&passage);
-        let heading_distance = parsed
-            .heading_hash
-            .map(|h| hamming(smh64(&heading_text), h.hash));
+        let heading_distance = parsed.heading_hash.map(|h| {
+            let heading = range_section.map_or(passage_smh, |s| doc.section_scope_smh64(s));
+            hamming(heading, h.hash)
+        });
         if let Some(d) = heading_distance {
             diagnostics.push(format!("range smh64 distance {d}"));
         }
@@ -1019,7 +1018,7 @@ impl<'a> Resolver<'a> {
         }
         let mut candidates: Vec<Cand> = (0..doc.sections().len())
             .map(|i| {
-                let distance = hamming(smh64(&doc.section_scope_text(i)), hh.hash);
+                let distance = hamming(doc.section_scope_smh64(i), hh.hash);
                 let ratio = 1.0 - distance as f64 / max_distance as f64;
                 // JS Math.round: halves round up; NaN stays NaN.
                 let score = (10.0 * js_max(0.0, ratio) + 0.5).floor();
