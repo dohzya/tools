@@ -127,11 +127,13 @@ pub fn run(ctx: &mut Ctx<'_>, options: &Options) -> Result<()> {
     let text = if located.is_empty() {
         "No review annotations found.\n".to_string()
     } else {
-        let all = ctx.project_ids(&located.iter().map(|l| l.id.clone()).collect::<Vec<_>>())?;
+        let ids: Vec<String> = located.iter().map(|l| l.id.clone()).collect();
+        let shown = critique_core::ids::display_ids(&ids, &ctx.project_ids(&ids)?);
         located
             .iter()
+            .zip(&shown)
             .enumerate()
-            .map(|(i, l)| {
+            .map(|(i, (l, id))| {
                 format::full_item(
                     &style,
                     &format::Shown {
@@ -140,7 +142,7 @@ pub fn run(ctx: &mut Ctx<'_>, options: &Options) -> Result<()> {
                         total: located.len(),
                         item: &l.item,
                         text: &l.text,
-                        id: &display_id(&l.id, &all),
+                        id,
                     },
                     options.context,
                 )
