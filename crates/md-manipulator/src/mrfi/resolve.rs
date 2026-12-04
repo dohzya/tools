@@ -332,18 +332,27 @@ struct Resolver<'a> {
     chars: &'a [char],
     // 0 unknown, 1 no, 2 yes. Context hashes are recomputed for every window
     // length at every offset by the scans, so the answer is cached per offset.
+    // Allocated by the scans only: a range that still matches checks one
+    // offset, and zeroing two document-sized buffers per resolve dominated.
     prefix_cache: Vec<u8>,
     suffix_cache: Vec<u8>,
 }
 
 impl<'a> Resolver<'a> {
     fn new(doc: &'a MrfiDoc) -> Self {
-        let n = doc.chars().len() + 1;
         Self {
             doc,
             chars: doc.chars(),
-            prefix_cache: vec![0; n],
-            suffix_cache: vec![0; n],
+            prefix_cache: Vec::new(),
+            suffix_cache: Vec::new(),
+        }
+    }
+
+    fn allocate_caches(&mut self) {
+        if self.prefix_cache.is_empty() {
+            let n = self.chars.len() + 1;
+            self.prefix_cache = vec![0; n];
+            self.suffix_cache = vec![0; n];
         }
     }
 
@@ -603,6 +612,7 @@ impl<'a> Resolver<'a> {
         witness: Option<&str>,
     ) -> Option<ResolveResult> {
         let hash = parsed.exact_hash.as_ref()?;
+        self.allocate_caches();
         if hash.algorithm != "sha256" && hash.algorithm != "xxh64" {
             return None;
         }
@@ -744,6 +754,7 @@ impl<'a> Resolver<'a> {
         witness: Option<&str>,
     ) -> Option<ResolveResult> {
         let ctx = parsed.context.as_ref()?;
+        self.allocate_caches();
         let candidate_length = expected_fragment_length(parsed).filter(|&l| l > 0)? as usize;
         let has_prefix = ctx.prefix.as_deref().is_some_and(|p| !p.is_empty());
         let has_suffix = ctx.suffix.as_deref().is_some_and(|p| !p.is_empty());
