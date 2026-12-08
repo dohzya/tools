@@ -16,5 +16,5 @@
     "iso-ts"
   ],
   "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): Markdown code outside review blocks is no review syntax; the fixture items written inside a fence (or an inline code span) are no longer listed, which also shifts the ids and ordinals of the later items. The TS read review syntax inside code."
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): Markdown code outside review blocks is no review syntax; the fixture items written inside a fence (or an inline code span) are no longer listed, which also shifts the ids and ordinals of the later items. The TS read review syntax inside code. An entry adopted by its lines whose locator no longer resolves in place (item edited on the same lines) gets a fresh locator, so the reference map is written (docs/specs/critique.md, Reference-map id assignment)."
 }

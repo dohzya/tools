@@ -5,6 +5,9 @@
     "agent",
     "status"
   ],
-  "behavior": "parity",
-  "note": "timestamp-only edit: ids of items should not change"
+  "behavior": "new-spec",
+  "note": "New spec: timestamp-only edit: ids of items should not change An entry adopted by its lines whose locator no longer resolves in place (item edited on the same lines) gets a fresh locator, so the reference map is written (docs/specs/critique.md, Reference-map id assignment).",
+  "files": [
+    ".dz-review/reference-map.json"
+  ]
 }

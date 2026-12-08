@@ -6,7 +6,12 @@
     "diff"
   ],
   "normalize": [
-    "iso-ts"
+    "iso-ts",
+    "sed:s/;(fh|hh|ctx|doc)=[^;\"]*//g"
   ],
-  "behavior": "parity"
+  "behavior": "new-spec",
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "note": "New spec: An entry adopted by its lines whose locator no longer resolves in place (item edited on the same lines) gets a fresh locator, so the reference map is written (docs/specs/critique.md, Reference-map id assignment). The stamps use the real clock, so the hashes of the refreshed locators are normalized away."
 }

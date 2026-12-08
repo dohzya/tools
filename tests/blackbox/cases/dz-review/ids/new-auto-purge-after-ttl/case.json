@@ -14,5 +14,5 @@
   ],
   "keep_map_dates": true,
   "behavior": "new-spec",
-  "note": "New spec: when a command writes the reference map, it drops the entries orphaned for at least the TTL (default 90 days; here exactly 90 days after second was orphaned)."
+  "note": "New spec: when a command writes the reference map, it drops the entries orphaned for at least the TTL (default 90 days; here exactly 90 days after second was orphaned). An entry adopted by its lines whose locator no longer resolves in place (item edited on the same lines) gets a fresh locator, so the reference map is written (docs/specs/critique.md, Reference-map id assignment)."
 }

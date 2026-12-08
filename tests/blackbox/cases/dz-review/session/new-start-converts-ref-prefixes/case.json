@@ -20,5 +20,5 @@
     "s/\"contentHash\": \"[0-9a-f]+\"/\"contentHash\": \"<H>\"/"
   ],
   "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md): session start converts the ref%ts: prefixes to ISO with the other timestamps and counts them in the snapshot timestampFormat: refs.md is hangul; only-refs.md, whose only timestamp is a compact ref% prefix (its comment is untimestamped), is compact where the TS saw none and left the prefix unconverted."
+  "note": "New spec (docs/specs/critique.md): session start converts the ref%ts: prefixes to ISO with the other timestamps and counts them in the snapshot timestampFormat: refs.md is hangul; only-refs.md, whose only timestamp is a compact ref% prefix (its comment is untimestamped), is compact where the TS saw none and left the prefix unconverted. An entry adopted by its lines whose locator no longer resolves in place (item edited on the same lines) gets a fresh locator, so the reference map is written (docs/specs/critique.md, Reference-map id assignment)."
 }

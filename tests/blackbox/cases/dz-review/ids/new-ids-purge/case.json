@@ -13,5 +13,5 @@
   ],
   "keep_map_dates": true,
   "behavior": "new-spec",
-  "note": "New spec: ids purge assigns ids over every file of the map, then removes every orphaned entry at once (no TTL) and lists them."
+  "note": "New spec: ids purge assigns ids over every file of the map, then removes every orphaned entry at once (no TTL) and lists them. An entry adopted by its lines whose locator no longer resolves in place (item edited on the same lines) gets a fresh locator, so the reference map is written (docs/specs/critique.md, Reference-map id assignment)."
 }

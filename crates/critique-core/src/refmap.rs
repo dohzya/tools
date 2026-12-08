@@ -270,18 +270,24 @@ pub fn assign_persistent_ids(
     // the one that used to sit on its lines). Here an entry whose locator
     // still resolves with confidence to a place *not overlapping* the item
     // is skipped.
-    // Where each stored locator resolves with confidence, by id. Resolving
-    // does not depend on the item, so each locator is resolved once for
-    // both passes.
-    let mut resolved: HashMap<String, Option<(i64, i64)>> = HashMap::new();
+    // An adopted entry whose locator no longer passes the resolver's check
+    // in place (item edited on the same lines) gets a fresh one, or every
+    // later call would scan the document for it again.
+    // Where each stored locator resolves with confidence, by id, and whether
+    // it did in place. Resolving does not depend on the item, so each
+    // locator is resolved once for both passes.
+    let mut resolved: HashMap<String, (Option<(i64, i64)>, bool)> = HashMap::new();
     let resolve_entry = |doc: &MrfiDoc, mrfi: &str| {
         let r = resolve(doc, mrfi, &ResolveOptions::default());
-        match (r.status, r.range) {
-            (Status::Exact | Status::Confident, Some(range)) => {
-                Some((range.start_line as i64, range.end_line as i64))
-            }
-            _ => None,
-        }
+        let confident = matches!(r.status, Status::Exact | Status::Confident);
+        // Only the check of the stored range starts with this diagnostic;
+        // the scans build their own (pinned by the `md` black-box cases).
+        let in_place = confident && r.diagnostics.first().is_some_and(|d| d == "range matched");
+        let at = r
+            .range
+            .filter(|_| confident)
+            .map(|range| (range.start_line as i64, range.end_line as i64));
+        (at, in_place)
     };
     let mut by_range: HashMap<(i64, i64), Vec<&String>> = HashMap::new();
     for id in &ids_for_file {
@@ -307,9 +313,15 @@ pub fn assign_persistent_ids(
                     .entry((**id).clone())
                     .or_insert_with(|| resolve_entry(&doc, &entries.0[index[**id]].1.mrfi));
                 // A coarser resolution (the whole section) still covers the item.
-                at.is_none_or(|(rs, re)| rs <= e && re >= s)
+                at.0.is_none_or(|(rs, re)| rs <= e && re >= s)
             });
         if let Some(id) = hit {
+            if !resolved[*id].1 {
+                let pos = index[*id];
+                entries.0[pos].1.mrfi = item_ref(i);
+                entries.0[pos].1.orphaned_at = None;
+                changed = true;
+            }
             consumed.insert((*id).clone());
             results[i] = Some((*id).clone());
         }
@@ -352,7 +364,7 @@ pub fn assign_persistent_ids(
             let at = resolved
                 .entry(id.clone())
                 .or_insert_with(|| resolve_entry(&doc, &entries.0[pos].1.mrfi));
-            let Some((rs, re)) = *at else {
+            let (Some((rs, re)), _) = *at else {
                 continue;
             };
             if !(rs <= item.line_end as i64 && re >= item.line_start as i64) {
@@ -778,6 +790,25 @@ mod tests {
         let content = "# T\n\nfirst {>> a\nb <<}\n";
         let map = assign(content, &ReferenceMap::default()).write.unwrap();
         assert_eq!(shifted("# T\n\nintro\n\nfirst {>> a b <<}\n", &map), []);
+    }
+
+    #[test]
+    fn pass_one_refreshes_the_locator_of_an_item_edited_in_place() {
+        // Another section: its item's locator still passes in place.
+        let content = "# A\n\nfirst {>> a <<}\n\n# B\n\nsecond {>> b <<}\n";
+        let first = assign(content, &ReferenceMap::default());
+        let map = first.write.unwrap();
+        let edited = content.replace("{>> a <<}", "{>> a typo fixed <<}");
+        let got = assign(&edited, &map);
+        assert_eq!(got.ids, first.ids);
+        let written = got
+            .write
+            .expect("the edited item's locator must be refreshed");
+        let doc = MrfiDoc::new(&edited);
+        assert_eq!(written.entries.0[0].1.mrfi, debug_reference(&doc, 3, 3));
+        assert_eq!(written.entries.0[0].1.range, map.entries.0[0].1.range);
+        assert_eq!(written.entries.0[1], map.entries.0[1]);
+        assert_eq!(assign(&edited, &written).write, None);
     }
 
     fn stale_entry(file: &str, mrfi: String) -> Entry {
