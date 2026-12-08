@@ -1,0 +1,2 @@
+code.md:10:17 warning unbalanced-delimiter `++}` has no matching `{++` in this `<!--` block; escape it as `++\}`
+code.md:16:16 warning unbalanced-delimiter `<!--` has no matching `-->` in this `{>>` block; escape it as `<\!--`

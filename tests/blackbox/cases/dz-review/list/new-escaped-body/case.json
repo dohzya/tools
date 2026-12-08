@@ -1,0 +1,13 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-escapes",
+  "args": [
+    "list",
+    "escapes.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/reference-map.json"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-02, E1/E4): escaped delimiters (--\\>, ??\\}, <\\!--) read with one backslash less in message bodies and summaries (--\\\\> reads --\\>); the raw block, ids and rawHash keep the text as written. The TS showed the backslashes."
+}

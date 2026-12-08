@@ -1,0 +1,18 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "list",
+    "doc.md",
+    "--json"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1775088000"
+  },
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: when a command writes the reference map, it drops the entries orphaned for at least the TTL (default 90 days; here exactly 90 days after second was orphaned)."
+}

@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-ref-review-id",
+  "args": [
+    "ref",
+    "check",
+    "tilde.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/*"
+  ],
+  "behavior": "new-spec",
+  "note": "Removed: ~ only introduces an MRFI, so file:3~~<id> no longer names a review item. New spec (decided 2026-11-24): text left after a target that is no hint makes it invalid, instead of being ignored (the Deno tool read ~~<id> as a review id)."
+}

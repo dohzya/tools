@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "rvw_D9X97DWbY5b",
+      "file": "fences.md",
+      "lineStart": 14,
+      "lineEnd": 14,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@me",
+        "body": "indented code"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "indented code"
+      },
+      "context": "@me indented code",
+      "suggestedAction": "reply",
+      "rawHash": "229311eb5afeed53"
+    },
+    {
+      "id": "rvw_7OTqiX4hETB",
+      "file": "fences.md",
+      "lineStart": 16,
+      "lineEnd": 16,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@me",
+        "body": "in blockquote"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "in blockquote"
+      },
+      "context": "@me in blockquote",
+      "suggestedAction": "reply",
+      "rawHash": "3656ae8b5786e155"
+    },
+    {
+      "id": "rvw_AisxCI7k5dO",
+      "file": "fences.md",
+      "lineStart": 18,
+      "lineEnd": 18,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@me",
+        "body": "in list"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "in list"
+      },
+      "context": "@me in list",
+      "suggestedAction": "reply",
+      "rawHash": "2540d19f77f11f62"
+    },
+    {
+      "id": "rvw_EhN9pVrx36q",
+      "file": "fences.md",
+      "lineStart": 20,
+      "lineEnd": 20,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@me",
+        "body": "outside"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "outside"
+      },
+      "context": "@me outside",
+      "suggestedAction": "reply",
+      "rawHash": "b11ec7827e81db20"
+    }
+  ]
+}

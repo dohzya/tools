@@ -1,0 +1,284 @@
+import { z } from "zod/mini";
+import {
+  convertTimestamps as convertTimestampsWasm,
+  encodeTimestamp as encodeTimestampWasm,
+  initSync,
+  layout as layoutJson,
+  parseTimestamp as parseTimestampJson,
+  referenceTargets as referenceTargetsJson,
+  reviewItems as reviewItemsJson,
+  stateDir as stateDirWasm,
+  timestampSpans as timestampSpansJson,
+} from "../wasm/critique_wasm.js";
+import wasmBytes from "../wasm/critique_wasm_bg.wasm";
+
+const kindSchema = z.enum([
+  "addition",
+  "deletion",
+  "substitution",
+  "highlight",
+  "comment",
+  "discussion",
+  "conversation",
+]);
+
+const conversationStateSchema = z.enum(["open", "wip", "handled", "resolved"]);
+
+const reviewItemsSchema = z.object({
+  items: z.array(z.object({
+    id: z.string(),
+    shortId: z.string(),
+    kind: kindSchema,
+    state: z.enum([
+      "open",
+      "wip",
+      "handled",
+      "resolved",
+      "annotation",
+      "discussion",
+    ]),
+    start: z.number(),
+    end: z.number(),
+    lineStart: z.number(),
+    lineEnd: z.number(),
+    summary: z.string(),
+    timestamp: z.optional(z.string()),
+    messages: z.optional(z.array(z.object({
+      author: z.string(),
+      body: z.string(),
+      timestamp: z.optional(z.string()),
+    }))),
+  })),
+  map: z.nullable(z.string()),
+});
+
+export type ReviewItems = z.infer<typeof reviewItemsSchema>;
+export type ReviewItem = ReviewItems["items"][number];
+
+/**
+ * How `summary` is rendered: `display` shows the block as written, `payload`
+ * what it is about (inserted text, comment, `old -> new`...); both are cut at
+ * `width` UTF-16 units.
+ */
+export interface SummaryOptions {
+  source: "display" | "payload";
+  width: number;
+}
+
+let initialized = false;
+
+// Instantiated on first use rather than at load, so activation does not pay
+// for compiling the module until a feature actually calls into it.
+function ensureInitialized(): void {
+  if (!initialized) {
+    initSync({ module: wasmBytes });
+    initialized = true;
+  }
+}
+
+/**
+ * Clock of the reference-map dates, in unix seconds, and TTL in days of the
+ * orphaned entries a written map drops (default 90, 0: never).
+ */
+export interface IdsClock {
+  now: number;
+  ttlDays?: number;
+}
+
+/**
+ * Review items of `text` (as the file `file`) with persistent ids, offsets in
+ * UTF-16 units. `mapJson` is the current `reference-map.json` content (`null`
+ * for none); `map` is the content to write back, `null` when unchanged. With
+ * a `clock`, the map records entry dates like the CLI (`createdAt`, and
+ * `orphanedAt` for this file's entries no item adopts any more).
+ */
+export function reviewItems(
+  file: string,
+  text: string,
+  mapJson: string | null,
+  summary: SummaryOptions,
+  clock?: IdsClock,
+): ReviewItems {
+  ensureInitialized();
+  return reviewItemsSchema.parse(
+    JSON.parse(
+      reviewItemsJson(
+        file,
+        text,
+        mapJson,
+        summary.source,
+        summary.width,
+        clock?.now,
+        clock?.ttlDays,
+      ),
+    ),
+  );
+}
+
+/**
+ * State directory: the first non-blank `configured` value by priority, else
+ * `.critique` under `base` (the Git root, else the cwd), as the CLI does.
+ */
+export function stateDir(base: string, configured: string[]): string {
+  ensureInitialized();
+  return stateDirWasm(base, configured);
+}
+
+const reviewTimestampSchema = z.object({
+  unixSeconds: z.number(),
+  offsetMinutes: z.number(),
+});
+
+/** An instant with the UTC offset (minutes east) it was written in. */
+export type ReviewTimestamp = z.infer<typeof reviewTimestampSchema>;
+
+export type TimestampFormat = "compact" | "hangul" | "iso";
+
+/**
+ * Instant of a review timestamp in any format (optional leading `%`),
+ * `undefined` when unreadable.
+ */
+export function parseTimestamp(value: string): ReviewTimestamp | undefined {
+  ensureInitialized();
+  const json = parseTimestampJson(value);
+  return json === undefined
+    ? undefined
+    : reviewTimestampSchema.parse(JSON.parse(json));
+}
+
+/**
+ * `timestamp` rendered in `format` (`iso` is the display form). Throws when
+ * the value is out of the format's range.
+ */
+export function encodeTimestamp(
+  timestamp: ReviewTimestamp,
+  format: TimestampFormat,
+): string {
+  ensureInitialized();
+  return encodeTimestampWasm(
+    timestamp.unixSeconds,
+    timestamp.offsetMinutes,
+    format,
+  );
+}
+
+/**
+ * `text` with its existing review timestamps (`@marker%ts`, `{++%ts|`)
+ * rewritten in `format`; nothing is stamped. Throws when a value is out of the
+ * format's range.
+ */
+export function convertTimestamps(
+  text: string,
+  format: TimestampFormat,
+): string {
+  ensureInitialized();
+  return convertTimestampsWasm(text, format);
+}
+
+const timestampSpansSchema = z.array(z.object({
+  start: z.number(),
+  end: z.number(),
+  value: z.string(),
+}));
+
+/** A timestamp value of a document, UTF-16 range without the `%`. */
+export type TimestampSpan = z.infer<typeof timestampSpansSchema>[number];
+
+/**
+ * Timestamp values the core recognizes in `text` (`@marker%ts`, `{++%ts|`,
+ * `ref%ts:`), in order; a value may still be unparsable.
+ */
+export function timestampSpans(text: string): TimestampSpan[] {
+  ensureInitialized();
+  return timestampSpansSchema.parse(JSON.parse(timestampSpansJson(text)));
+}
+
+const referenceTargetsSchema = z.array(z.object({
+  start: z.number(),
+  end: z.number(),
+  path: z.string(),
+  lineRange: z.optional(z.object({ start: z.number(), end: z.number() })),
+  reviewId: z.optional(z.string()),
+  canonical: z.string(),
+}));
+
+/**
+ * A target of a `ref` statement: UTF-16 range in the document, file with
+ * its escapes resolved (empty for a bare `!id`), 1-based lines (absent when
+ * invalid or none), `!id` review-id hint, canonical form (path as written).
+ */
+export type ReferenceTarget = z.infer<typeof referenceTargetsSchema>[number];
+
+/** Every reference target of `text`, in order. */
+export function referenceTargets(text: string): ReferenceTarget[] {
+  ensureInitialized();
+  return referenceTargetsSchema.parse(JSON.parse(referenceTargetsJson(text)));
+}
+
+const spanSchema = z.object({ start: z.number(), end: z.number() });
+
+/** A UTF-16 range `[start, end)` of a document. */
+export type Span = z.infer<typeof spanSchema>;
+
+const layoutSchema = z.object({
+  conversations: z.optional(z.array(z.object({
+    start: z.number(),
+    end: z.number(),
+    state: conversationStateSchema,
+    lineStart: z.number(),
+    lineEnd: z.number(),
+    inline: z.boolean(),
+    open: spanSchema,
+    close: spanSchema,
+    content: spanSchema,
+    messages: z.array(z.object({
+      author: z.enum(["@agent", "@me", "@"]),
+      line: z.number(),
+      lineOffset: z.number(),
+      body: z.string(),
+      timestamp: z.optional(z.string()),
+      spans: z.object({
+        indent: spanSchema,
+        marker: spanSchema,
+        role: spanSchema,
+        stamp: z.optional(spanSchema),
+        timestamp: z.optional(spanSchema),
+        body: spanSchema,
+        ok: z.optional(spanSchema),
+      }),
+    })),
+  }))),
+  annotations: z.optional(z.array(z.object({
+    start: z.number(),
+    end: z.number(),
+    kind: kindSchema,
+    lineStart: z.number(),
+    lineEnd: z.number(),
+  }))),
+});
+
+/**
+ * Where the review items and conversations of a document are written: UTF-16
+ * ranges, 1-based lines as `critique list` reports them. A conversation
+ * gives its delimiters (`open`, `close`), the text between them (`content`)
+ * and per message the line of its marker, the start of that line
+ * (`lineOffset`) and the ranges of its parts: `marker` is `role` then
+ * `stamp` (`%` and the timestamp value), `ok` is only on the human `ok` that
+ * resolves the conversation.
+ */
+export type Layout = z.infer<typeof layoutSchema>;
+export type ConversationLayout = NonNullable<Layout["conversations"]>[number];
+
+/**
+ * Layout of `text`: its conversations and its review items (conversations
+ * included), each unless turned off in `options`.
+ */
+export function layout(
+  text: string,
+  options: { conversations?: boolean; annotations?: boolean } = {},
+): Layout {
+  ensureInitialized();
+  return layoutSchema.parse(
+    JSON.parse(layoutJson(text, options.conversations, options.annotations)),
+  );
+}

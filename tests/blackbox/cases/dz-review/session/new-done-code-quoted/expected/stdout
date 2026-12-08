@@ -1,0 +1,11 @@
+Agent handoff
+files annotated: 1
+files modified: 0
+conversations answered: 0
+validated/cleanable conversations: 0
+remaining open items: 1
+guardrail failures: 0
+
+check warnings:
+- code.md:10:43 unbalanced-delimiter `++}` has no matching `{++` in this `<!--` block; escape it as `++\}`
+- code.md:16:43 unbalanced-delimiter `<!--` has no matching `-->` in this `{>>` block; escape it as `<\!--`

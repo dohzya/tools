@@ -1,0 +1,20 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-check",
+  "args": [
+    "session",
+    "done",
+    "--json"
+  ],
+  "files": [
+    "session.md"
+  ],
+  "normalize": [
+    "iso-ts"
+  ],
+  "ignore_changes": [
+    ".dz-review/*"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-02, E7): session done checks the session files; check errors are guardrail failures (exit 1), warnings are listed under check warnings (checkWarnings in --json) without failing. Replies written by agent respond are escaped, so they add no warning. The TS had no check."
+}

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "rvw_JxgG5c0wh00",
+      "file": "a.md",
+      "lineStart": 3,
+      "lineEnd": 3,
+      "kind": "comment",
+      "state": "annotation",
+      "context": "{>> a <<}",
+      "suggestedAction": "review annotation",
+      "rawHash": "9a4ed398d584a812"
+    },
+    {
+      "id": "rvw_CnZiNHiiXOP",
+      "file": "a.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "kind": "comment",
+      "state": "annotation",
+      "context": "{>> b <<}",
+      "suggestedAction": "review annotation",
+      "rawHash": "e93dfc190eba893f"
+    },
+    {
+      "id": "rvw_7OZXdBDvxRr",
+      "file": "a.md",
+      "lineStart": 7,
+      "lineEnd": 7,
+      "kind": "comment",
+      "state": "annotation",
+      "context": "{>> d <<}",
+      "suggestedAction": "review annotation",
+      "rawHash": "0659dd02e6ba4181"
+    }
+  ]
+}

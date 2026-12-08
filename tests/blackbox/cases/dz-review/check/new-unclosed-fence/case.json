@@ -1,0 +1,10 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-syntax",
+  "args": [
+    "check",
+    "fences.md"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): check warns (unclosed-fence) on a code fence that no line closes, at its opening line: the rest of the file is code, so its review syntax is not read (here the last comment of fences.md). The TS had no check."
+}

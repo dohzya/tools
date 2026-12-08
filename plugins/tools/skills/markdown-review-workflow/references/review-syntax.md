@@ -56,28 +56,62 @@ Review annotations may carry timestamp metadata without a role:
 
 Do not use `@agent` or `@me` inside annotation metadata. Keep roles for conversation messages only.
 
+A long inline message can be wrapped with a backslash at the end of a line; it reads as one space (with the blanks around it, so the next line may be indented), so the conversation stays inline:
+
+```markdown
+The claim. <!-- @agent This sentence follows the A3 decision, \
+see the glossary entry. -->
+```
+
+The backslash only continues a line inside `<!-- -->`, `{?? ??}` and `{>> <<}`; elsewhere it keeps its Markdown meaning (a hard line break).
+
+### Delimiters Inside A Message
+
+A block ends at its first closer, and inside a block the delimiters of other block types are plain text. To write a delimiter as text inside a message, escape it with a backslash before the last character of a closer or after the first character of an opener:
+
+```markdown
+<!--
+@me Should the arrow be `--\>` or `=>`?
+@agent The diagram uses `--\>`; an HTML comment opens with `<\!--`.
+-->
+```
+
+`--\>`, `??\}`, `++\}`, `--\}`, `==\}`, `<<\}`, `~~\}` are escaped closers; `<\!--`, `{\??`, `{\++`, `{\--`, `{\==`, `{\>>`, `{\~~` escaped openers. Tools read them with one backslash less (`--\>` reads `-->`). `critique agent respond` escapes them for you: pass the message as you want it read (`-m "use --> here"`). Write by hand only when editing the file directly. A complete quoted block such as `{>> note <<}` needs no escape.
+
+### Review Syntax In Code
+
+Markdown code outside a review block is never review syntax: `` `{++` ``, `` `<!-- @agent x -->` `` or a fenced block (`` ``` `` or `~~~`, up to 3 spaces of indentation) may quote any delimiter, marker or `ref:` without creating an item, and `critique check` ignores them (a Mermaid `A --> B` in a fence is fine). Indented (4-space) code blocks are not recognised as code. Inside a review block the opposite holds: backticks are plain text, so a delimiter quoted there must still be escaped (``<!-- @agent Use `--\>` here -->``).
+
 ## Passage References
 
 Use `ref:` comments to point at a source passage without copying it:
 
 ```markdown
 <!-- ref: source.md:82; ../other.md:80-82^stable-id -->
-<!-- ref%궩거깇걸: 02_trame_commentee.md:82~GdwjSq -->
+<!-- ref%궩거깇걸: 02_trame_commentee.md:82~{v0;r=82:1-82:63;fh=xxh64:34mytuNs;hh=smh64:4aee9a82fd91f407} -->
 ```
 
 The timestamped form is `ref%...:`. Separate multiple targets with `;`. Canonical line syntax is `:82` for one line and `:80-82` for a range. The parser also accepts `:L82`, `:L80-L82`, and `:L80-82`, but rejects `:80-L82`.
 
+Target paths resolve like this (every `ref` command; `ref list --json` shows the result as `targetFile`):
+
+- an absolute path is used as is;
+- a path starting with `./` or `../` is relative to the folder of the document holding the reference;
+- any other path is relative to the Git root, or to the document's folder outside a Git repo. In `notes/review.md`, `source.md:82` means `<git root>/source.md`, while `./source.md:82` means `notes/source.md`.
+
 Targets may combine hints:
 
-- `~GdwjSq` is a generated dz-review item id, without a `rvw_` prefix.
+- `~<mrfi>` is an MRFI (Markdown Robust Fragment Identifier): durable evidence about the passage that lets tools find it again after the target document changed. Generate it with `md ref <file> <startLine:startColumn-endLine:endColumn>`; it comes in the compact forms (`~떪딙낀...` Hangul by default, or base62 with `--format base62`) or the readable debug form (`--format debug`), e.g. `~{v0;r=82:1-82:63;fh=xxh64:34mytuNs;hh=smh64:4aee9a82fd91f407}` (`--profile min`). Copy it verbatim after the line range. Anything after `~` that is not a valid MRFI (for example a bare id like `~GdwjSq`, the old dz-review syntax) is rejected by `ref check` like any invalid reference; a review item id goes after `!` (below).
 - `^stable-id` is a stable passage id defined in the target document with `<!-- ^stable-id -->`.
+- `!<review-id>` names a review item: `source.md:82!rvw_5SUMpH`, `source.md!5SUMpH` (no line range needed), or a bare `!5SUMpH` for an item of the document holding the reference. Any unique prefix of the id works (case-insensitive, with or without `rvw_`), such as the short id shown by `critique list`. `critique ref check` reports an unknown or ambiguous id, and an id that belongs to another file than the target (naming that file). Ids of other files are known once `critique list` has seen those files. With a line range, put `!` after the lines; without one, the last `!` followed by id characters ends the path.
+- A backslash escapes a marker character in a target path: `\!`, `\~`, `\^`, `\;` and `\\`. For example `notes\!draft.md!5SUMpH` points at an item of the file `notes!draft.md`. Other backslashes are kept as they are.
 
-References can be embedded in a conversation message:
+References can be embedded in a conversation message. A `ref:` statement ends at the end of its line: put any explanation on the next line, since text after a target makes `ref check` report it as an invalid target.
 
 ```markdown
 <!--
 @me%궩거깇걸 Pourquoi parler du SAS ici ?
-@agent%궩거깇걸 ref: 02_trame_commentee.md:82~GdwjSq
+@agent%궩거깇걸 ref: 02_trame_commentee.md:82~{v0;r=82:1-82:63;fh=xxh64:34mytuNs;hh=smh64:4aee9a82fd91f407}
 @me Je vois, on reformule.
 -->
 ```
@@ -86,13 +120,13 @@ Refs may carry source snapshots using labelled delimiters:
 
 ```markdown
 <!-- ref%궩거깇걸:
-  02_trame_commentee.md:82~GdwjSq {&&rFZEOtB
+  02_trame_commentee.md:82~{v0;r=82:1-82:63;fh=xxh64:34mytuNs;hh=smh64:4aee9a82fd91f407} {&&rFZEOtB
   SAS : permet d'envoyer/récupérer des fichiers depuis le cloud.
   rFZEOtB&&};
 -->
 ```
 
-Nested snapshots are valid when labels differ. `dz-review ref check` rejects duplicate nested labels, missing files, invalid targets, missing `~` or `^` ids, and stale snapshots. Snapshot comparison ignores delimiter-label changes. Generated snapshots are limited to 10 source lines by default; use `dz-review ref show --snapshot-lines <count>` to change the limit, or `--snapshot-lines 0` for unlimited snapshots.
+Nested snapshots are valid when labels differ. `dz-review ref check` rejects duplicate nested labels, missing files, invalid targets, missing `^` ids, invalid `~` MRFIs, missing, ambiguous or misplaced `!` review ids, text left after a target that is not a hint, and stale snapshots. Snapshot comparison ignores delimiter-label changes. Generated snapshots are limited to 10 source lines by default; use `dz-review ref show --snapshot-lines <count>` to change the limit, or `--snapshot-lines 0` for unlimited snapshots.
 
 Use `dz-review ref snapshots [file...]` to print only snapshot blocks with a short provenance header. Add repeated `--ref <selector>` filters to keep only specific refs; selectors match the source location (`doc.md:12`), target location (`source.md:82`), or snapshot label (`rFZEOtB`). `ref snapshots` also accepts `--snapshot-lines <count>`.
 
@@ -188,6 +222,10 @@ Durable Obsidian comment:
 ```
 
 Delete review chatter that no longer has documentary value.
+
+### Checking The Syntax
+
+`critique check [file...]` reports what reads differently than it looks: an unclosed block or a timestamp that is no date (errors, exit 1), and warnings for a delimiter of another block type left unbalanced inside a block (`{?? <!-- ??}`), a closer outside any block, a former colon marker (`@me:` is text, write `@me` then a blank), a marker glued to a delimiter (`<!--@me x`, `q @me??}`: text, put a blank between them), a code fence never closed (the rest of the file is then code, so its review syntax is not read), a `%` after a marker that is no timestamp, and an invalid `ref:` target. `--strict` fails on warnings too; `--json` gives the list. `critique session done` runs the same check on the session files: errors fail the handoff, warnings are listed. Escape a delimiter meant as text (see Delimiters Inside A Message) instead of leaving a warning.
 
 ## Final Answer Checklist
 

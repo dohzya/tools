@@ -1,0 +1,16 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "cwd": "sub",
+  "args": [
+    "list",
+    "a.md",
+    "--json"
+  ],
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: reference-map paths, and the paths ids are hashed from, are relative to the project root (the Git root, else the folder of the state directory), not to the cwd. Run from sub/, list gives the ids assigned from the root and adopts their entries (map unchanged). The Deno tool hashed the cwd-relative path, so the same item got another id from sub/."
+}

@@ -1,0 +1,6 @@
+warnings.md:3:28 warning unbalanced-delimiter `<!--` has no matching `-->` in this `{??` block; escape it as `<\!--`
+warnings.md:3:48 warning dangling-closer `-->` closes no block; escape it as `--\>` if it is text
+warnings.md:5:20 warning colon-marker `@agent:` is no marker any more (the colon form was removed); write `@agent` then a blank
+warnings.md:7:17 warning invalid-marker-timestamp `@me%1VB66I0Yx` is no marker: `%` must be followed by a timestamp then a blank
+warnings.md:9:18 warning bare-marker-timestamp timestamped bare @ marker should be @me
+warnings.md:11:22 warning invalid-target invalid target: unexpected text "junk"

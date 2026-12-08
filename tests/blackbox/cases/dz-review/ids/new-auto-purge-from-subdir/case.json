@@ -1,0 +1,19 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "cwd": "sub",
+  "args": [
+    "list",
+    "a.md",
+    "--json"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1775088000"
+  },
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: the missing-file check of a map write resolves paths from the project root: run from sub/, the entry of sub/b.md (not listed by this command) stays live."
+}

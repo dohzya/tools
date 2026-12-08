@@ -1,0 +1,10 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-check",
+  "args": [
+    "check",
+    "clean.md"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-02, E3/E5/E6): critique check reports review-syntax diagnostics as file:line:col severity code message (check ok when none); errors (unclosed-block, invalid-timestamp) exit 1, warnings only with --strict. The TS had no check command."
+}

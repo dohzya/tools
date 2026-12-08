@@ -1,0 +1,15 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-continuation",
+  "args": [
+    "timestamp",
+    "doc.md",
+    "-s",
+    "-I"
+  ],
+  "normalize": [
+    "iso-ts"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-02, E8): inside <!-- --> and {?? ??} blocks a backslash before a line end continues the line: it reads as one space, so the block stays inline and its messages, summary, id and rawHash are those of the joined text. Outside them (a CommonMark hard break, CriticMarkup payloads) the backslash is kept. The TS read the backslash and the line break as message text."
+}

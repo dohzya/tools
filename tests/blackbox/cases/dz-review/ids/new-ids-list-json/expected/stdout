@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "rvw_1PnqPcOg656",
+      "file": "doc.md",
+      "lineStart": 3,
+      "lineEnd": 3,
+      "createdAt": 1767225600
+    },
+    {
+      "id": "rvw_G7HLZvke9Sf",
+      "file": "doc.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "createdAt": 1767225600,
+      "orphanedAt": 1767312000
+    }
+  ]
+}

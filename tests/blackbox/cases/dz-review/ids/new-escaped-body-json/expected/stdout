@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "rvw_FRnCHZzq8Oz",
+      "file": "escapes.md",
+      "lineStart": 3,
+      "lineEnd": 3,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@agent",
+        "body": "a --> b"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "see ??} and --\\> too"
+      },
+      "context": "@agent a --> b @me see ??} and --\\> too",
+      "suggestedAction": "reply",
+      "rawHash": "a6547048d948bbc1"
+    },
+    {
+      "id": "rvw_9jdg5vvLIWu",
+      "file": "escapes.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@me",
+        "body": "keep {>> x <<} and <!-- here"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "keep {>> x <<} and <!-- here"
+      },
+      "context": "@me keep {>> x <<} and <!-- here",
+      "suggestedAction": "reply",
+      "rawHash": "e9f95281e680c82c"
+    },
+    {
+      "id": "rvw_Gl6epVXAMOR",
+      "file": "escapes.md",
+      "lineStart": 7,
+      "lineEnd": 7,
+      "kind": "conversation",
+      "state": "open",
+      "firstMessage": {
+        "author": "@agent",
+        "body": "Which arrow?"
+      },
+      "lastMessage": {
+        "author": "@agent",
+        "body": "Which arrow?"
+      },
+      "context": "@agent Which arrow?",
+      "suggestedAction": "answer",
+      "rawHash": "63788715da18549e"
+    }
+  ]
+}

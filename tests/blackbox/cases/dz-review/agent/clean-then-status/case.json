@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-session",
+  "args": [
+    "agent",
+    "status"
+  ],
+  "behavior": "new-spec",
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "note": "New spec: once items were removed (agent apply, agent clean), the command marks their reference-map entries orphanedAt (CRITIQUE_NOW in the suite), so it writes the map where the Deno tool left it unchanged; output otherwise identical to the Deno recording."
+}

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "entries": {
+    "rvw_KQbLVjjY029": {
+      "file": "doc.md",
+      "range": {
+        "startLine": 3,
+        "endLine": 4
+      },
+      "mrfi": "~{v0;r=3:1-4:36;p=h1[1]/p[1];fh=xxh64:HEMPsFCI;hh=smh64:8ffa7099ec5e7f4d;ctx=pre:DVBVn6zm,suf:ndn5DZ3Q;doc=smh64:8ffa7099ec5e7f4d}"
+    }
+  }
+}

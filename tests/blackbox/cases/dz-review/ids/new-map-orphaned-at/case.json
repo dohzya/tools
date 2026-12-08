@@ -1,0 +1,18 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "list",
+    "doc.md",
+    "--json"
+  ],
+  "env": {
+    "CRITIQUE_NOW": "1767312000"
+  },
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: an entry no item of its file adopts any more gets orphanedAt, the date it was first found orphaned (here one day after its creation); its createdAt is kept."
+}

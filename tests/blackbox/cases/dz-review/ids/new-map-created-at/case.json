@@ -1,0 +1,15 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "list",
+    "doc.md",
+    "--json"
+  ],
+  "files": [
+    ".dz-review/reference-map.json"
+  ],
+  "keep_map_dates": true,
+  "behavior": "new-spec",
+  "note": "New spec: a reference-map entry records createdAt (unix seconds, CRITIQUE_NOW in the suite) when it is created. The Deno tool wrote no dates."
+}

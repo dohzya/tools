@@ -1,0 +1,10 @@
+# Continuation
+
+Inline. <!-- @agent%<TS> A long question \
+that goes on. @me%<TS> Short answer. -->
+
+Hard break outside a block, \
+kept as is.
+
+Change {++%<TS>|line one\
+line two++} applied as written.

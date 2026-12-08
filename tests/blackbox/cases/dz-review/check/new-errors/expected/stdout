@@ -1,0 +1,2 @@
+errors.md:3:23 error invalid-timestamp `2026-02-30T00:00:00Z` has the shape of a timestamp but is no date
+errors.md:5:14 error unclosed-block `{++` is never closed by `++}`: what follows is no review item
