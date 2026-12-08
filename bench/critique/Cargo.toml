@@ -1,0 +1,20 @@
+# Benchmarks of critique-core / critique-wasm on synthetic documents. Not a
+# member of the repository workspace (its own `[workspace]`), so
+# `task rust:validate` and CI never build it. See README.md.
+[package]
+name = "critique-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+critique-core = { path = "../../crates/critique-core" }
+critique-wasm = { path = "../../crates/critique-wasm" }
+md-manipulator = { path = "../../crates/md-manipulator" }
+serde_json = "1"
+
+[profile.release]
+# Symbols for `perf` / profilers.
+debug = true

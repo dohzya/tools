@@ -267,6 +267,13 @@ tasks:
       - task: rust:test
       - task: rust:wasm
 
+  bench:critique:
+    desc: "Native critique benchmarks on synthetic documents, sizes as arguments (not run by CI; see bench/critique/README.md)"
+    dir: bench/critique
+    cmds:
+      - mkdir -p docs
+      - cargo run --release --bin critique-bench -- --write docs {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}50 500{{end}}
+
   rust:wasm:
     desc: "Build the pure crates for wasm32 (requires: rustup target add wasm32-unknown-unknown)"
     cmds:
