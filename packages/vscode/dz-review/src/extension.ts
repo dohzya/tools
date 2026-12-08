@@ -173,6 +173,8 @@ const REVIEW_PANEL_FILTERS: ReadonlyArray<
   },
 ];
 
+const REVIEW_PANEL_REFRESH_DELAY_MS = 250;
+
 class ReviewPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private filter: ReviewPanelFilter = "unresolved";
@@ -185,6 +187,25 @@ class ReviewPanelProvider implements vscode.WebviewViewProvider {
   // to a genuinely different (non-markdown) file still clears it, since
   // that case has a defined, non-markdown activeTextEditor.
   private lastMarkdownDocument: vscode.TextDocument | undefined;
+  // `reviewItems` reads the whole document (and may write the reference
+  // map): once per keystroke is too much on large files.
+  private scheduledRefresh: ReturnType<typeof setTimeout> | undefined;
+
+  /** Refreshes once edits pause for REVIEW_PANEL_REFRESH_DELAY_MS. */
+  scheduleRefresh(): void {
+    this.cancelScheduledRefresh();
+    this.scheduledRefresh = setTimeout(() => {
+      this.scheduledRefresh = undefined;
+      void this.refresh();
+    }, REVIEW_PANEL_REFRESH_DELAY_MS);
+  }
+
+  cancelScheduledRefresh(): void {
+    if (this.scheduledRefresh !== undefined) {
+      clearTimeout(this.scheduledRefresh);
+      this.scheduledRefresh = undefined;
+    }
+  }
 
   async resolveWebviewView(view: vscode.WebviewView): Promise<void> {
     this.view = view;
@@ -201,6 +222,7 @@ class ReviewPanelProvider implements vscode.WebviewViewProvider {
   }
 
   async refresh(): Promise<void> {
+    this.cancelScheduledRefresh();
     if (!this.view) {
       return;
     }
@@ -288,6 +310,9 @@ export function activate(context: vscode.ExtensionContext): void {
   reviewModeStatusBarItem.command = "dzMdReview.cycleReviewMode";
   updateReviewModeStatus(reviewMode);
   reviewPanelProvider = new ReviewPanelProvider();
+  const panel = reviewPanelProvider;
+  // No refresh may fire after deactivation.
+  context.subscriptions.push({ dispose: () => panel.cancelScheduledRefresh() });
   void vscode.commands.executeCommand(
     "setContext",
     REVIEW_PANEL_FILTER_CONTEXT,
@@ -464,7 +489,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (event.document === editor?.document) {
         void fillReviewLineAfterNativeNewline(event, editor);
         updateConversationDecorations(editor);
-        void reviewPanelProvider?.refresh();
+        reviewPanelProvider?.scheduleRefresh();
       }
     }),
   );

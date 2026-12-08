@@ -63,6 +63,27 @@ function createHarness() {
   const webviewViewProviders = [];
   const statusBarCalls = [];
   const isolatedStateDir = createIsolatedDzReviewStateDir();
+  const documentChangeListeners = [];
+  // Fake timers for the bundle: a test runs them explicitly.
+  const timers = {
+    next: 1,
+    pending: new Map(),
+    setTimeout(callback, delay) {
+      const id = timers.next++;
+      timers.pending.set(id, { callback, delay });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.pending.delete(id);
+    },
+    runAll() {
+      const due = [...timers.pending.values()];
+      timers.pending.clear();
+      for (const { callback } of due) {
+        callback();
+      }
+    },
+  };
   const mockVscode = {
     window: {
       activeTextEditor: undefined,
@@ -135,7 +156,8 @@ function createHarness() {
           },
         };
       },
-      onDidChangeTextDocument() {
+      onDidChangeTextDocument(listener) {
+        documentChangeListeners.push(listener);
         return {};
       },
       asRelativePath(target) {
@@ -297,6 +319,8 @@ function createHarness() {
     // esbuild decodes the inlined wasm with Buffer, a global of the real
     // extension host.
     Buffer,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
   });
 
   function createEditor(text, start, end = start) {
@@ -401,7 +425,13 @@ function createHarness() {
     definitionProviders,
     executedCommandCalls,
     executedCommands,
+    fireDocumentChange(document) {
+      for (const listener of documentChangeListeners) {
+        listener({ document, contentChanges: [] });
+      }
+    },
     hoverProviders,
+    timers,
     quickPickCalls,
     resolveSetContexts() {
       for (const resolve of pendingSetContextResolutions.splice(0)) {
@@ -541,6 +571,73 @@ test("review panel webview lists review items from the active Markdown editor", 
   );
   assert.match(conversation.id, /^rvw_[0-9A-Za-z]{1,11}$/);
   assert.equal(conversation.displayId, conversation.id.slice(4, 10));
+});
+
+test("review panel refreshes after a pause in edits, decorations at once", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor(
+    "# Draft\n<!-- @agent first question -->\n",
+    { line: 0, character: 0 },
+  );
+  harness.api.activate({ subscriptions: [], extensionUri: "extension-uri" });
+  const view = harness.createWebviewView();
+  await harness.webviewViewProviders[0].provider.resolveWebviewView(view);
+  assert.match(view.webview.html, /first question/);
+  const decorated = () =>
+    [...editor.decorations.values()].reduce((n, r) => n + r.length, 0);
+  const before = decorated();
+
+  editor.document.text += "<!-- @agent second question -->\n";
+  harness.fireDocumentChange(editor.document);
+  editor.document.text += "<!-- @agent third question -->\n";
+  harness.fireDocumentChange(editor.document);
+
+  assert.ok(decorated() > before);
+  assert.doesNotMatch(view.webview.html, /second question/);
+  // The second edit replaced the refresh the first one scheduled.
+  const pending = [...harness.timers.pending.values()];
+  assert.equal(pending.length, 1);
+  assert.ok(pending[0].delay >= 200 && pending[0].delay <= 300);
+
+  harness.timers.runAll();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(view.webview.html, /third question/);
+});
+
+test("review panel refreshes at once on an editor switch and drops a pending refresh", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor(
+    "# Draft\n<!-- @agent first question -->\n",
+    { line: 0, character: 0 },
+  );
+  harness.api.activate({ subscriptions: [], extensionUri: "extension-uri" });
+  const view = harness.createWebviewView();
+  await harness.webviewViewProviders[0].provider.resolveWebviewView(view);
+
+  editor.document.text += "<!-- @agent second question -->\n";
+  harness.fireDocumentChange(editor.document);
+  await harness.webviewViewProviders[0].provider.refresh();
+
+  assert.match(view.webview.html, /second question/);
+  assert.equal(harness.timers.pending.size, 0);
+});
+
+test("review panel drops a pending refresh when the extension is disposed", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor("# Draft\n", { line: 0, character: 0 });
+  const subscriptions = [];
+  harness.api.activate({ subscriptions, extensionUri: "extension-uri" });
+  await harness.webviewViewProviders[0].provider.resolveWebviewView(
+    harness.createWebviewView(),
+  );
+
+  harness.fireDocumentChange(editor.document);
+  assert.equal(harness.timers.pending.size, 1);
+  for (const subscription of subscriptions) {
+    subscription.dispose?.();
+  }
+
+  assert.equal(harness.timers.pending.size, 0);
 });
 
 test("review panel lists a {?? ??} without roles as a discussion, like the CLI", async () => {
