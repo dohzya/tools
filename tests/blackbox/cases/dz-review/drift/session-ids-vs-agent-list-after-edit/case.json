@@ -9,5 +9,5 @@
     ".dz-review/reference-map.json"
   ],
   "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md): ids keep following their item when lines are inserted above (the Deno fast path matched by line range only and swapped ids between items)."
+  "note": "New spec (docs/specs/critique.md): ids keep following their item when lines are inserted above (the Deno fast path matched by line range only and swapped ids between items). Since the same-text pass, an entry whose item only moved stores the item's own lines, not the section a fallback resolution gave (multi-line conversation)."
 }

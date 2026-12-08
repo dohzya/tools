@@ -4,7 +4,10 @@
 //! recomputed from content and change with every edit of the anchor).
 //!
 //! Pure: the host reads and writes the file; this module only transforms the
-//! parsed map. Three passes, cheapest first (same as the TS tool):
+//! parsed map. Passes, cheapest first (1 to 3 as in the TS tool):
+//! 0. same text on shifted lines (the stored `fh` of an entry equals the
+//!    `fh` of an item's lines elsewhere): adopt it without resolving
+//!    (`shifted_pairs`);
 //! 1. same `{lineStart, lineEnd}` as a stored entry of the file: adopt it;
 //! 2. resolve the stored MRFI against the current document and adopt the
 //!    first `exact`/`confident` resolution overlapping the item's lines;
@@ -20,7 +23,7 @@ use crate::ids::{self, assign_stable_ids_avoiding};
 use crate::scan::Annotation;
 use md_manipulator::mrfi::{
     Format, GenerateOptions, MrfiDoc, Profile, ResolveOptions, SourceRange, Status, Target,
-    generate, rank, resolve,
+    generate, parse_reference, rank, resolve, xxh64_prefix,
 };
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -218,13 +221,55 @@ pub fn assign_persistent_ids(
     }
     let mut results: Vec<Option<String>> = vec![None; items.len()];
     let mut consumed: HashSet<String> = HashSet::new();
+    // Whether an entry was rewritten: the map must then be persisted.
+    let mut changed = false;
+    let doc = MrfiDoc::new(content);
+    // Reference of an item's lines: the pass-2 target and the locator an
+    // adopted or minted entry stores.
+    let mut item_refs: HashMap<usize, String> = HashMap::new();
+    let mut item_ref = |i: usize| -> String {
+        item_refs
+            .entry(i)
+            .or_insert_with(|| {
+                debug_reference(&doc, items[i].line_start as i64, items[i].line_end as i64)
+            })
+            .clone()
+    };
+
+    // Pass 0: same text on shifted lines, adopted without resolving
+    // (`shifted_pairs`).
+    if !ids_for_file.is_empty() {
+        let file_entries: Vec<(&String, &Entry)> = ids_for_file
+            .iter()
+            .map(|id| (id, &entries.0[index[id]].1))
+            .collect();
+        let pairs: Vec<(usize, String)> = shifted_pairs(&doc, items, &file_entries)
+            .into_iter()
+            .map(|(i, k)| (i, file_entries[k].0.clone()))
+            .collect();
+        for (i, id) in pairs {
+            let pos = index[&id];
+            entries.0[pos].1 = Entry {
+                created_at: entries.0[pos].1.created_at,
+                orphaned_at: None,
+                file: normalized.clone(),
+                range: LineRange {
+                    start_line: items[i].line_start as i64,
+                    end_line: items[i].line_end as i64,
+                },
+                mrfi: item_ref(i),
+            };
+            consumed.insert(id.clone());
+            results[i] = Some(id);
+            changed = true;
+        }
+    }
 
     // Pass 1: exact range match. The TS adopts any entry with the same range,
     // so inserting lines above made items swap ids (an item took the id of
     // the one that used to sit on its lines). Here an entry whose locator
-    // still resolves with confidence to a place *not overlapping* the item is skipped; the
-    // document is only parsed (lazily) when a range matches.
-    let mut doc_cache: Option<MrfiDoc> = None;
+    // still resolves with confidence to a place *not overlapping* the item
+    // is skipped.
     // Where each stored locator resolves with confidence, by id. Resolving
     // does not depend on the item, so each locator is resolved once for
     // both passes.
@@ -247,6 +292,9 @@ pub fn assign_persistent_ids(
             .push(id);
     }
     for (i, item) in items.iter().enumerate() {
+        if results[i].is_some() {
+            continue;
+        }
         let (s, e) = (item.line_start as i64, item.line_end as i64);
         let Some(candidates) = by_range.get(&(s, e)) else {
             continue;
@@ -255,10 +303,9 @@ pub fn assign_persistent_ids(
             .iter()
             .filter(|id| !consumed.contains(**id))
             .find(|id| {
-                let doc = doc_cache.get_or_insert_with(|| MrfiDoc::new(content));
                 let at = resolved
                     .entry((**id).clone())
-                    .or_insert_with(|| resolve_entry(doc, &entries.0[index[**id]].1.mrfi));
+                    .or_insert_with(|| resolve_entry(&doc, &entries.0[index[**id]].1.mrfi));
                 // A coarser resolution (the whole section) still covers the item.
                 at.is_none_or(|(rs, re)| rs <= e && re >= s)
             });
@@ -273,25 +320,12 @@ pub fn assign_persistent_ids(
             now.is_some_and(|t| mark_orphans(&mut entries, &index, &ids_for_file, &consumed, t));
         return Assigned {
             ids: results.into_iter().flatten().collect(),
-            write: marked.then(|| ReferenceMap {
+            write: (changed || marked).then(|| ReferenceMap {
                 version: map.version.clone(),
                 entries,
             }),
         };
     }
-
-    let doc = doc_cache.unwrap_or_else(|| MrfiDoc::new(content));
-    // Reference of each unresolved item's lines: the pass-2 target and the
-    // locator pass 3 stores.
-    let mut item_refs: HashMap<usize, String> = HashMap::new();
-    let mut item_ref = |i: usize| -> String {
-        item_refs
-            .entry(i)
-            .or_insert_with(|| {
-                debug_reference(&doc, items[i].line_start as i64, items[i].line_end as i64)
-            })
-            .clone()
-    };
 
     // Pass 2: resolve stored locators against the current document, closest
     // first. The target is a real reference of the item's current lines, so
@@ -390,6 +424,110 @@ pub fn assign_persistent_ids(
             entries,
         }),
     }
+}
+
+/// `fh` prefix of a stored locator, when it is the `xxh64` one items are
+/// compared with.
+fn stored_fh(mrfi: &str) -> Option<String> {
+    parse_reference(mrfi)
+        .ok()
+        .flatten()?
+        .exact_hash
+        .filter(|h| h.algorithm == "xxh64")
+        .map(|h| h.prefix)
+}
+
+/// Pass 0, same text on shifted lines: pairs items with the `entries` (of
+/// their file, map order) whose stored `fh` equals the `fh` of the item's
+/// full lines, before any locator is resolved. A moved locator makes the
+/// resolver scan the whole document, so inserting a line above many items
+/// cost minutes.
+///
+/// A text qualifies when all the items showing it sit on one line range and
+/// all the entries storing it on one stored range with as many lines, as
+/// many entries as items (one, or the items sharing those lines, paired in
+/// order like pass 1), and no entry of it is in place (at the lines of an
+/// item with that text: pass 1 keeps those). Of these pairs, by item order,
+/// only the longest run whose stored positions increase is kept; the other
+/// items go through passes 1 to 3. Returns (item index, entry index) pairs.
+fn shifted_pairs(
+    doc: &MrfiDoc,
+    items: &[Annotation],
+    entries: &[(&String, &Entry)],
+) -> Vec<(usize, usize)> {
+    let lines = |a: &Annotation| (a.line_start as i64, a.line_end as i64);
+    let item_fh: Vec<String> = items
+        .iter()
+        .map(|a| {
+            let (s, e) = lines(a);
+            xxh64_prefix(&doc.range_text(&full_line_range(doc, s, e)), 8)
+        })
+        .collect();
+    let entry_fh: Vec<Option<String>> = entries.iter().map(|(_, e)| stored_fh(&e.mrfi)).collect();
+    let mut items_by_text: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut texts: Vec<&str> = Vec::new();
+    for (i, fh) in item_fh.iter().enumerate() {
+        let group = items_by_text.entry(fh).or_default();
+        if group.is_empty() {
+            texts.push(fh);
+        }
+        group.push(i);
+    }
+    let mut entries_by_text: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (k, fh) in entry_fh.iter().enumerate() {
+        if let Some(fh) = fh {
+            entries_by_text.entry(fh).or_default().push(k);
+        }
+    }
+    let stored = |k: usize| {
+        let r = entries[k].1.range;
+        (r.start_line, r.end_line)
+    };
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for text in texts {
+        let group = &items_by_text[text];
+        let Some(found) = entries_by_text.get(text) else {
+            continue;
+        };
+        let (s, e) = lines(&items[group[0]]);
+        let (rs, re) = stored(found[0]);
+        let one_place = group.iter().all(|&i| lines(&items[i]) == (s, e))
+            && found.iter().all(|&k| stored(k) == (rs, re));
+        if one_place && found.len() == group.len() && re - rs == e - s && (rs, re) != (s, e) {
+            pairs.extend(group.iter().copied().zip(found.iter().copied()));
+        }
+    }
+    pairs.sort_unstable();
+    let keys: Vec<(i64, usize)> = pairs.iter().map(|&(_, k)| (stored(k).0, k)).collect();
+    longest_increasing(&keys)
+        .into_iter()
+        .map(|p| pairs[p])
+        .collect()
+}
+
+/// Indices of a longest strictly increasing subsequence of `keys` (patience
+/// sorting; deterministic: of equally long runs, the one ending on the
+/// smallest keys).
+fn longest_increasing<K: Ord>(keys: &[K]) -> Vec<usize> {
+    let mut tails: Vec<usize> = Vec::new();
+    let mut previous: Vec<Option<usize>> = vec![None; keys.len()];
+    for (i, key) in keys.iter().enumerate() {
+        let at = tails.partition_point(|&t| keys[t] < *key);
+        previous[i] = at.checked_sub(1).map(|p| tails[p]);
+        if at == tails.len() {
+            tails.push(i);
+        } else {
+            tails[at] = i;
+        }
+    }
+    let mut run = Vec::with_capacity(tails.len());
+    let mut at = tails.last().copied();
+    while let Some(i) = at {
+        run.push(i);
+        at = previous[i];
+    }
+    run.reverse();
+    run
 }
 
 /// Marks the entries `file_ids` not in `adopted` as orphaned since `now`
@@ -540,6 +678,106 @@ mod tests {
         assert_eq!(&got.ids[..2], &first.ids[..]);
         assert_eq!(got.ids.len(), 3);
         assert!(got.ids[2] != got.ids[0] && got.ids[2] != got.ids[1]);
+    }
+
+    const FOUR: &str =
+        "# T\n\nfirst {>> a <<}\n\nsecond {>> b <<}\n\nthird {>> c <<}\n\nfourth {>> d <<}\n";
+
+    /// Pass-0 pairs of `content` against `map`, as (item index, entry id).
+    fn shifted(content: &str, map: &ReferenceMap) -> Vec<(usize, String)> {
+        let doc = MrfiDoc::new(content);
+        let entries: Vec<(&String, &Entry)> = map.entries.0.iter().map(|(k, e)| (k, e)).collect();
+        shifted_pairs(&doc, &collect_annotations(content), &entries)
+            .into_iter()
+            .map(|(i, e)| (i, entries[e].0.clone()))
+            .collect()
+    }
+
+    fn numbered(ids: &[String], which: &[usize]) -> Vec<(usize, String)> {
+        which.iter().map(|&i| (i, ids[i].clone())).collect()
+    }
+
+    #[test]
+    fn pass_zero_pairs_items_shifted_by_an_insertion() {
+        let first = assign(FOUR, &ReferenceMap::default());
+        let map = first.write.unwrap();
+        // Two lines: every item now sits on the lines stored for the next one.
+        let edited = FOUR.replace("first", "intro\n\nfirst");
+        assert_eq!(shifted(&edited, &map), numbered(&first.ids, &[0, 1, 2, 3]));
+        let moved = assign(&edited, &map);
+        assert_eq!(moved.ids, first.ids);
+        let written = moved.write.expect("moved entries must be persisted");
+        let starts: Vec<i64> = written
+            .entries
+            .0
+            .iter()
+            .map(|(_, e)| e.range.start_line)
+            .collect();
+        assert_eq!(starts, [5, 7, 9, 11]);
+        assert_eq!(assign(&edited, &written).write, None);
+    }
+
+    #[test]
+    fn pass_zero_leaves_items_in_place_to_pass_one() {
+        let map = assign(FOUR, &ReferenceMap::default()).write.unwrap();
+        assert_eq!(shifted(FOUR, &map), []);
+        // Shifted below an insertion, in place above it.
+        let edited = FOUR.replace("third", "intro\n\nthird");
+        let ids = assign(FOUR, &map).ids;
+        assert_eq!(shifted(&edited, &map), numbered(&ids, &[2, 3]));
+    }
+
+    #[test]
+    fn pass_zero_skips_duplicated_text() {
+        let content = FOUR.replace("second {>> b <<}", "first {>> a <<}");
+        let first = assign(&content, &ReferenceMap::default());
+        let map = first.write.unwrap();
+        let edited = content.replace("# T\n", "# T\n\nintro\n");
+        assert_eq!(shifted(&edited, &map), numbered(&first.ids, &[2, 3]));
+        assert_eq!(assign(&edited, &map).ids, first.ids);
+    }
+
+    #[test]
+    fn pass_zero_keeps_the_longest_order_preserving_subset() {
+        let first = assign(FOUR, &ReferenceMap::default());
+        let map = first.write.unwrap();
+        // `first` moved to the end: b, c, d keep their order, a breaks it.
+        let edited = format!(
+            "{}\nfirst {{>> a <<}}\n",
+            FOUR.replace("first {>> a <<}\n\n", "")
+        );
+        let ids = &first.ids;
+        assert_eq!(
+            shifted(&edited, &map),
+            [
+                (0, ids[1].clone()),
+                (1, ids[2].clone()),
+                (2, ids[3].clone())
+            ]
+        );
+        // The full resolver still finds `a`.
+        assert_eq!(
+            assign(&edited, &map).ids,
+            [&ids[1], &ids[2], &ids[3], &ids[0]].map(String::clone)
+        );
+    }
+
+    #[test]
+    fn pass_zero_pairs_the_items_sharing_lines_in_order() {
+        let content = "# T\n\nx {>> a <<} y {>> b <<}\n\nthird {>> c <<}\n";
+        let first = assign(content, &ReferenceMap::default());
+        let map = first.write.unwrap();
+        let edited = content.replace("# T\n", "# T\n\nintro\n");
+        assert_eq!(shifted(&edited, &map), numbered(&first.ids, &[0, 1, 2]));
+        assert_eq!(assign(&edited, &map).ids, first.ids);
+    }
+
+    #[test]
+    fn pass_zero_requires_the_same_line_count() {
+        // Same normalized text (whitespace collapses), not the same lines.
+        let content = "# T\n\nfirst {>> a\nb <<}\n";
+        let map = assign(content, &ReferenceMap::default()).write.unwrap();
+        assert_eq!(shifted("# T\n\nintro\n\nfirst {>> a b <<}\n", &map), []);
     }
 
     fn stale_entry(file: &str, mrfi: String) -> Entry {
