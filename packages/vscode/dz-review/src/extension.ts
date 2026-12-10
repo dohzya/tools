@@ -2562,11 +2562,14 @@ type ConversationDecoration =
   | "ok"
   | "gutter";
 
-const ROLE_DECORATIONS = {
-  "@agent": "agent",
-  "@me": "me",
-  "@": "quick",
-} as const;
+/** `start, end` pairs as ranges. */
+function spans(flat: number[]): critique.Span[] {
+  const out: critique.Span[] = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) {
+    out.push({ start: flat[i], end: flat[i + 1] });
+  }
+  return out;
+}
 
 /**
  * UTF-16 ranges of `text` under each conversation decoration, from the core
@@ -2575,36 +2578,20 @@ const ROLE_DECORATIONS = {
 function getConversationDecorations(
   text: string,
 ): Record<ConversationDecoration, critique.Span[]> {
-  const decorations: Record<ConversationDecoration, critique.Span[]> = {
-    open: [],
-    wip: [],
-    handled: [],
-    resolved: [],
-    delimiter: [],
-    agent: [],
-    me: [],
-    quick: [],
-    timestamp: [],
-    ok: [],
-    gutter: [],
+  const d = critique.decorations(text);
+  return {
+    open: spans(d.open),
+    wip: spans(d.wip),
+    handled: spans(d.handled),
+    resolved: spans(d.resolved),
+    delimiter: spans(d.delimiters),
+    agent: spans(d.agent),
+    me: spans(d.me),
+    quick: spans(d.quick),
+    timestamp: spans(d.stamps),
+    ok: spans(d.oks),
+    gutter: d.starts.map((start) => ({ start, end: start })),
   };
-  const { conversations = [] } = critique.layout(text, { annotations: false });
-  for (const conversation of conversations) {
-    if (conversation.content.start < conversation.content.end) {
-      decorations[conversation.state].push(conversation.content);
-    }
-    decorations.delimiter.push(conversation.open, conversation.close);
-    decorations.gutter.push({
-      start: conversation.start,
-      end: conversation.start,
-    });
-    for (const { author, spans } of conversation.messages) {
-      decorations[ROLE_DECORATIONS[author]].push(spans.role);
-      spans.stamp && decorations.timestamp.push(spans.stamp);
-      spans.ok && decorations.ok.push(spans.ok);
-    }
-  }
-  return decorations;
 }
 
 function updateConversationDecorations(

@@ -159,6 +159,72 @@ pub fn layout(text: &str, options: LayoutOptions) -> Layout {
     }
 }
 
+/// The ranges an editor colours in the conversations of a document, by what
+/// they show (the style is the editor's).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Decorations {
+    /// Content of the open conversations (non-empty only, as all four).
+    pub open: Vec<Span>,
+    /// Content of the WIP conversations.
+    pub wip: Vec<Span>,
+    /// Content of the handled conversations.
+    pub handled: Vec<Span>,
+    /// Content of the resolved conversations.
+    pub resolved: Vec<Span>,
+    /// Openers and closers.
+    pub delimiters: Vec<Span>,
+    /// `@agent` markers, without their `%timestamp`.
+    pub agent: Vec<Span>,
+    /// `@me` markers, without their `%timestamp`.
+    pub me: Vec<Span>,
+    /// `@` markers, without their `%timestamp`.
+    pub quick: Vec<Span>,
+    /// The `%timestamp` of the markers.
+    pub stamps: Vec<Span>,
+    /// The `ok` that resolves a conversation.
+    pub oks: Vec<Span>,
+    /// Start of each conversation.
+    pub starts: Vec<usize>,
+}
+
+/// [`Decorations`] of `text`, from its [`layout`].
+pub fn decorations(text: &str) -> Decorations {
+    let mut d = Decorations::default();
+    let conversations = layout(
+        text,
+        LayoutOptions {
+            conversations: true,
+            annotations: false,
+        },
+    )
+    .conversations
+    .unwrap_or_default();
+    for c in conversations {
+        if c.content.start < c.content.end {
+            match c.status {
+                Status::Open => &mut d.open,
+                Status::Wip => &mut d.wip,
+                Status::Handled => &mut d.handled,
+                Status::Resolved => &mut d.resolved,
+            }
+            .push(c.content);
+        }
+        d.delimiters.extend([c.open, c.close]);
+        d.starts.push(c.span.start);
+        for m in c.messages {
+            match m.role {
+                Marker::Agent => &mut d.agent,
+                Marker::Me => &mut d.me,
+                Marker::Quick => &mut d.quick,
+            }
+            .push(m.spans.role);
+            d.stamps.extend(m.spans.stamp);
+            d.oks.extend(m.spans.ok);
+        }
+    }
+    d
+}
+
 fn conversation(text: &str, a: &Annotation) -> ConversationLayout {
     let raw = a.raw.as_str();
     let syntax = Syntax::of_block(raw).unwrap_or(Syntax::Html);
@@ -516,5 +582,29 @@ mod tests {
         );
         assert_eq!((none.conversations, none.annotations), (None, None));
         assert!(layout(text, CONVERSATIONS).annotations.is_none());
+    }
+
+    #[test]
+    fn decorations_group_the_layout_spans_by_what_they_colour() {
+        let text = "<!-- @agent%1VB66I0Y open -->\n{?? @agent q @me ??} x\n\
+<!-- @agent q @me a -->\n<!--\n@agent q\n@ ok\n-->\n{>> not a conversation <<}\n";
+        let d = decorations(text);
+        let all = |spans: &[Span]| spans.iter().map(|&s| at(text, s)).collect::<Vec<_>>();
+        assert_eq!(all(&d.open), ["@agent%1VB66I0Y open "]);
+        assert_eq!(all(&d.wip), ["@agent q @me "]);
+        assert_eq!(all(&d.handled), ["@agent q @me a "]);
+        assert_eq!(all(&d.resolved), ["@agent q\n@ ok\n"]);
+        assert_eq!(
+            all(&d.delimiters),
+            ["<!--", "-->", "{??", "??}", "<!--", "-->", "<!--", "-->"]
+        );
+        assert_eq!(all(&d.agent), ["@agent"; 4]);
+        assert_eq!(all(&d.me), ["@me", "@me"]);
+        assert_eq!(all(&d.quick), ["@"]);
+        assert_eq!(all(&d.stamps), ["%1VB66I0Y"]);
+        assert_eq!(all(&d.oks), ["ok"]);
+        let starts: Vec<_> = conversations(text).iter().map(|c| c.span.start).collect();
+        assert_eq!(d.starts, starts);
+        assert_eq!(d.starts.len(), 4);
     }
 }

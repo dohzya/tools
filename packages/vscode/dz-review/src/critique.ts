@@ -1,6 +1,7 @@
 import { z } from "zod/mini";
 import {
   convertTimestamps as convertTimestampsWasm,
+  decorations as decorationsJson,
   encodeTimestamp as encodeTimestampWasm,
   initSync,
   layout as layoutJson,
@@ -281,4 +282,38 @@ export function layout(
   return layoutSchema.parse(
     JSON.parse(layoutJson(text, options.conversations, options.annotations)),
   );
+}
+
+const offsetsSchema = z.array(z.number());
+
+const decorationsSchema = z.object({
+  open: offsetsSchema,
+  wip: offsetsSchema,
+  handled: offsetsSchema,
+  resolved: offsetsSchema,
+  delimiters: offsetsSchema,
+  agent: offsetsSchema,
+  me: offsetsSchema,
+  quick: offsetsSchema,
+  stamps: offsetsSchema,
+  oks: offsetsSchema,
+  starts: offsetsSchema,
+});
+
+/**
+ * What to colour in the conversations of a document, per kind a flat array
+ * of UTF-16 `start, end` pairs: the content of each conversation by state
+ * (non-empty only), the `delimiters`, the role of each marker by author
+ * (`quick` is `@`), the `stamps` (`%` and the value) and the `oks` that
+ * resolve a conversation; `starts` holds one offset per conversation.
+ */
+export type Decorations = z.infer<typeof decorationsSchema>;
+
+/**
+ * Decoration ranges of `text`: the conversation part of `layout`, flat, as
+ * every keystroke needs it.
+ */
+export function decorations(text: string): Decorations {
+  ensureInitialized();
+  return decorationsSchema.parse(JSON.parse(decorationsJson(text)));
 }

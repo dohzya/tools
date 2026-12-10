@@ -346,3 +346,34 @@ test("critique wasm lays out every review item for navigation", () => {
     undefined,
   );
 });
+
+test("critique wasm gives the decoration ranges as flat UTF-16 pairs", () => {
+  const text = "😀 <!-- @agent%1VB66I0Y é\n@me ok -->\n{?? @ ??}\n";
+  const decorations = loadCritique().decorations(text);
+  const texts = (flat) =>
+    Array.from(
+      { length: flat.length / 2 },
+      (_, i) => text.slice(flat[2 * i], flat[2 * i + 1]),
+    );
+
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(decorations).filter(([name]) => name !== "starts").map((
+        [name, flat],
+      ) => [name, texts(flat)]),
+    ),
+    {
+      open: [],
+      wip: ["@ "],
+      handled: [],
+      resolved: ["@agent%1VB66I0Y é\n@me ok "],
+      delimiters: ["<!--", "-->", "{??", "??}"],
+      agent: ["@agent"],
+      me: ["@me"],
+      quick: ["@"],
+      stamps: ["%1VB66I0Y"],
+      oks: ["ok"],
+    },
+  );
+  assert.deepEqual(Array.from(decorations.starts), [3, 37]);
+});

@@ -80,7 +80,7 @@ fn main() {
         args.iter().map(|a| a.parse().unwrap()).collect()
     };
     println!(
-        "n\tchars\titems\tcollect\tconvs\tids\tlayout_core\tlayout_json\titems_nomap\titems_map\titems_shifted"
+        "n\tchars\titems\tcollect\tconvs\tids\tlayout_core\tlayout_json\tdecorations_json\titems_nomap\titems_map\titems_shifted"
     );
     for n in sizes {
         let text = doc(n);
@@ -98,6 +98,7 @@ fn main() {
         };
         let layout_core = time(reps, || layout::layout(&text, both));
         let layout_json = time(reps, || critique_wasm::layout_json(&text, both));
+        let decorations_json = time(reps, || critique_wasm::decorations_json(&text));
         let only = std::env::var("ONLY").unwrap_or_default();
         let (mut nomap, mut withmap, mut shifted_t) =
             (Duration::ZERO, Duration::ZERO, Duration::ZERO);
@@ -122,7 +123,7 @@ fn main() {
             }
         }
         println!(
-            "{n}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{n}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             text.len(),
             anns.len(),
             ms(collect),
@@ -130,6 +131,7 @@ fn main() {
             ms(ids),
             ms(layout_core),
             ms(layout_json),
+            ms(decorations_json),
             ms(nomap),
             ms(withmap),
             ms(shifted_t)

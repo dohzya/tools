@@ -3,7 +3,8 @@
 // out/extension.js) with what the `critique` CLI prints, over a corpus of
 // Markdown files: review items (ids, short ids, kind, state, lines,
 // messages), the reference map, references, timestamp conversion, and the
-// layout (items and conversations: kind, state, lines).
+// layout (items and conversations: kind, state, lines) and the decorations
+// (the layout regrouped).
 //
 // Usage: node test/cli-parity.js [file-or-dir...]
 //   CRITIQUE_BIN  critique binary (default: <repo>/target/debug/critique)
@@ -238,6 +239,40 @@ function compareLayout(report, rel, text, cli, critique) {
     conversations.flatMap((c) => c.messages.map((m) => m.line)),
   );
   report.conversations += conversations.length;
+  compareDecorations(report, rel, critique.decorations(text), conversations);
+}
+
+// The flat decorations call is the layout's conversations regrouped: same
+// ranges, nothing scanned differently.
+function compareDecorations(report, rel, decorations, conversations) {
+  const expected = {
+    open: [],
+    wip: [],
+    handled: [],
+    resolved: [],
+    delimiters: [],
+    agent: [],
+    me: [],
+    quick: [],
+    stamps: [],
+    oks: [],
+    starts: [],
+  };
+  const roles = { "@agent": "agent", "@me": "me", "@": "quick" };
+  const pair = (s) => [s.start, s.end];
+  for (const c of conversations) {
+    if (c.content.start < c.content.end) {
+      expected[c.state].push(...pair(c.content));
+    }
+    expected.delimiters.push(...pair(c.open), ...pair(c.close));
+    expected.starts.push(c.start);
+    for (const { author, spans } of c.messages) {
+      expected[roles[author]].push(...pair(spans.role));
+      if (spans.stamp) expected.stamps.push(...pair(spans.stamp));
+      if (spans.ok) expected.oks.push(...pair(spans.ok));
+    }
+  }
+  same(report, rel, "decorations", expected, decorations);
 }
 
 function compareRefs(report, rel, cwd, file, text, critique) {

@@ -496,6 +496,56 @@ pub fn layout_js(text: &str, conversations: Option<bool>, annotations: Option<bo
     )
 }
 
+#[derive(Serialize)]
+struct DecorationsView {
+    open: Vec<usize>,
+    wip: Vec<usize>,
+    handled: Vec<usize>,
+    resolved: Vec<usize>,
+    delimiters: Vec<usize>,
+    agent: Vec<usize>,
+    me: Vec<usize>,
+    quick: Vec<usize>,
+    stamps: Vec<usize>,
+    oks: Vec<usize>,
+    starts: Vec<usize>,
+}
+
+/// [`layout::decorations`] of `text` as JSON: per kind a flat array of
+/// UTF-16 `start, end` pairs (`starts`: one offset per conversation). Flat
+/// numbers keep parsing and validation cheap on every keystroke, where the
+/// whole [`layout_json`] costs several times the scan.
+pub fn decorations_json(text: &str) -> String {
+    let index = Utf16Index::new(text);
+    let d = layout::decorations(text);
+    let flat = |spans: Vec<Span>| -> Vec<usize> {
+        spans
+            .into_iter()
+            .flat_map(|s| [index.at(s.start), index.at(s.end)])
+            .collect()
+    };
+    let view = DecorationsView {
+        starts: d.starts.iter().map(|&s| index.at(s)).collect(),
+        open: flat(d.open),
+        wip: flat(d.wip),
+        handled: flat(d.handled),
+        resolved: flat(d.resolved),
+        delimiters: flat(d.delimiters),
+        agent: flat(d.agent),
+        me: flat(d.me),
+        quick: flat(d.quick),
+        stamps: flat(d.stamps),
+        oks: flat(d.oks),
+    };
+    serde_json::to_string(&view).unwrap_or_else(|_| "{}".into())
+}
+
+/// JS entry point of [`decorations_json`].
+#[wasm_bindgen(js_name = decorations)]
+pub fn decorations_js(text: &str) -> String {
+    decorations_json(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1116,5 +1166,34 @@ mod spans_tests {
         assert_eq!(only(true, false), (true, false));
         assert_eq!(only(false, true), (false, true));
         assert_eq!(only(false, false), (false, false));
+    }
+
+    #[test]
+    fn decorations_are_flat_utf16_pairs_per_kind() {
+        let text = "😀 <!-- @agent%1VB66I0Y 🙂 q\n@me ok -->\n{?? @ ??}\n";
+        let out = parse(&decorations_json(text));
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let texts = |key: &str| -> Vec<String> {
+            let flat: Vec<usize> = out[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as usize)
+                .collect();
+            flat.chunks(2)
+                .map(|p| String::from_utf16(&units[p[0]..p[1]]).unwrap())
+                .collect()
+        };
+        assert_eq!(texts("resolved"), ["@agent%1VB66I0Y 🙂 q\n@me ok "]);
+        assert_eq!(texts("wip"), ["@ "]);
+        assert!(texts("open").is_empty() && texts("handled").is_empty());
+        assert_eq!(texts("delimiters"), ["<!--", "-->", "{??", "??}"]);
+        assert_eq!(
+            (texts("agent"), texts("me"), texts("quick")),
+            (vec!["@agent".into()], vec!["@me".into()], vec!["@".into()])
+        );
+        assert_eq!(texts("stamps"), ["%1VB66I0Y"]);
+        assert_eq!(texts("oks"), ["ok"]);
+        assert_eq!(out["starts"], serde_json::json!([3, 40]));
     }
 }

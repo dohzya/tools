@@ -29,6 +29,17 @@ console.log(
   best(20, () => t.critique.layout(text, { annotations: false })),
 );
 console.log("wrapper layout(both)", best(20, () => t.critique.layout(text)));
+// What a keystroke costs: the decoration ranges of the active editor, and
+// the diagnostics of the document (builds without them print nothing).
+console.log(
+  "getConversationDecorations",
+  best(20, () => t.getConversationDecorations(text)),
+);
+for (const name of ["decorations", "diagnostics"]) {
+  if (t.critique[name]) {
+    console.log(`wrapper ${name}`, best(20, () => t.critique[name](text)));
+  }
+}
 const mapFile = doc.replace(/doc-(\d+)\.md$/, "map-$1.json");
 if (fs.existsSync(mapFile) && process.env.ITEMS !== "0") {
   const map = fs.readFileSync(mapFile, "utf8");
