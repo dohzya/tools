@@ -1,5 +1,8 @@
 //! Text edits on review items: apply/cancel annotations, human and agent
-//! replies, deletion. They return new text; the host writes it.
+//! replies, deletion. The string functions return new text; the edit
+//! requests ([`resolve`]) return [`TextEdit`]s, which an editor applies
+//! without replacing the whole document. Both are id-free: they never read
+//! or write the reference map.
 
 use crate::escape;
 use crate::scan::{self, Kind, Syntax};
@@ -81,6 +84,79 @@ pub fn replacement(raw: &str, action: &Action) -> String {
         }
         None => raw.to_string(),
     }
+}
+
+/// A replacement of the bytes `[start, end)` of a text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextEdit {
+    /// Byte offset of the first replaced byte.
+    pub start: usize,
+    /// Byte offset after the last replaced byte.
+    pub end: usize,
+    /// Replacement.
+    pub text: String,
+}
+
+/// What an edit request changes: non-overlapping edits in document order,
+/// and where the cursor goes in the edited text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    /// Edits, offsets in the text before any of them.
+    pub edits: Vec<TextEdit>,
+    /// Byte offset in the text after the edits.
+    pub cursor: Option<usize>,
+}
+
+/// Accepting or rejecting a review item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolution {
+    /// [`Action::Apply`].
+    Apply,
+    /// [`Action::Cancel`].
+    Cancel,
+}
+
+/// Applies or cancels the review item holding byte offset `at` (its end
+/// included), as the CLI `review` keys `a` and `x` do: a CriticMarkup
+/// change gives its payload as written, a conversation nothing. At a
+/// boundary shared by two items, the one starting at `at` wins. `None`
+/// when no item holds `at` (Markdown code holds none).
+pub fn resolve(text: &str, at: usize, resolution: Resolution) -> Option<Edit> {
+    let items = scan::collect_annotations(text);
+    // Items never overlap: the first one ending at or after `at` holds it,
+    // unless it ends exactly there and the next one starts there.
+    let k = items.partition_point(|a| a.end < at);
+    let item = match (items.get(k), items.get(k + 1)) {
+        (Some(a), Some(b)) if a.end == at && b.start == at => b,
+        (Some(a), _) if a.start <= at => a,
+        _ => return None,
+    };
+    let action = match resolution {
+        Resolution::Apply => Action::Apply,
+        Resolution::Cancel => Action::Cancel,
+    };
+    let text = replacement(&item.raw, &action);
+    Some(Edit {
+        cursor: Some(item.start + text.len()),
+        edits: vec![TextEdit {
+            start: item.start,
+            end: item.end,
+            text,
+        }],
+    })
+}
+
+/// `text` with `edits` (non-overlapping, in document order) applied.
+pub fn apply_edits(text: &str, edits: &[TextEdit]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for e in edits {
+        out.push_str(&text[from..e.start]);
+        out.push_str(&e.text);
+        from = e.end;
+    }
+    out.push_str(&text[from..]);
+    out
 }
 
 /// `text` with `[start, end)` replaced.
@@ -373,6 +449,137 @@ mod tests {
                 "eol {e:?}"
             );
         }
+    }
+
+    fn resolved(text: &str, at: usize, resolution: Resolution) -> Option<String> {
+        resolve(text, at, resolution).map(|e| apply_edits(text, &e.edits))
+    }
+
+    #[test]
+    fn resolve_applies_or_cancels_the_item_at_an_offset() {
+        let cases = [
+            ("{++bla++}", "bla", ""),
+            ("{++%1WzvP91W|bla++}", "bla", ""),
+            ("{--bla--}", "", "bla"),
+            ("{--%2026-06-16T17:35:35+0200|bla--}", "", "bla"),
+            ("{==%1WzvP91W|bla==}", "bla", "bla"),
+            ("{>>%1WzvP91W|bla<<}", "", ""),
+            ("{~~%1WzvP91W|foo~>bar~~}", "bar", "foo"),
+            ("{??bla??}", "", ""),
+            // A conversation resolves to nothing, either way.
+            ("<!-- @me bla -->", "", ""),
+            ("<!--\n@agent bla\n-->", "", ""),
+        ];
+        for (raw, apply, cancel) in cases {
+            let text = format!("a {raw} b");
+            for at in [2, 4, 2 + raw.len()] {
+                assert_eq!(
+                    resolved(&text, at, Resolution::Apply),
+                    Some(format!("a {apply} b")),
+                    "{raw} at {at}"
+                );
+                assert_eq!(
+                    resolved(&text, at, Resolution::Cancel),
+                    Some(format!("a {cancel} b")),
+                    "{raw} at {at}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn resolve_gives_one_edit_and_the_cursor_after_its_text() {
+        let text = "é {~~a~>bé~~} z";
+        let edit = resolve(text, 5, Resolution::Apply).unwrap();
+        assert_eq!(
+            edit.edits,
+            [TextEdit {
+                start: 3,
+                end: 15,
+                text: "bé".into()
+            }]
+        );
+        assert_eq!(edit.cursor, Some(3 + "bé".len()));
+    }
+
+    #[test]
+    fn resolve_finds_nothing_outside_an_item() {
+        for (text, at) in [
+            ("a {++b++} c", 1),
+            ("a {++b++} c", 10),
+            // Not items: a comment without marker, a glued marker (D11).
+            ("<!-- plain note -->", 5),
+            ("<!--@me x -->", 5),
+            // Markdown code holds no review syntax.
+            ("`{++b++}`", 3),
+            ("```\n<!-- @me x -->\n```\n", 8),
+        ] {
+            assert_eq!(resolve(text, at, Resolution::Apply), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn resolve_prefers_the_item_starting_at_a_shared_boundary() {
+        // Items never overlap: at `}{` the offset ends one and starts the
+        // next. The one starting there wins, so the start of any item
+        // (what the panel passes) resolves that item.
+        let text = "{==a==}{>>long comment<<}";
+        assert_eq!(
+            resolved(text, 7, Resolution::Cancel),
+            Some("{==a==}".into())
+        );
+        assert_eq!(
+            resolved("{>>long comment<<}{==a==}", 18, Resolution::Cancel),
+            Some("{>>long comment<<}a".into())
+        );
+    }
+
+    #[test]
+    fn resolve_keeps_escaped_delimiters_of_the_payload() {
+        // Document text, as `agent apply` and `review` write it (spec,
+        // Escapes): `--\>` stays as written.
+        assert_eq!(
+            resolved("{++x --\\> ++\\} y++}", 0, Resolution::Apply),
+            Some("x --\\> ++\\} y".into())
+        );
+    }
+
+    #[test]
+    fn resolve_agrees_with_the_cli_replacement() {
+        let text = "a {++b++} <!-- @agent q --> {~~c~>d~~}\n";
+        for item in scan::collect_annotations(text) {
+            for (resolution, action) in [
+                (Resolution::Apply, Action::Apply),
+                (Resolution::Cancel, Action::Cancel),
+            ] {
+                assert_eq!(
+                    resolved(text, item.start, resolution),
+                    Some(splice(
+                        text,
+                        item.start,
+                        item.end,
+                        &replacement(&item.raw, &action)
+                    ))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn edits_apply_in_document_order() {
+        let edits = [
+            TextEdit {
+                start: 0,
+                end: 1,
+                text: "AA".into(),
+            },
+            TextEdit {
+                start: 2,
+                end: 2,
+                text: "-".into(),
+            },
+        ];
+        assert_eq!(apply_edits("abc", &edits), "AAb-c");
     }
 
     #[test]
