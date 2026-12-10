@@ -113,6 +113,10 @@ pub fn escape_body(body: &str, own: Syntax) -> String {
 
 /// `text` as read: one backslash less in every escaped delimiter.
 pub fn unescape(text: &str) -> String {
+    // Every escaped delimiter holds a backslash.
+    if !text.contains('\\') {
+        return text.to_string();
+    }
     let mut points: Vec<usize> = delimiters(text)
         .into_iter()
         .filter(|d| d.run > 0)

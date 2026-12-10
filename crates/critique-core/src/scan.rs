@@ -104,13 +104,17 @@ pub(crate) struct LineIndex(Vec<usize>);
 impl LineIndex {
     pub(crate) fn new(text: &str) -> Self {
         let bytes = text.as_bytes();
-        Self(
-            (0..bytes.len())
-                .filter(|&i| {
-                    bytes[i] == b'\n' || (bytes[i] == b'\r' && bytes.get(i + 1) != Some(&b'\n'))
-                })
-                .collect(),
-        )
+        let mut ends = Vec::new();
+        for (i, &b) in bytes.iter().enumerate() {
+            // One comparison for most bytes (`\n` and `\r` are below it).
+            if b > b'\r' {
+                continue;
+            }
+            if b == b'\n' || (b == b'\r' && bytes.get(i + 1) != Some(&b'\n')) {
+                ends.push(i);
+            }
+        }
+        Self(ends)
     }
 
     /// 1-based line of a byte offset, as [`line_of`].
@@ -303,27 +307,32 @@ pub(crate) struct AnnotationTs {
 }
 
 pub(crate) fn find_annotation_timestamps(s: &str) -> Vec<AnnotationTs> {
-    let b = s.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
-    while i + 4 < b.len() {
-        let opener =
-            b[i] == b'{' && matches!(&b[i + 1..i + 3], b"++" | b"--" | b"==" | b">>" | b"~~");
-        if opener
-            && b[i + 3] == b'%'
-            && let Some(e) = timestamp_value(s, i + 4, |e| b.get(e) == Some(&b'|'))
-        {
-            out.push(AnnotationTs {
-                index: i,
-                ts: (i + 4, e),
-                end: e + 1,
-            });
-            i = e + 1;
+    while i + 4 < s.len() {
+        if let Some(m) = annotation_timestamp_at(s, i) {
+            i = m.end;
+            out.push(m);
             continue;
         }
         i += 1;
     }
     out
+}
+
+/// The `{++%ts|` prefix at `i`, if any (`i + 4 < s.len()`).
+fn annotation_timestamp_at(s: &str, i: usize) -> Option<AnnotationTs> {
+    let b = s.as_bytes();
+    let opener = b[i] == b'{' && matches!(&b[i + 1..i + 3], b"++" | b"--" | b"==" | b">>" | b"~~");
+    if !(opener && b[i + 3] == b'%') {
+        return None;
+    }
+    let e = timestamp_value(s, i + 4, |e| b.get(e) == Some(&b'|'))?;
+    Some(AnnotationTs {
+        index: i,
+        ts: (i + 4, e),
+        end: e + 1,
+    })
 }
 
 /// End of a `%timestamp|` metadata prefix starting at `at` (the `%`).
@@ -407,6 +416,14 @@ pub(crate) struct Joined {
 /// document text, where a trailing backslash is a CommonMark hard line break.
 pub(crate) fn join_continuations(raw: &str) -> Joined {
     let messages = Syntax::of_block(raw).is_some_and(Syntax::continues_lines);
+    // A continuation needs a backslash: without one the joined text is the
+    // block itself.
+    if !(messages && raw.contains('\\')) {
+        return Joined {
+            text: raw.to_string(),
+            raw_offsets: (0..=raw.len()).collect(),
+        };
+    }
     let mut text = String::with_capacity(raw.len());
     let mut raw_offsets = Vec::with_capacity(raw.len() + 1);
     let mut i = 0;
@@ -542,6 +559,16 @@ pub(crate) fn body_start(raw: &str, offset: usize) -> usize {
 /// Message lines of a raw block (escaped markers skipped), read on its
 /// joined text (see [`join_continuations`]); `marker_start` is in `raw`.
 pub fn review_lines(raw: &str) -> Vec<ReviewLine> {
+    read_messages(raw).lines
+}
+
+/// The messages of a block and [`is_inline`], from one join.
+pub(crate) struct Messages {
+    pub lines: Vec<ReviewLine>,
+    pub inline: bool,
+}
+
+fn read_messages(raw: &str) -> Messages {
     let joined = join_continuations(raw);
     let text = joined.text.as_str();
     // Raw range of the joined bytes `[a, e)`, `e > a`.
@@ -554,7 +581,7 @@ pub fn review_lines(raw: &str) -> Vec<ReviewLine> {
         .filter(|m| !is_escaped_at(text, m.marker_start()))
         .collect();
     let close = conversation_close_start(text);
-    matches
+    let lines = matches
         .iter()
         .enumerate()
         .map(|(i, m)| {
@@ -593,7 +620,11 @@ pub fn review_lines(raw: &str) -> Vec<ReviewLine> {
                 },
             }
         })
-        .collect()
+        .collect();
+    Messages {
+        lines,
+        inline: !text.contains(['\n', '\r']),
+    }
 }
 
 /// The blanks before `marker` when nothing else precedes it on its line.
@@ -691,18 +722,38 @@ impl Syntax {
 /// End of the block opened by `syntax` at `i` (its first closer), if closed.
 pub(crate) fn block_end(text: &str, i: usize, syntax: Syntax) -> Option<usize> {
     let from = i + syntax.opener().len();
-    let rest = text.get(from..)?;
+    text.get(from..)?;
     let closer = syntax.closer();
     if syntax == Syntax::Substitution {
-        let k = rest.find("~>")?;
-        let after = from + k + 2;
-        return text[after..].find(closer).map(|j| after + j + closer.len());
+        let after = find_from(text, from, "~>")? + 2;
+        return find_from(text, after, closer).map(|j| j + closer.len());
     }
-    rest.find(closer).map(|k| from + k + closer.len())
+    find_from(text, from, closer).map(|k| k + closer.len())
+}
+
+/// Offset of the first `pat` in `text` at or after `from`. A plain byte
+/// search: `str::find` sets up a searcher on every call, which costs more
+/// than the search for the short distances between delimiters.
+pub(crate) fn find_from(text: &str, from: usize, pat: &str) -> Option<usize> {
+    let (h, p) = (text.as_bytes(), pat.as_bytes());
+    let mut i = from;
+    while i + p.len() <= h.len() {
+        i += h[i..].iter().position(|&b| b == p[0])?;
+        if h[i..].starts_with(p) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Opener at `i` among the syntaxes `accept` keeps.
 pub(crate) fn opener_at(text: &str, i: usize, accept: &impl Fn(Syntax) -> bool) -> Option<Syntax> {
+    // Every opener starts with one of these: most bytes are rejected here,
+    // not by seven comparisons (the scans call this at every byte).
+    if !matches!(text.as_bytes().get(i), Some(b'<' | b'{')) {
+        return None;
+    }
     let rest = text.get(i..)?;
     Syntax::ALL
         .into_iter()
@@ -763,8 +814,15 @@ fn find_blocks(text: &str, critic: bool) -> Vec<(usize, usize)> {
 }
 
 pub(crate) fn annotation_kind(raw: &str) -> Option<Kind> {
+    read_block(raw).map(|(k, _)| k)
+}
+
+/// Kind of a raw block, with the messages of a conversation (read once:
+/// the layout needs them too).
+fn read_block(raw: &str) -> Option<(Kind, Option<Messages>)> {
+    let messages = || Some(read_messages(raw)).filter(|m| !m.lines.is_empty());
     if raw.starts_with("<!--") && raw.ends_with("-->") {
-        return has_roles(raw).then_some(Kind::Conversation);
+        return messages().map(|m| (Kind::Conversation, Some(m)));
     }
     let pairs = [
         ("{++", "++}", Kind::Addition),
@@ -775,14 +833,13 @@ pub(crate) fn annotation_kind(raw: &str) -> Option<Kind> {
     ];
     for (open, close, kind) in pairs {
         if raw.starts_with(open) && raw.ends_with(close) {
-            return Some(kind);
+            return Some((kind, None));
         }
     }
     if raw.starts_with("{??") && raw.ends_with("??}") {
-        return Some(if has_roles(raw) {
-            Kind::Conversation
-        } else {
-            Kind::Discussion
+        return Some(match messages() {
+            Some(m) => (Kind::Conversation, Some(m)),
+            None => (Kind::Discussion, None),
         });
     }
     None
@@ -790,10 +847,10 @@ pub(crate) fn annotation_kind(raw: &str) -> Option<Kind> {
 
 /// Metadata timestamp of `{++%ts|...`, looked up right after the opener.
 fn metadata_timestamp(raw: &str) -> Option<String> {
-    let ts = find_annotation_timestamps(raw)
-        .into_iter()
-        .next()
-        .filter(|m| m.index == 0)?;
+    if raw.len() <= 4 {
+        return None;
+    }
+    let ts = annotation_timestamp_at(raw, 0)?;
     Some(raw[ts.ts.0..ts.ts.1].to_string())
 }
 
@@ -820,14 +877,19 @@ fn make(
 
 /// Collects every annotation, in document order.
 pub fn collect_annotations(text: &str) -> Vec<Annotation> {
+    collect_read(text).into_iter().map(|(a, _)| a).collect()
+}
+
+/// [`collect_annotations`], with the messages of each conversation.
+pub(crate) fn collect_read(text: &str) -> Vec<(Annotation, Option<Messages>)> {
     let lines = LineIndex::new(text);
     let mut out = Vec::new();
     for (start, end) in find_blocks(text, true) {
         let raw = &text[start..end];
-        let Some(kind) = annotation_kind(raw) else {
+        let Some((kind, messages)) = read_block(raw) else {
             continue;
         };
-        out.push(make(
+        let a = make(
             text,
             &lines,
             out.len() + 1,
@@ -835,7 +897,8 @@ pub fn collect_annotations(text: &str) -> Vec<Annotation> {
             end,
             kind,
             metadata_timestamp(raw),
-        ));
+        );
+        out.push((a, messages));
     }
     out
 }
@@ -901,6 +964,26 @@ mod tests {
     use super::*;
 
     const TEXT: &str = "intro @me hi\n<!-- @agent%1VB66I0Y question\n@me answer -->\n{++%1VB66I0Y|add++} {>> note <<} {?? plain ??} {~~a~>b~~}\n";
+
+    #[test]
+    fn find_from_is_str_find_from_an_offset() {
+        let text = "é --> -- ->--> ~~ ~>~~} -";
+        for pat in ["-->", "~>", "~~}", "--}", "é"] {
+            for from in (0..=text.len()).filter(|&i| text.is_char_boundary(i)) {
+                let expected = text[from..].find(pat).map(|k| from + k);
+                assert_eq!(find_from(text, from, pat), expected, "{pat} {from}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_line_index_numbers_like_line_of() {
+        let text = "a\nb\r\nc\rd\n\r\n\re";
+        let index = LineIndex::new(text);
+        for at in 0..=text.len() {
+            assert_eq!(index.line_of(at), line_of(text, at), "{at}");
+        }
+    }
 
     #[test]
     fn annotations_match_ts() {

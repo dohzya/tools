@@ -2,7 +2,7 @@
 //! a document, for editors that decorate them or move between them (byte
 //! offsets, 1-based lines as `list` reports them).
 
-use crate::scan::{self, Annotation, Kind, Marker, MessageSpans, Span, Status, Syntax};
+use crate::scan::{self, Annotation, Kind, Marker, MessageSpans, Messages, Span, Status, Syntax};
 
 /// One message of a conversation, in the document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +130,7 @@ pub struct Layout {
 /// its conversations, as `options` selects, from one scan.
 pub fn layout(text: &str, options: LayoutOptions) -> Layout {
     let items = if options.conversations || options.annotations {
-        scan::collect_annotations(text)
+        scan::collect_read(text)
     } else {
         Vec::new()
     };
@@ -138,14 +138,13 @@ pub fn layout(text: &str, options: LayoutOptions) -> Layout {
         conversations: options.conversations.then(|| {
             items
                 .iter()
-                .filter(|a| a.kind == Kind::Conversation)
-                .map(|a| conversation(text, a))
+                .filter_map(|(a, m)| Some(conversation(text, a, m.as_ref()?)))
                 .collect()
         }),
         annotations: options.annotations.then(|| {
             items
                 .iter()
-                .map(|a| AnnotationLayout {
+                .map(|(a, _)| AnnotationLayout {
                     span: Span {
                         start: a.start,
                         end: a.end,
@@ -187,51 +186,71 @@ pub struct Decorations {
     pub starts: Vec<usize>,
 }
 
-/// [`Decorations`] of `text`, from its [`layout`].
+/// [`Decorations`] of `text`: the spans of its [`layout`], read from the
+/// scan without building the layout (no message text, no line numbers).
 pub fn decorations(text: &str) -> Decorations {
     let mut d = Decorations::default();
-    let conversations = layout(
-        text,
-        LayoutOptions {
-            conversations: true,
-            annotations: false,
-        },
-    )
-    .conversations
-    .unwrap_or_default();
-    for c in conversations {
-        if c.content.start < c.content.end {
-            match c.status {
+    for (a, m) in scan::collect_read(text) {
+        let Some(m) = m else { continue };
+        let f = frame(&a);
+        if f.content.start < f.content.end {
+            match scan::status_of(&m.lines) {
                 Status::Open => &mut d.open,
                 Status::Wip => &mut d.wip,
                 Status::Handled => &mut d.handled,
                 Status::Resolved => &mut d.resolved,
             }
-            .push(c.content);
+            .push(f.content);
         }
-        d.delimiters.extend([c.open, c.close]);
-        d.starts.push(c.span.start);
-        for m in c.messages {
-            match m.role {
+        d.delimiters.extend([f.open, f.close]);
+        d.starts.push(a.start);
+        for l in &m.lines {
+            let spans = l.spans.shifted(a.start);
+            match l.marker {
                 Marker::Agent => &mut d.agent,
                 Marker::Me => &mut d.me,
                 Marker::Quick => &mut d.quick,
             }
-            .push(m.spans.role);
-            d.stamps.extend(m.spans.stamp);
-            d.oks.extend(m.spans.ok);
+            .push(spans.role);
+            d.stamps.extend(spans.stamp);
+            d.oks.extend(spans.ok);
         }
     }
     d
 }
 
-fn conversation(text: &str, a: &Annotation) -> ConversationLayout {
+/// Syntax, opener, closer and content of a conversation, in the document.
+struct Frame {
+    syntax: Syntax,
+    open: Span,
+    close: Span,
+    content: Span,
+}
+
+fn frame(a: &Annotation) -> Frame {
     let raw = a.raw.as_str();
     let syntax = Syntax::of_block(raw).unwrap_or(Syntax::Html);
     let open = syntax.opener().len();
     let close = scan::conversation_close_start(raw);
-    let lines = scan::review_lines(raw);
-    let messages = lines
+    Frame {
+        syntax,
+        open: Span {
+            start: a.start,
+            end: a.start + open,
+        },
+        close: Span {
+            start: a.start + close,
+            end: a.start + close + syntax.closer().len(),
+        },
+        content: content(raw, open, close).shifted(a.start),
+    }
+}
+
+fn conversation(text: &str, a: &Annotation, m: &Messages) -> ConversationLayout {
+    let raw = a.raw.as_str();
+    let f = frame(a);
+    let messages = m
+        .lines
         .iter()
         .map(|l| MessageLayout {
             role: l.marker,
@@ -249,20 +268,14 @@ fn conversation(text: &str, a: &Annotation) -> ConversationLayout {
             start: a.start,
             end: a.end,
         },
-        syntax,
-        status: scan::status_of(&lines),
+        syntax: f.syntax,
+        status: scan::status_of(&m.lines),
         line_start: a.line_start,
         line_end: a.line_end,
-        inline: scan::is_inline(raw),
-        open: Span {
-            start: a.start,
-            end: a.start + open,
-        },
-        close: Span {
-            start: a.start + close,
-            end: a.start + close + syntax.closer().len(),
-        },
-        content: content(raw, open, close).shifted(a.start),
+        inline: m.inline,
+        open: f.open,
+        close: f.close,
+        content: f.content,
         messages,
     }
 }
@@ -606,5 +619,57 @@ mod tests {
         let starts: Vec<_> = conversations(text).iter().map(|c| c.span.start).collect();
         assert_eq!(d.starts, starts);
         assert_eq!(d.starts.len(), 4);
+    }
+
+    // `decorations` reads the scan directly: it must still regroup the
+    // spans of `layout`.
+    #[test]
+    fn decorations_are_the_spans_of_the_layout() {
+        let from_layout = |text: &str| {
+            let mut d = Decorations::default();
+            for c in conversations(text) {
+                if c.content.start < c.content.end {
+                    match c.status {
+                        Status::Open => &mut d.open,
+                        Status::Wip => &mut d.wip,
+                        Status::Handled => &mut d.handled,
+                        Status::Resolved => &mut d.resolved,
+                    }
+                    .push(c.content);
+                }
+                d.delimiters.extend([c.open, c.close]);
+                d.starts.push(c.span.start);
+                for m in c.messages {
+                    match m.role {
+                        Marker::Agent => &mut d.agent,
+                        Marker::Me => &mut d.me,
+                        Marker::Quick => &mut d.quick,
+                    }
+                    .push(m.spans.role);
+                    d.stamps.extend(m.spans.stamp);
+                    d.oks.extend(m.spans.ok);
+                }
+            }
+            d
+        };
+        for eol in ["\n", "\r\n", "\r"] {
+            let text = [
+                "é <!-- @agent%1VB66I0Y q \\",
+                "  @me a --\\> b -->",
+                "{?? @agent q @me ??} {~~a~>b~~} {>> c <<}",
+                "<!--",
+                "  @agent q",
+                "  @ ok",
+                "  -->",
+                "`<!-- @me code -->` <!-- ref: a.md -->",
+                "{++ <!-- @me x --> ++} {??\\",
+                "@me%2026-06-16T17:35:35+02:00 ok ??}",
+                "<!-- @me never closed",
+            ]
+            .join(eol);
+            let d = decorations(&text);
+            assert_eq!(d.starts.len(), 4, "{text:?}");
+            assert_eq!(d, from_layout(&text), "{text:?}");
+        }
     }
 }

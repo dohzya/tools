@@ -326,24 +326,46 @@ pub fn reference_targets(text: &str) -> String {
     serde_json::to_string(&targets).unwrap_or_else(|_| "[]".into())
 }
 
-/// Byte offsets of a text to UTF-16 offsets, counted once: counting from
-/// the start of the text for each of its items or spans is quadratic.
-struct Utf16Index(Vec<u32>);
+/// Byte offsets of a text to UTF-16 offsets, from its non-ASCII chars alone:
+/// counting from the start of the text for each of its items or spans is
+/// quadratic, and a table of every byte costs as much as the scan.
+struct Utf16Index {
+    /// Per non-ASCII char: first byte, end, UTF-16 units before and after.
+    wide: Vec<(usize, usize, usize, usize)>,
+}
 
 impl Utf16Index {
     fn new(text: &str) -> Self {
-        let mut units = Vec::with_capacity(text.len() + 1);
-        let mut unit = 0;
-        for c in text.chars() {
-            units.extend(std::iter::repeat_n(unit, c.len_utf8()));
-            unit += c.len_utf16() as u32;
+        let b = text.as_bytes();
+        let mut wide = Vec::new();
+        let (mut i, mut units) = (0, 0);
+        while i < b.len() {
+            if b[i] < 0x80 {
+                i += 1;
+                units += 1;
+                continue;
+            }
+            // A lead byte: whole chars are skipped.
+            let (len, width) = match b[i] {
+                0xF0.. => (4, 2),
+                0xE0.. => (3, 1),
+                _ => (2, 1),
+            };
+            wide.push((i, i + len, units, units + width));
+            i += len;
+            units += width;
         }
-        units.push(unit);
-        Self(units)
+        Self { wide }
     }
 
+    /// Units before the char holding `byte`.
     fn at(&self, byte: usize) -> usize {
-        self.0[byte] as usize
+        let k = self.wide.partition_point(|&(start, ..)| start <= byte);
+        match k.checked_sub(1).map(|k| self.wide[k]) {
+            None => byte,
+            Some((_, end, before, _)) if byte < end => before,
+            Some((_, end, _, after)) => after + byte - end,
+        }
     }
 
     fn span(&self, s: Span) -> SpanView {
@@ -753,6 +775,17 @@ mod tests {
         let units: Vec<u16> = text.encode_utf16().collect();
         assert_eq!(String::from_utf16(&units[start..end]).unwrap(), "{>> é <<}");
         assert_eq!(start, 3, "the emoji is two UTF-16 units");
+    }
+
+    #[test]
+    fn the_utf16_index_maps_each_byte_to_the_units_before_its_char() {
+        let text = "a é € 😀\r\n{>> ✓ <<}😀";
+        let index = Utf16Index::new(text);
+        for byte in 0..=text.len() {
+            let start = (0..=byte).rev().find(|&b| text.is_char_boundary(b));
+            let expected = text[..start.unwrap()].encode_utf16().count();
+            assert_eq!(index.at(byte), expected, "byte {byte}");
+        }
     }
 
     #[test]
