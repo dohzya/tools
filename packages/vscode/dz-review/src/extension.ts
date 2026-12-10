@@ -174,6 +174,9 @@ const REVIEW_PANEL_FILTERS: ReadonlyArray<
 ];
 
 const REVIEW_PANEL_REFRESH_DELAY_MS = 250;
+// `check` costs about twice the decorations (12 ms at 500 conversations, 61
+// ms at 2000): diagnostics wait for the same pause in edits as the panel.
+const DIAGNOSTICS_REFRESH_DELAY_MS = REVIEW_PANEL_REFRESH_DELAY_MS;
 
 class ReviewPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
@@ -313,6 +316,18 @@ export function activate(context: vscode.ExtensionContext): void {
   const panel = reviewPanelProvider;
   // No refresh may fire after deactivation.
   context.subscriptions.push({ dispose: () => panel.cancelScheduledRefresh() });
+  diagnosticCollection = vscode.languages.createDiagnosticCollection(
+    "critique",
+  );
+  context.subscriptions.push(
+    diagnosticCollection,
+    { dispose: cancelScheduledDiagnostics },
+    vscode.workspace.onDidOpenTextDocument(refreshDiagnostics),
+    vscode.workspace.onDidCloseTextDocument(clearDiagnostics),
+  );
+  for (const document of vscode.workspace.textDocuments) {
+    refreshDiagnostics(document);
+  }
   void vscode.commands.executeCommand(
     "setContext",
     REVIEW_PANEL_FILTER_CONTEXT,
@@ -485,6 +500,7 @@ export function activate(context: vscode.ExtensionContext): void {
       void reviewPanelProvider?.refresh();
     }),
     vscode.workspace.onDidChangeTextDocument((event) => {
+      scheduleDiagnostics(event.document);
       const editor = vscode.window.activeTextEditor;
       if (event.document === editor?.document) {
         void fillReviewLineAfterNativeNewline(event, editor);
@@ -2633,6 +2649,67 @@ function updateConversationDecorations(
       return new vscode.Range(line, 0, line, 0);
     }),
   );
+}
+
+let diagnosticCollection: vscode.DiagnosticCollection | undefined;
+const scheduledDiagnostics = new Map<
+  vscode.TextDocument,
+  ReturnType<typeof setTimeout>
+>();
+
+/** Shows the `critique check` findings of a Markdown document. */
+function refreshDiagnostics(document: vscode.TextDocument): void {
+  if (!diagnosticCollection || document.languageId !== "markdown") {
+    return;
+  }
+  const severities = {
+    error: vscode.DiagnosticSeverity.Error,
+    warning: vscode.DiagnosticSeverity.Warning,
+  };
+  diagnosticCollection.set(
+    document.uri,
+    critique.diagnostics(document.getText()).map((found) => {
+      const diagnostic = new vscode.Diagnostic(
+        new vscode.Range(
+          document.positionAt(found.start),
+          document.positionAt(found.end),
+        ),
+        found.message,
+        severities[found.severity],
+      );
+      diagnostic.source = "critique";
+      diagnostic.code = found.code;
+      return diagnostic;
+    }),
+  );
+}
+
+/** Refreshes the diagnostics of `document` once its edits pause. */
+function scheduleDiagnostics(document: vscode.TextDocument): void {
+  if (document.languageId !== "markdown") {
+    return;
+  }
+  clearTimeout(scheduledDiagnostics.get(document));
+  scheduledDiagnostics.set(
+    document,
+    setTimeout(() => {
+      scheduledDiagnostics.delete(document);
+      refreshDiagnostics(document);
+    }, DIAGNOSTICS_REFRESH_DELAY_MS),
+  );
+}
+
+function cancelScheduledDiagnostics(): void {
+  for (const timer of scheduledDiagnostics.values()) {
+    clearTimeout(timer);
+  }
+  scheduledDiagnostics.clear();
+}
+
+function clearDiagnostics(document: vscode.TextDocument): void {
+  clearTimeout(scheduledDiagnostics.get(document));
+  scheduledDiagnostics.delete(document);
+  diagnosticCollection?.delete(document.uri);
 }
 
 function provideTimestampHover(

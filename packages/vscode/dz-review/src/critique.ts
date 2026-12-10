@@ -2,6 +2,7 @@ import { z } from "zod/mini";
 import {
   convertTimestamps as convertTimestampsWasm,
   decorations as decorationsJson,
+  diagnostics as diagnosticsJson,
   encodeTimestamp as encodeTimestampWasm,
   initSync,
   layout as layoutJson,
@@ -316,4 +317,24 @@ export type Decorations = z.infer<typeof decorationsSchema>;
 export function decorations(text: string): Decorations {
   ensureInitialized();
   return decorationsSchema.parse(JSON.parse(decorationsJson(text)));
+}
+
+const diagnosticsSchema = z.array(z.object({
+  start: z.number(),
+  end: z.number(),
+  severity: z.enum(["error", "warning"]),
+  code: z.string(),
+  message: z.string(),
+}));
+
+/**
+ * A review-syntax diagnostic, as `critique check` reports it: UTF-16 range,
+ * severity, stable code and message.
+ */
+export type Diagnostic = z.infer<typeof diagnosticsSchema>[number];
+
+/** Review-syntax diagnostics of `text`, in document order. */
+export function diagnostics(text: string): Diagnostic[] {
+  ensureInitialized();
+  return diagnosticsSchema.parse(JSON.parse(diagnosticsJson(text)));
 }

@@ -3,8 +3,8 @@
 // out/extension.js) with what the `critique` CLI prints, over a corpus of
 // Markdown files: review items (ids, short ids, kind, state, lines,
 // messages), the reference map, references, timestamp conversion, and the
-// layout (items and conversations: kind, state, lines) and the decorations
-// (the layout regrouped).
+// layout (items and conversations: kind, state, lines), the decorations
+// (the layout regrouped) and the diagnostics (`check --json`).
 //
 // Usage: node test/cli-parity.js [file-or-dir...]
 //   CRITIQUE_BIN  critique binary (default: <repo>/target/debug/critique)
@@ -33,6 +33,9 @@ const BIN = process.env.CRITIQUE_BIN ??
 const MIN_FILES = 250;
 const MIN_ITEMS = 150;
 const MIN_CONVERSATIONS = 80;
+// Every code `critique check` reports (ref-statement ones included) must be
+// compared at least once: the samples and fixtures cover all 11.
+const MIN_DIAGNOSTIC_CODES = 11;
 
 // The repo's Markdown has almost no CR-only, CRLF or astral text around
 // items: the cases where the wasm facade converts offsets and lines.
@@ -50,6 +53,12 @@ const SAMPLES = [
     "😀 {>> é 😀 <<} 𝄞 {~~a~>b~~}\n\n{?? @me%1VB66I0Y 🙂 ??} <!-- ref%1VB66I0Y: a.md:1 -->\n",
   ],
   ["duplicates", "{>> a <<} {>> a <<}\n\n{>> a <<}\n"],
+  // One per diagnostic code, around astral text and each line ending.
+  [
+    "diagnostics-crlf",
+    "😀 x -->\r\n<!-- @agent é -->\r\n{?? <!-- 🙂 ??}\r\n<!-- @me: hi\r\n@%1VB66I0Y q\r\n@me%2026-02-30T00:00:00Z a\r\n@agent%1VB66I0Yx b\r\n-->\r\n<!-- ref: a.md:x -->\r\n<!--@me glued -->\r\n```\rcode\r",
+  ],
+  ["diagnostics-cr", "𝄞 {++ x\r\r<!-- @agent é 😀 ??}\r"],
   ["nested", "<!--\n@agent see {>> inner <<}\n@me\n-->\n{== hl ==}{>> c <<}\n"],
   [
     "refs",
@@ -325,6 +334,38 @@ function compareTimestamps(report, rel, cwd, file, critique) {
   report.spans += critique.timestampSpans(stamped.stdout).length;
 }
 
+// The Problems panel shows what `critique check` reports: same findings,
+// the UTF-16 ranges on the CLI's 1-based lines and columns (Unicode scalar
+// values).
+function compareDiagnostics(report, rel, cwd, file, text, critique) {
+  const out = run(cwd, ["check", file, "--json"]);
+  if (out.status !== 0 && out.status !== 1) {
+    report.divergences.push(`${rel}: check exited ${out.status}`);
+    return;
+  }
+  const cli = JSON.parse(out.stdout).diagnostics.map((d) => ({
+    start: [d.line, d.column],
+    end: [d.endLine, d.endColumn],
+    severity: d.severity,
+    code: d.code,
+    message: d.message,
+  }));
+  const position = (offset) => {
+    const lines = text.slice(0, offset).split(/\r\n|\r|\n/);
+    return [lines.length, [...lines.at(-1)].length + 1];
+  };
+  const wasm = critique.diagnostics(text).map((d) => ({
+    start: position(d.start),
+    end: position(d.end),
+    severity: d.severity,
+    code: d.code,
+    message: d.message,
+  }));
+  same(report, rel, "diagnostics", cli, wasm);
+  report.diagnostics += wasm.length;
+  for (const d of wasm) report.codes.add(d.code);
+}
+
 function same(report, rel, what, expected, actual) {
   const a = JSON.stringify(expected);
   const b = JSON.stringify(actual);
@@ -362,6 +403,8 @@ function main() {
     conversations: 0,
     refs: 0,
     spans: 0,
+    diagnostics: 0,
+    codes: new Set(),
     skipped: [],
     divergences: [],
   };
@@ -394,6 +437,7 @@ function main() {
       compareLayout(report, rel, text, cli, critique);
       compareRefs(report, rel, cwd, file, text, critique);
       compareTimestamps(report, rel, cwd, file, critique);
+      compareDiagnostics(report, rel, cwd, file, text, critique);
       report.files += 1;
       report.items += wasm.items.length;
       fs.rmSync(cwd, { recursive: true, force: true });
@@ -402,17 +446,18 @@ function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   console.log(
-    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps compared`,
+    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes) compared`,
   );
   for (const s of report.skipped) console.log(`skipped: ${s}`);
   for (const d of report.divergences) console.log(`DIVERGENCE ${d}`);
   if (process.argv.length <= 2) {
     if (
       report.files < MIN_FILES || report.items < MIN_ITEMS ||
-      report.conversations < MIN_CONVERSATIONS
+      report.conversations < MIN_CONVERSATIONS ||
+      report.codes.size < MIN_DIAGNOSTIC_CODES
     ) {
       console.log(
-        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations)`,
+        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes)`,
       );
       process.exitCode = 1;
     }

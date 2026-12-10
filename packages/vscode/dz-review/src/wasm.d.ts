@@ -34,4 +34,5 @@ declare module "*/critique_wasm.js" {
     annotations?: boolean,
   ): string;
   export function decorations(text: string): string;
+  export function diagnostics(text: string): string;
 }

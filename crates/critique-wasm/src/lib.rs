@@ -5,6 +5,7 @@
 //! the extension and `critique` always agree.
 
 use critique_core::agent::{self, AgentMessage};
+use critique_core::check;
 use critique_core::layout::{self, LayoutOptions};
 use critique_core::refmap::{self, ReferenceMap};
 use critique_core::refs;
@@ -544,6 +545,39 @@ pub fn decorations_json(text: &str) -> String {
 #[wasm_bindgen(js_name = decorations)]
 pub fn decorations_js(text: &str) -> String {
     decorations_json(text)
+}
+
+#[derive(Serialize)]
+struct DiagnosticView {
+    start: usize,
+    end: usize,
+    severity: &'static str,
+    code: &'static str,
+    message: String,
+}
+
+/// `[{ start, end, severity, code, message }]` of the review-syntax
+/// diagnostics of `text` ([`check::diagnostics`], what `critique check`
+/// reports), UTF-16 offsets, as JSON.
+pub fn diagnostics_json(text: &str) -> String {
+    let index = Utf16Index::new(text);
+    let found: Vec<_> = check::diagnostics(text)
+        .into_iter()
+        .map(|d| DiagnosticView {
+            start: index.at(d.start),
+            end: index.at(d.end),
+            severity: d.severity.as_str(),
+            code: d.code,
+            message: d.message,
+        })
+        .collect();
+    serde_json::to_string(&found).unwrap_or_else(|_| "[]".into())
+}
+
+/// JS entry point of [`diagnostics_json`].
+#[wasm_bindgen(js_name = diagnostics)]
+pub fn diagnostics_js(text: &str) -> String {
+    diagnostics_json(text)
 }
 
 #[cfg(test)]
@@ -1195,5 +1229,53 @@ mod spans_tests {
         assert_eq!(texts("stamps"), ["%1VB66I0Y"]);
         assert_eq!(texts("oks"), ["ok"]);
         assert_eq!(out["starts"], serde_json::json!([3, 40]));
+    }
+
+    #[test]
+    fn diagnostics_are_utf16_with_their_severity_code_and_message() {
+        let text = "😀 x -->\r\n{?? @me%2026-02-30T00:00:00Z é ??}\r\n<!-- 🙂";
+        let out = parse(&diagnostics_json(text));
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let found: Vec<_> = out
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                let (a, e) = (d["start"].as_u64().unwrap(), d["end"].as_u64().unwrap());
+                (
+                    d["severity"].as_str().unwrap().to_string(),
+                    d["code"].as_str().unwrap().to_string(),
+                    String::from_utf16(&units[a as usize..e as usize]).unwrap(),
+                )
+            })
+            .collect();
+        let core: Vec<_> = critique_core::check::diagnostics(text)
+            .into_iter()
+            .map(|d| {
+                (
+                    d.severity.as_str().to_string(),
+                    d.code.to_string(),
+                    text[d.start..d.end].to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(found, core);
+        assert!(
+            found
+                .iter()
+                .any(|(s, c, t)| s == "error" && c == "unclosed-block" && t == "<!--")
+        );
+        assert!(found.iter().any(|(_, c, _)| c == "dangling-closer"));
+        let messages: Vec<_> = critique_core::check::diagnostics(text)
+            .into_iter()
+            .map(|d| d.message)
+            .collect();
+        let got: Vec<_> = out
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["message"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(got, messages);
     }
 }

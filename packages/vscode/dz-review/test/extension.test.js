@@ -64,6 +64,9 @@ function createHarness() {
   const statusBarCalls = [];
   const isolatedStateDir = createIsolatedDzReviewStateDir();
   const documentChangeListeners = [];
+  const documentOpenListeners = [];
+  const documentCloseListeners = [];
+  const diagnosticCollections = [];
   // Fake timers for the bundle: a test runs them explicitly.
   const timers = {
     next: 1,
@@ -160,6 +163,15 @@ function createHarness() {
         documentChangeListeners.push(listener);
         return {};
       },
+      onDidOpenTextDocument(listener) {
+        documentOpenListeners.push(listener);
+        return {};
+      },
+      onDidCloseTextDocument(listener) {
+        documentCloseListeners.push(listener);
+        return {};
+      },
+      textDocuments: [],
       asRelativePath(target) {
         const value = typeof target === "string" ? target : target.fsPath;
         return value.startsWith("/workspace/")
@@ -168,6 +180,21 @@ function createHarness() {
       },
     },
     languages: {
+      createDiagnosticCollection(name) {
+        const collection = {
+          name,
+          entries: new Map(),
+          set(uri, diagnostics) {
+            collection.entries.set(uri, diagnostics);
+          },
+          delete(uri) {
+            collection.entries.delete(uri);
+          },
+          dispose() {},
+        };
+        diagnosticCollections.push(collection);
+        return collection;
+      },
       registerHoverProvider(selector, provider) {
         hoverProviders.push({ selector, provider });
         return {};
@@ -209,6 +236,17 @@ function createHarness() {
       }
 
       dispose() {}
+    },
+    Diagnostic: class Diagnostic {
+      constructor(range, message, severity) {
+        this.range = range;
+        this.message = message;
+        this.severity = severity;
+      }
+    },
+    DiagnosticSeverity: {
+      Error: 0,
+      Warning: 1,
     },
     ThemeIcon: class ThemeIcon {
       constructor(id) {
@@ -430,6 +468,17 @@ function createHarness() {
         listener({ document, contentChanges: [] });
       }
     },
+    fireDocumentOpen(document) {
+      for (const listener of documentOpenListeners) {
+        listener(document);
+      }
+    },
+    fireDocumentClose(document) {
+      for (const listener of documentCloseListeners) {
+        listener(document);
+      }
+    },
+    diagnosticCollections,
     hoverProviders,
     timers,
     quickPickCalls,
@@ -594,10 +643,13 @@ test("review panel refreshes after a pause in edits, decorations at once", async
 
   assert.ok(decorated() > before);
   assert.doesNotMatch(view.webview.html, /second question/);
-  // The second edit replaced the refresh the first one scheduled.
+  // The second edit replaced the refreshes the first one scheduled (the
+  // panel's and the diagnostics').
   const pending = [...harness.timers.pending.values()];
-  assert.equal(pending.length, 1);
-  assert.ok(pending[0].delay >= 200 && pending[0].delay <= 300);
+  assert.equal(pending.length, 2);
+  for (const { delay } of pending) {
+    assert.ok(delay >= 200 && delay <= 300);
+  }
 
   harness.timers.runAll();
   await new Promise((resolve) => setImmediate(resolve));
@@ -619,7 +671,13 @@ test("review panel refreshes at once on an editor switch and drops a pending ref
   await harness.webviewViewProviders[0].provider.refresh();
 
   assert.match(view.webview.html, /second question/);
-  assert.equal(harness.timers.pending.size, 0);
+  // Only the diagnostics refresh is left: running it does not refresh the
+  // panel.
+  assert.equal(harness.timers.pending.size, 1);
+  editor.document.text += "<!-- @agent unseen question -->\n";
+  harness.timers.runAll();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.doesNotMatch(view.webview.html, /unseen question/);
 });
 
 test("review panel drops a pending refresh when the extension is disposed", async () => {
@@ -632,7 +690,7 @@ test("review panel drops a pending refresh when the extension is disposed", asyn
   );
 
   harness.fireDocumentChange(editor.document);
-  assert.equal(harness.timers.pending.size, 1);
+  assert.equal(harness.timers.pending.size, 2, "panel and diagnostics");
   for (const subscription of subscriptions) {
     subscription.dispose?.();
   }
@@ -2681,4 +2739,98 @@ test("decorations are set on the editor with a discreet timestamp style", () => 
   assert.deepEqual(byStyle({ opacity: "0.6" }), ["%1VB66I0Y"]);
   assert.deepEqual(byStyle({ gutterIconSize: "contain" }), ["gutter 1"]);
   assert.deepEqual(byStyle({ fontWeight: "bold", color: undefined }), ["ok"]);
+});
+
+// Diagnostics `harness` shows for `document`, as plain data.
+function shownDiagnostics(harness, document) {
+  const [collection] = harness.diagnosticCollections;
+  const shown = collection.entries.get(document.uri);
+  return shown && plain(shown.map((d) => ({
+    text: document.text.slice(
+      document.offsetAt(d.range.start),
+      document.offsetAt(d.range.end),
+    ),
+    message: d.message,
+    severity: d.severity,
+    source: d.source,
+    code: d.code,
+  })));
+}
+
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test("diagnostics show the review-syntax check of open Markdown documents", () => {
+  const harness = createHarness();
+  const { document } = harness.createEditor("é x -->\n<!-- @agent q\n", {
+    line: 0,
+    character: 0,
+  });
+  harness.workspace.textDocuments.push(document);
+  harness.api.activate({ subscriptions: [], extensionUri: "extension-uri" });
+
+  assert.equal(harness.diagnosticCollections.length, 1);
+  assert.equal(harness.diagnosticCollections[0].name, "critique");
+  assert.deepEqual(shownDiagnostics(harness, document), [
+    {
+      text: "-->",
+      message: "`-->` closes no block; escape it as `--\\>` if it is text",
+      severity: 1,
+      source: "critique",
+      code: "dangling-closer",
+    },
+    {
+      text: "<!--",
+      message:
+        "`<!--` is never closed by `-->`: what follows is no review item",
+      severity: 0,
+      source: "critique",
+      code: "unclosed-block",
+    },
+  ]);
+});
+
+test("diagnostics refresh at once on open, after a pause in edits, and clear on close", () => {
+  const harness = createHarness();
+  harness.api.activate({ subscriptions: [], extensionUri: "extension-uri" });
+  const { document } = harness.createEditor("<!-- @agent q -->\n", {
+    line: 0,
+    character: 0,
+  });
+
+  harness.fireDocumentOpen(document);
+  assert.deepEqual(shownDiagnostics(harness, document), []);
+
+  document.text += "x -->\n";
+  harness.fireDocumentChange(document);
+  document.text += "y -->\n";
+  harness.fireDocumentChange(document);
+  assert.deepEqual(shownDiagnostics(harness, document), []);
+  harness.timers.runAll();
+  assert.deepEqual(
+    shownDiagnostics(harness, document).map((d) => d.code),
+    ["dangling-closer", "dangling-closer"],
+  );
+
+  document.text += "z -->\n";
+  harness.fireDocumentChange(document);
+  harness.fireDocumentClose(document);
+  assert.equal(shownDiagnostics(harness, document), undefined);
+  harness.timers.runAll();
+  assert.equal(shownDiagnostics(harness, document), undefined);
+});
+
+test("diagnostics leave other languages alone", () => {
+  const harness = createHarness();
+  harness.api.activate({ subscriptions: [], extensionUri: "extension-uri" });
+  const { document } = harness.createEditor("x -->\n", {
+    line: 0,
+    character: 0,
+  });
+  document.languageId = "plaintext";
+
+  harness.fireDocumentOpen(document);
+  harness.fireDocumentChange(document);
+  harness.timers.runAll();
+
+  assert.equal(shownDiagnostics(harness, document), undefined);
 });

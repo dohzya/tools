@@ -377,3 +377,29 @@ test("critique wasm gives the decoration ranges as flat UTF-16 pairs", () => {
   );
   assert.deepEqual(Array.from(decorations.starts), [3, 37]);
 });
+
+test("critique wasm reports the check diagnostics in UTF-16 units", () => {
+  const text = "😀 x -->\n<!-- é";
+  const found = loadCritique().diagnostics(text).map((d) => ({
+    text: text.slice(d.start, d.end),
+    severity: d.severity,
+    code: d.code,
+    message: d.message,
+  }));
+
+  assert.deepEqual(plain(found), [
+    {
+      text: "-->",
+      severity: "warning",
+      code: "dangling-closer",
+      message: "`-->` closes no block; escape it as `--\\>` if it is text",
+    },
+    {
+      text: "<!--",
+      severity: "error",
+      code: "unclosed-block",
+      message:
+        "`<!--` is never closed by `-->`: what follows is no review item",
+    },
+  ]);
+});
