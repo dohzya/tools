@@ -4,7 +4,8 @@
 // Markdown files: review items (ids, short ids, kind, state, lines,
 // messages), the reference map, references, timestamp conversion, and the
 // layout (items and conversations: kind, state, lines), the decorations
-// (the layout regrouped) and the diagnostics (`check --json`).
+// (the layout regrouped), the diagnostics (`check --json`) and the edits:
+// `editText` resolve against `critique review` driven on stdin.
 //
 // Usage: node test/cli-parity.js [file-or-dir...]
 //   CRITIQUE_BIN  critique binary (default: <repo>/target/debug/critique)
@@ -36,6 +37,8 @@ const MIN_CONVERSATIONS = 80;
 // Every code `critique check` reports (ref-statement ones included) must be
 // compared at least once: the samples and fixtures cover all 11.
 const MIN_DIAGNOSTIC_CODES = 11;
+// CLI `review` runs compared with `editText` (apply and cancel per item).
+const MIN_EDITS = 150;
 
 // The repo's Markdown has almost no CR-only, CRLF or astral text around
 // items: the cases where the wasm facade converts offsets and lines.
@@ -60,6 +63,12 @@ const SAMPLES = [
   ],
   ["diagnostics-cr", "𝄞 {++ x\r\r<!-- @agent é 😀 ??}\r"],
   ["nested", "<!--\n@agent see {>> inner <<}\n@me\n-->\n{== hl ==}{>> c <<}\n"],
+  // Resolution: escaped payloads (kept as written), adjacent items, code,
+  // astral text and CRLF around the edits.
+  [
+    "edits",
+    "a {++x --\\> ++\\} y++}{>>c<<} b\r\n{--%1VB66I0Y|é😀--}{~~a~>𝄞~~}\r\n`{++code++}` {==%2026-01-01T00:00:00Z|h==}\r\n",
+  ],
   [
     "refs",
     "<!--\n  ref%갚뚭씀갼:\n  a.md:2;\n  b.md\n-->\n{>> see <!-- ref%1VB66I0Y: a.md:1 --> <<}\n",
@@ -366,6 +375,76 @@ function compareDiagnostics(report, rel, cwd, file, text, critique) {
   for (const d of wasm) report.codes.add(d.code);
 }
 
+// Apply and cancel: `critique review` answers `n` k times, then `a` or
+// `x`, then `q`, on a fresh copy of the file; the CLI splices the
+// replacement of its own `review` path, the extension applies the edits of
+// `editText` (at the item start, as the panel, and inside it, as the
+// cursor). The CLI has no apply or cancel for conversations: there the
+// edit must remove the block.
+function compareEdits(report, rel, cwd, file, stateDir, text, items, critique) {
+  const edited = (request) => {
+    let result;
+    try {
+      result = critique.editText(text, request);
+    } catch (error) {
+      return `error: ${error.message}`;
+    }
+    if (result === null) return null;
+    let out = text;
+    for (const e of [...result.edits].reverse()) {
+      out = out.slice(0, e.start) + e.text + out.slice(e.end);
+    }
+    return out;
+  };
+  // Inside the item, not between the two units of a surrogate pair.
+  const inside = (item) => {
+    const at = item.start + Math.floor((item.end - item.start) / 2);
+    const unit = text.charCodeAt(at);
+    return unit >= 0xdc00 && unit <= 0xdfff ? at + 1 : at;
+  };
+  items.forEach((item, k) => {
+    for (const resolution of ["apply", "cancel"]) {
+      const at = [item.start, inside(item)];
+      const wasm = at.map((at) => edited({ op: "resolve", at, resolution }));
+      if (item.kind === "conversation") {
+        const removed = text.slice(0, item.start) + text.slice(item.end);
+        same(report, rel, `${resolution} conversation ${k + 1}`, [
+          removed,
+          removed,
+        ], wasm);
+        continue;
+      }
+      fs.writeFileSync(path.join(cwd, file), text);
+      const key = resolution === "apply" ? "a" : "x";
+      const out = run(
+        cwd,
+        ["review", file, "--state-dir", stateDir],
+        `${"n\n".repeat(k)}${key}\nq\n`,
+      );
+      if (out.status !== 0) {
+        report.divergences.push(`${rel}: review exited ${out.status}`);
+        continue;
+      }
+      // The item the CLI acted on: its (k+1)th header, `3/7 addition
+      // 5SUMpH doc.md:4-4` (the next one is shown before the `q`).
+      const header = [
+        ...out.stdout.matchAll(/^(\d+)\/(\d+) .* (\S+) doc\.md:\d+-\d+$/gm),
+      ][k];
+      same(
+        report,
+        rel,
+        `review item ${k + 1}`,
+        [k + 1, items.length, item.shortId],
+        header && [Number(header[1]), Number(header[2]), header[3]],
+      );
+      const cli = fs.readFileSync(path.join(cwd, file), "utf8");
+      same(report, rel, `${resolution} item ${k + 1}`, [cli, cli], wasm);
+      report.edits += 1;
+    }
+  });
+  fs.writeFileSync(path.join(cwd, file), text);
+}
+
 function same(report, rel, what, expected, actual) {
   const a = JSON.stringify(expected);
   const b = JSON.stringify(actual);
@@ -404,6 +483,7 @@ function main() {
     refs: 0,
     spans: 0,
     diagnostics: 0,
+    edits: 0,
     codes: new Set(),
     skipped: [],
     divergences: [],
@@ -438,6 +518,16 @@ function main() {
       compareRefs(report, rel, cwd, file, text, critique);
       compareTimestamps(report, rel, cwd, file, critique);
       compareDiagnostics(report, rel, cwd, file, text, critique);
+      compareEdits(
+        report,
+        rel,
+        cwd,
+        file,
+        stateDir,
+        text,
+        wasm.items,
+        critique,
+      );
       report.files += 1;
       report.items += wasm.items.length;
       fs.rmSync(cwd, { recursive: true, force: true });
@@ -446,7 +536,7 @@ function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   console.log(
-    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes) compared`,
+    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits compared`,
   );
   for (const s of report.skipped) console.log(`skipped: ${s}`);
   for (const d of report.divergences) console.log(`DIVERGENCE ${d}`);
@@ -454,10 +544,10 @@ function main() {
     if (
       report.files < MIN_FILES || report.items < MIN_ITEMS ||
       report.conversations < MIN_CONVERSATIONS ||
-      report.codes.size < MIN_DIAGNOSTIC_CODES
+      report.codes.size < MIN_DIAGNOSTIC_CODES || report.edits < MIN_EDITS
     ) {
       console.log(
-        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes)`,
+        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits)`,
       );
       process.exitCode = 1;
     }
