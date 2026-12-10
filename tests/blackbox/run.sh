@@ -71,6 +71,16 @@ execute_case() {
   cwd=$(jq -r '.cwd // "."' "$cdir/case.json")
   mkdir -p "$run/work" "$run/home" "$run/actual/files"
   [ -n "$fixture" ] && cp -a "$ROOT/fixtures/$fixture/." "$run/work/"
+  # File mtimes are inputs (critique stamps an untimestamped message with
+  # its file mtime): pin them to the CRITIQUE_NOW instant, not the checkout
+  # time. Files setup.sh writes are pinned after it too, unless it pinned
+  # them itself or they sit in a Git work tree (its index records their
+  # mtimes: a later `git status` would rewrite it). setup.start is dated a
+  # minute later, not now: a file written in the same clock tick as the
+  # marker is still newer, one dated by `touch -t 202601010000` is not.
+  local pin=(env TZ=UTC touch -h -t 202601010000.00)
+  find "$run/work" -exec "${pin[@]}" {} +
+  env TZ=UTC touch -t 202601010001.00 "$run/setup.start"
   local envs=() line
   while IFS= read -r line; do envs+=("$line"); done < <(jq -r '.env // {} | to_entries[] | "\(.key)=\(.value)"' "$cdir/case.json")
   # CRITIQUE_NOW: fixed clock of every critique clock read (stamps, dates).
@@ -84,6 +94,8 @@ execute_case() {
   if [ -f "$cdir/setup.sh" ]; then
     (cd "$run/work" && env "${unset_env[@]}" "${base_env[@]}" bash "$cdir/setup.sh") >"$run/setup.log" 2>&1 \
       || { echo "setup failed" >>"$run/setup.log"; return 3; }
+    find "$run/work" \( -type d -exec test -e {}/.git \; -prune \) \
+      -o \( -newer "$run/setup.start" -exec "${pin[@]}" {} + \)
   fi
   cp -a "$run/work" "$run/snapshot"
   local args=()
