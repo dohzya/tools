@@ -109,14 +109,9 @@ fn span_end(b: &[u8], i: usize, n: usize) -> Option<usize> {
 }
 
 /// Byte ranges of the code of `text`, in order.
-pub(crate) fn code_ranges(text: &str) -> Vec<(usize, usize)> {
+#[cfg(test)]
+fn code_ranges(text: &str) -> Vec<(usize, usize)> {
     scan_code(text).ranges
-}
-
-/// Opening fence runs (from the first fence character to the line end) of
-/// the fences no line closes: they run to the end of the text.
-pub(crate) fn unclosed_fences(text: &str) -> Vec<(usize, usize)> {
-    scan_code(text).unclosed
 }
 
 struct CodeScan {
@@ -179,9 +174,16 @@ fn scan_code(text: &str) -> CodeScan {
 /// character glued to code stays glued (a backtick is no blank, no word
 /// character and no delimiter).
 pub(crate) fn mask(text: &str) -> Cow<'_, str> {
-    let ranges = code_ranges(text);
+    mask_with_unclosed(text).0
+}
+
+/// [`mask`], and the opening fence runs (from the first fence character to
+/// the line end) of the fences no line closes: they run to the end of the
+/// text.
+pub(crate) fn mask_with_unclosed(text: &str) -> (Cow<'_, str>, Vec<(usize, usize)>) {
+    let CodeScan { ranges, unclosed } = scan_code(text);
     if ranges.is_empty() {
-        return Cow::Borrowed(text);
+        return (Cow::Borrowed(text), unclosed);
     }
     let mut bytes = text.as_bytes().to_vec();
     for (a, e) in ranges {
@@ -192,7 +194,10 @@ pub(crate) fn mask(text: &str) -> Cow<'_, str> {
         }
     }
     // Whole UTF-8 sequences are replaced by ASCII: still valid.
-    Cow::Owned(String::from_utf8(bytes).unwrap_or_default())
+    (
+        Cow::Owned(String::from_utf8(bytes).unwrap_or_default()),
+        unclosed,
+    )
 }
 
 #[cfg(test)]

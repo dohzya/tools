@@ -576,8 +576,11 @@ fn parse_targets(statement: &str) -> Vec<Target> {
 
 /// `<!-- -->` blocks, code skipped (see [`crate::code`]).
 fn html_comments(text: &str) -> Vec<(usize, usize)> {
-    let masked = crate::code::mask(text);
-    let text = masked.as_ref();
+    html_comments_in(&crate::code::mask(text))
+}
+
+/// [`html_comments`] of an already masked text.
+fn html_comments_in(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut i = 0;
     while let Some(k) = text[i..].find("<!--") {
@@ -682,9 +685,14 @@ fn make(
 
 /// All references of a document, in order.
 pub fn collect_references(text: &str) -> Vec<Reference> {
+    collect_references_in(text, &crate::code::mask(text))
+}
+
+/// [`collect_references`], `masked` being [`crate::code::mask`] of `text`.
+pub(crate) fn collect_references_in(text: &str, masked: &str) -> Vec<Reference> {
     let lines = LineIndex::new(text);
     let mut refs: Vec<Reference> = Vec::new();
-    for (start, end) in html_comments(text) {
+    for (start, end) in html_comments_in(masked) {
         let raw = &text[start..end];
         let content = &raw[4..raw.len() - 3];
         let trimmed = content.trim_start_matches(is_js_whitespace);
@@ -763,7 +771,13 @@ pub fn target_spans(reference: &Reference) -> Vec<(usize, usize, &Target)> {
 /// Byte ranges of the `ref%ts:` timestamp values, one per reference block
 /// that has one.
 pub fn reference_timestamp_spans(text: &str) -> Vec<(usize, usize)> {
-    html_comments(text)
+    reference_timestamp_spans_in(text, &crate::code::mask(text))
+}
+
+/// [`reference_timestamp_spans`], `masked` being [`crate::code::mask`] of
+/// `text`.
+pub(crate) fn reference_timestamp_spans_in(text: &str, masked: &str) -> Vec<(usize, usize)> {
+    html_comments_in(masked)
         .into_iter()
         .filter_map(|(start, end)| {
             let content = &text[start + 4..end - 3];

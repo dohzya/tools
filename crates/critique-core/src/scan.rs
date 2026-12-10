@@ -1519,8 +1519,11 @@ mod tests {
 /// text (TS `DISPLAY_CONVERSATION_TIMESTAMP_RE`, no delimiter required);
 /// returns the byte ranges of the values. Code is skipped.
 fn conversation_ts_matches(text: &str) -> Vec<(usize, usize)> {
-    let masked = crate::code::mask(text);
-    let text = masked.as_ref();
+    conversation_ts_matches_in(&crate::code::mask(text))
+}
+
+/// [`conversation_ts_matches`] of an already masked text.
+fn conversation_ts_matches_in(text: &str) -> Vec<(usize, usize)> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -1645,14 +1648,15 @@ fn convert_annotation_timestamps(
 /// `ref%ts:` prefixes of references). A value is located by its shape;
 /// whether it is a real instant is for the caller to parse.
 pub fn timestamp_spans(text: &str) -> Vec<(usize, usize)> {
-    let mut spans: Vec<_> = conversation_ts_matches(text)
+    timestamp_spans_in(text, &crate::code::mask(text))
+}
+
+/// [`timestamp_spans`], `masked` being [`crate::code::mask`] of `text`.
+pub(crate) fn timestamp_spans_in(text: &str, masked: &str) -> Vec<(usize, usize)> {
+    let mut spans: Vec<_> = conversation_ts_matches_in(masked)
         .into_iter()
-        .chain(
-            find_annotation_timestamps(&crate::code::mask(text))
-                .into_iter()
-                .map(|m| m.ts),
-        )
-        .chain(crate::refs::reference_timestamp_spans(text))
+        .chain(find_annotation_timestamps(masked).into_iter().map(|m| m.ts))
+        .chain(crate::refs::reference_timestamp_spans_in(text, masked))
         .collect();
     spans.sort_unstable();
     spans.dedup();

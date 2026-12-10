@@ -51,6 +51,10 @@ pub(crate) fn delimiters(text: &str) -> Vec<Delimiter> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     for start in 0..b.len() {
+        // The first bytes of the openers and closers: the others start none.
+        if !matches!(b[start], b'<' | b'{' | b'-' | b'?' | b'+' | b'=' | b'~') {
+            continue;
+        }
         for syntax in Syntax::ALL {
             for (pattern, head, opener) in [(syntax.opener(), 1, true), (syntax.closer(), 2, false)]
             {

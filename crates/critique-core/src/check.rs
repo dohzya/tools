@@ -61,7 +61,7 @@ fn diagnostic(
 pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
     // Code outside blocks is no review syntax: blocks and stray delimiters
     // are found on the text without it (same offsets).
-    let masked = crate::code::mask(text);
+    let (masked, unclosed_fences) = crate::code::mask_with_unclosed(text);
     let pass = scan::block_pass(&masked, |_| true);
     let mut out = Vec::new();
     for &(at, syntax) in &pass.unclosed {
@@ -81,8 +81,13 @@ pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
             ),
         ));
     }
-    let inside =
-        |start: usize, end: usize| pass.blocks.iter().any(|&(a, e, _)| a <= start && end <= e);
+    // The blocks are disjoint and in order: only the last one starting at or
+    // before `start` can hold the range (a linear search made `check`
+    // quadratic).
+    let inside = |start: usize, end: usize| {
+        let k = pass.blocks.partition_point(|&(a, _, _)| a <= start);
+        k > 0 && end <= pass.blocks[k - 1].1
+    };
     for d in escape::delimiters(&masked) {
         if !d.opener && d.run == 0 && !inside(d.start, d.end) {
             out.push(diagnostic(
@@ -98,7 +103,7 @@ pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
             ));
         }
     }
-    for (a, e) in crate::code::unclosed_fences(text) {
+    for (a, e) in unclosed_fences {
         out.push(diagnostic(
             a,
             e,
@@ -134,7 +139,7 @@ pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
             glued_markers(text, from, e - syntax.closer().len(), syntax, &mut out);
         }
     }
-    for (a, e) in scan::timestamp_spans(text) {
+    for (a, e) in scan::timestamp_spans_in(text, &masked) {
         if inside(a, e) && parse_review_timestamp(&text[a..e]).is_none() {
             out.push(diagnostic(
                 a,
@@ -148,7 +153,7 @@ pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
             ));
         }
     }
-    for reference in refs::collect_references(text) {
+    for reference in refs::collect_references_in(text, &masked) {
         for issue in refs::validate_snapshots(&reference) {
             out.push(diagnostic(
                 reference.start,
@@ -341,6 +346,25 @@ mod tests {
         assert_eq!(
             found("<!-- {++ x -->"),
             [("unbalanced-delimiter", Warning, "{++")]
+        );
+    }
+
+    // Several blocks: a closer or a timestamp is looked up among them by
+    // position (before the first, between two, at an edge, after the last).
+    #[test]
+    fn closers_and_timestamps_between_several_blocks() {
+        let text = "--> {++ a ++} ++} <!-- @me x --> --> \
+{-- %2026-02-30T00:00:00Z --} @me%2026-02-30T00:00:00Z \
+{++%2026-02-30T00:00:00Z|b++}--}";
+        assert_eq!(
+            found(text),
+            [
+                ("dangling-closer", Warning, "-->"),
+                ("dangling-closer", Warning, "++}"),
+                ("dangling-closer", Warning, "-->"),
+                ("invalid-timestamp", Error, "2026-02-30T00:00:00Z"),
+                ("dangling-closer", Warning, "--}"),
+            ]
         );
     }
 
