@@ -73,7 +73,7 @@ execute_case() {
   [ -n "$fixture" ] && cp -a "$ROOT/fixtures/$fixture/." "$run/work/"
   local envs=() line
   while IFS= read -r line; do envs+=("$line"); done < <(jq -r '.env // {} | to_entries[] | "\(.key)=\(.value)"' "$cdir/case.json")
-  # CRITIQUE_NOW: fixed clock of the reference-map dates (critique only).
+  # CRITIQUE_NOW: fixed clock of every critique clock read (stamps, dates).
   local base_env=(HOME="$run/home" TZ=UTC LC_ALL=C.UTF-8 GIT_CEILING_DIRECTORIES="$run"
     CRITIQUE_NOW=1767225600
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 BB_REAL_HOME="$HOME"

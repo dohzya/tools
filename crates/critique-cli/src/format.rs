@@ -516,9 +516,9 @@ pub fn format_status_stats(
     )
 }
 
-fn short_timestamp(host: &dyn Host, t: ReviewTimestamp) -> String {
+fn short_timestamp(host: &dyn Host, now: u64, t: ReviewTimestamp) -> String {
     let local = host.local_time(t.unix_seconds);
-    let now = host.local_time(host.now().unix_seconds);
+    let now = host.local_time(now);
     let time = format!("{:02}:{:02}:{:02}", local.hour, local.minute, local.second);
     if (local.year, local.month, local.day) == (now.year, now.month, now.day) {
         time
@@ -527,8 +527,14 @@ fn short_timestamp(host: &dyn Host, t: ReviewTimestamp) -> String {
     }
 }
 
-/// Compact `status` stats.
-pub fn format_short_status_stats(style: &Style, host: &dyn Host, stats: &Stats) -> String {
+/// Compact `status` stats; the last activity shows its date unless it is
+/// on the day of `now` (unix seconds).
+pub fn format_short_status_stats(
+    style: &Style,
+    host: &dyn Host,
+    now: u64,
+    stats: &Stats,
+) -> String {
     let mut parts: Vec<String> = Vec::new();
     let total = stats.total_conversations();
     let pending = stats.conversations[0] + stats.conversations[1];
@@ -576,6 +582,6 @@ pub fn format_short_status_stats(style: &Style, host: &dyn Host, stats: &Stats) 
         "{rendered} {} {} {}",
         style.paint("-", Paint::Dim),
         style.paint(source, source_paint(last.source)),
-        style.paint(&short_timestamp(host, last.timestamp), Paint::Dim)
+        style.paint(&short_timestamp(host, now, last.timestamp), Paint::Dim)
     )
 }

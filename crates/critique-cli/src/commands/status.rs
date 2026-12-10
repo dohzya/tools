@@ -67,6 +67,8 @@ pub fn run(ctx: &mut Ctx<'_>, options: &Options) -> Result<()> {
         return Ok(());
     }
 
+    // "Today" of the short formats, which print the time only for it.
+    let now = ctx.now()?.unix_seconds;
     let long = options.status_format == StatusFormat::Long;
     let mut lines: Vec<String> = Vec::new();
     if long {
@@ -83,7 +85,7 @@ pub fn run(ctx: &mut Ctx<'_>, options: &Options) -> Result<()> {
         let name = ctx.rel(file);
         match options.status_format {
             StatusFormat::Recap => {
-                let short = format::format_short_status_stats(&style, ctx.host, &stats);
+                let short = format::format_short_status_stats(&style, ctx.host, now, &stats);
                 let status = options
                     .template
                     .as_ref()
@@ -91,7 +93,7 @@ pub fn run(ctx: &mut Ctx<'_>, options: &Options) -> Result<()> {
                 lines.push(format!("{name}\t{status}"));
             }
             StatusFormat::Short => {
-                let short = format::format_short_status_stats(&style, ctx.host, &stats);
+                let short = format::format_short_status_stats(&style, ctx.host, now, &stats);
                 lines.push(format!(
                     "{}: {}",
                     style.paint(&name, Paint::Bold),

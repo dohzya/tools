@@ -125,7 +125,7 @@ fn purge(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
         None => 0,
     };
     let dry_run = parsed.flag("dry-run");
-    let now = ctx.ids_now()?;
+    let now = ctx.now()?.unix_seconds;
     let before = ctx.read_map()?;
     let (map, purged) = refmap::purge_orphans(
         &refreshed(ctx, now)?,

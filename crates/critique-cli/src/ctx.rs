@@ -2,7 +2,7 @@
 
 use crate::args::{CliError, Result, err};
 use crate::config::{self, Settings};
-use crate::host::Host;
+use crate::host::{Host, Instant};
 use crate::paths;
 use critique_core::agent::SessionSnapshot;
 use critique_core::refmap::{self, ReferenceMap};
@@ -128,15 +128,9 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    /// Clock of the reference-map dates: `CRITIQUE_NOW` (unix seconds, for
-    /// tests), else the system clock.
-    pub fn ids_now(&self) -> Result<u64> {
-        match self.host.env("CRITIQUE_NOW").filter(|v| !v.is_empty()) {
-            Some(v) => v
-                .parse()
-                .map_err(|_| CliError(format!("CRITIQUE_NOW must be unix seconds, got {v}"))),
-            None => Ok(self.host.now().unix_seconds),
-        }
+    /// The clock of every command: see [`now`].
+    pub fn now(&self) -> Result<Instant> {
+        now(self.host)
     }
 
     /// Directory the reference-map paths (and the paths ids hash) are
@@ -183,7 +177,7 @@ impl Ctx<'_> {
         if !complete && items.is_empty() {
             return Ok(Vec::new());
         }
-        let now = self.ids_now()?;
+        let now = self.now()?.unix_seconds;
         let anns: Vec<_> = items.iter().map(|i| i.ann.clone()).collect();
         let clock = complete.then_some(now);
         let key = self.map_path(file);
@@ -231,5 +225,24 @@ impl Ctx<'_> {
     /// show the same short id. Read-only; call it after [`Self::assign_ids`].
     pub fn project_ids(&self, ids: &[String]) -> Result<Vec<String>> {
         Ok(refmap::project_ids(&self.read_map()?, ids))
+    }
+}
+
+/// Now: `CRITIQUE_NOW` (unix seconds, for tests: stamps, session dates,
+/// reference-map dates and "today" all follow it) in the local offset of
+/// that instant, else the system clock.
+pub fn now(host: &dyn Host) -> Result<Instant> {
+    match host.env("CRITIQUE_NOW").filter(|v| !v.is_empty()) {
+        Some(v) => {
+            let unix_seconds: u64 = v
+                .parse()
+                .map_err(|_| CliError(format!("CRITIQUE_NOW must be unix seconds, got {v}")))?;
+            Ok(Instant {
+                unix_seconds,
+                offset_minutes: host.local_offset_minutes(i64::try_from(unix_seconds).unwrap_or(0)),
+                millis: 0,
+            })
+        }
+        None => Ok(host.now()),
     }
 }

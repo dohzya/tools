@@ -21,7 +21,7 @@ Needs before starting: normalizers `wl-id`, `short-ts`, `iso-ts` (exist); `claud
 
 ## dz-review
 
-476 `parity` cases under `cases/dz-review/<group>/` recorded from the Deno reference, plus 70 `md ref`/`md resolve` MRFI cases under `cases/md/ref|resolve/` (these use the `dz-review-refs` fixture). Run: `tests/blackbox/run.sh --ref deno --tool dz-review`.
+680 cases under `cases/dz-review/<group>/`: 460 `parity` cases recorded from the Deno reference and 220 `new-spec` cases, the deliberate differences of `critique` (listed in [`critique.md`](../../docs/specs/critique.md); some were parity cases promoted with `promote-new-spec.sh`), plus 70 `md ref`/`md resolve` MRFI cases under `cases/md/ref|resolve/` (these use the `dz-review-refs` fixture). Run: `tests/blackbox/run.sh --ref rust --tool dz-review`. The group counts below are those of the Deno recording.
 
 | Group        | Cases | What it pins                                                                                                                                                                                                        |
 | ------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

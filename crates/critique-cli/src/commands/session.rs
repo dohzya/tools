@@ -168,19 +168,23 @@ fn target_files(
 fn now_iso(ctx: &Ctx<'_>) -> Result<String> {
     encode_local(
         ctx,
-        i64::try_from(ctx.host.now().unix_seconds).unwrap_or(0),
+        i64::try_from(ctx.now()?.unix_seconds).unwrap_or(0),
         Format::Iso,
     )
 }
 
-fn started_at(ctx: &Ctx<'_>) -> String {
-    let now = ctx.host.now();
+fn started_at(ctx: &Ctx<'_>) -> Result<String> {
+    let now = ctx.now()?;
     let utc =
         critique_core::timestamp::format_for_display(critique_core::timestamp::ReviewTimestamp {
             unix_seconds: now.unix_seconds,
             offset_minutes: 0,
         });
-    format!("{}.{:03}Z", utc.trim_end_matches("+00:00"), now.millis)
+    Ok(format!(
+        "{}.{:03}Z",
+        utc.trim_end_matches("+00:00"),
+        now.millis
+    ))
 }
 
 fn write_snapshot(ctx: &Ctx<'_>, snapshot: &SessionSnapshot) -> Result<()> {
@@ -199,7 +203,7 @@ fn stamp_and_snapshot(ctx: &Ctx<'_>, resolved: &[String]) -> Result<SessionSnaps
         let Some(text) = text_of(&original, &file.path) else {
             continue;
         };
-        let fallback = mtime_or_now(ctx, &file.path);
+        let fallback = mtime_or_now(ctx, &file.path)?;
         let (_, updated) = transform(ctx, text, fallback, Format::Iso)?;
         if updated != text {
             ctx.host.write(&file.path, &updated)?;
@@ -221,7 +225,7 @@ fn stamp_and_snapshot(ctx: &Ctx<'_>, resolved: &[String]) -> Result<SessionSnaps
         .collect();
     Ok(SessionSnapshot {
         version: 1,
-        started_at: started_at(ctx),
+        started_at: started_at(ctx)?,
         cwd: crate::paths::slashes(&ctx.host.cwd()),
         files,
         items: state.items,
@@ -229,12 +233,12 @@ fn stamp_and_snapshot(ctx: &Ctx<'_>, resolved: &[String]) -> Result<SessionSnaps
     })
 }
 
-fn mtime_or_now(ctx: &Ctx<'_>, file: &str) -> i64 {
-    let secs = ctx
-        .host
-        .mtime_seconds(file)
-        .unwrap_or_else(|| ctx.host.now().unix_seconds);
-    i64::try_from(secs).unwrap_or(0)
+fn mtime_or_now(ctx: &Ctx<'_>, file: &str) -> Result<i64> {
+    let secs = match ctx.host.mtime_seconds(file) {
+        Some(secs) => secs,
+        None => ctx.now()?.unix_seconds,
+    };
+    Ok(i64::try_from(secs).unwrap_or(0))
 }
 
 fn transform(
@@ -304,7 +308,7 @@ fn start(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
         let original = collect_state(ctx, &resolved, false)?;
         SessionSnapshot {
             version: 1,
-            started_at: started_at(ctx),
+            started_at: started_at(ctx)?,
             cwd: crate::paths::slashes(&ctx.host.cwd()),
             files: original
                 .files
@@ -608,7 +612,7 @@ fn restore_formats(ctx: &Ctx<'_>, snapshot: &SessionSnapshot, file_list: &[Strin
             continue;
         }
         let text = ctx.read_file(file)?;
-        let (_, updated) = transform(ctx, &text, mtime_or_now(ctx, file), format)?;
+        let (_, updated) = transform(ctx, &text, mtime_or_now(ctx, file)?, format)?;
         if updated != text {
             ctx.host.write(file, &updated)?;
         }

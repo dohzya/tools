@@ -1,0 +1,8 @@
+{
+  "tool": "dz-review",
+  "args": [
+    "now"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec: every clock read of the CLI honours CRITIQUE_NOW (unix seconds, for tests; the runner sets 1767225600), not only the reference-map dates (docs/specs/critique.md)."
+}

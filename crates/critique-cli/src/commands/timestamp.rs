@@ -57,7 +57,7 @@ fn transform(
 /// `timestamp`.
 pub fn run(ctx: &mut Ctx<'_>, options: &Options) -> Result<()> {
     let rules = files::read_rules(ctx);
-    let now = i64::try_from(ctx.host.now().unix_seconds).unwrap_or(0);
+    let now = i64::try_from(ctx.now()?.unix_seconds).unwrap_or(0);
     if options.stdin {
         let text = ctx.host.read_stdin();
         let (_, updated) = transform(ctx, &text, now, options.timestamp_format)?;

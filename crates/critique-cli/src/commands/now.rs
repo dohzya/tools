@@ -125,7 +125,7 @@ pub fn run(ctx: &mut Ctx<'_>, options: &Options) -> Result<()> {
     let text = match options.date.as_deref().filter(|d| !d.is_empty()) {
         None => encode_local(
             ctx,
-            i64::try_from(ctx.host.now().unix_seconds).unwrap_or(0),
+            i64::try_from(ctx.now()?.unix_seconds).unwrap_or(0),
             format,
         )?,
         Some(input) => match parse_review_timestamp(input) {
