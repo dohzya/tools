@@ -67,6 +67,8 @@ function createHarness() {
   const documentOpenListeners = [];
   const documentCloseListeners = [];
   const diagnosticCollections = [];
+  const informationMessages = [];
+  const errorMessages = [];
   // Fake timers for the bundle: a test runs them explicitly.
   const timers = {
     next: 1,
@@ -128,7 +130,12 @@ function createHarness() {
           items.find((item) => item.label === quickPickLabel) ?? items[0],
         );
       },
-      showInformationMessage() {},
+      showInformationMessage(message) {
+        informationMessages.push(message);
+      },
+      showErrorMessage(message) {
+        errorMessages.push(message);
+      },
     },
     workspace: {
       workspaceFolders: [{ uri: { fsPath: isolatedStateDir } }],
@@ -461,8 +468,10 @@ function createHarness() {
     createEditor,
     createWebviewView,
     definitionProviders,
+    errorMessages,
     executedCommandCalls,
     executedCommands,
+    informationMessages,
     fireDocumentChange(document) {
       for (const listener of documentChangeListeners) {
         listener({ document, contentChanges: [] });
@@ -1324,6 +1333,30 @@ test("review panel webview can resolve annotations", async () => {
     resolution: "cancel",
   });
   assert.equal(editor.document.text, "Before new text after old text");
+});
+
+test("review panel resolves the second of two adjacent annotations", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor("{==a==}{>>long comment<<}", {
+    line: 0,
+    character: 0,
+  });
+
+  harness.api.activate({ subscriptions: [], extensionUri: "extension-uri" });
+  const view = harness.createWebviewView();
+  await harness.webviewViewProviders[0].provider.resolveWebviewView(view);
+  const [, comment] = await harness.api.collectReviewPanelItems(
+    editor.document,
+  );
+
+  await view.postMessageFromWebview({
+    type: "resolveAnnotation",
+    item: comment,
+    resolution: "cancel",
+  });
+
+  assert.equal(editor.document.text, "{==a==}");
+  assert.deepEqual(harness.informationMessages, []);
 });
 
 test("review panel reveal command moves the active editor to the selected item", async () => {
@@ -2340,6 +2373,48 @@ test("cancel ignores plain HTML comments without review roles", async () => {
   await harness.api.cancelCriticMarkupAnnotation();
 
   assert.equal(editor.document.text, "<!-- plain note -->");
+});
+
+test("resolution ignores review syntax in Markdown code and glued markers", async () => {
+  // A glued marker is no marker (D11): the block is a plain comment.
+  for (const text of ["`{++b++}`", "<!--@me x -->", "```\n{--b--}\n```"]) {
+    const harness = createHarness();
+    const editor = harness.createEditor(text, { line: 0, character: 4 });
+
+    await harness.api.applyCriticMarkupAnnotation();
+
+    assert.equal(editor.document.text, text);
+    assert.deepEqual(harness.informationMessages, [
+      "No review annotation at cursor.",
+    ]);
+  }
+});
+
+test("resolution inside a conversation resolves the conversation", async () => {
+  // A block quoted in a conversation is conversation text, not an item
+  // (D13): the conversation goes, as the panel lists it.
+  const harness = createHarness();
+  const editor = harness.createEditor(
+    "a\n<!--\n@agent see {>> inner <<}\n-->\nb",
+    { line: 2, character: 14 },
+  );
+
+  await harness.api.cancelCriticMarkupAnnotation();
+
+  assert.equal(editor.document.text, "a\n\nb");
+});
+
+test("apply places the cursor after the accepted text", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor("😀 {++é𝄞++} z", {
+    line: 0,
+    character: 5,
+  });
+
+  await harness.api.applyCriticMarkupAnnotation();
+
+  assert.equal(editor.document.text, "😀 é𝄞 z");
+  assert.deepEqual(editor.selection.active, { line: 0, character: 6 });
 });
 
 test("applies custom review annotations", async () => {

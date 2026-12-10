@@ -403,3 +403,28 @@ test("critique wasm reports the check diagnostics in UTF-16 units", () => {
     },
   ]);
 });
+
+test("critique wasm editText resolves the item at a UTF-16 offset", () => {
+  const critique = loadCritique();
+  const text = "😀 {++é++} z";
+  const result = critique.editText(text, {
+    op: "resolve",
+    at: 4,
+    resolution: "apply",
+  });
+
+  // Array.from: arrays built inside the vm context fail strict deepEqual.
+  assert.deepEqual(Array.from(result.edits, (e) => ({ ...e })), [
+    { start: 3, end: 10, text: "é" },
+  ]);
+  assert.equal(result.cursor, 4);
+  assert.equal(
+    critique.editText(text, { op: "resolve", at: 0, resolution: "cancel" }),
+    null,
+  );
+  assert.throws(
+    () =>
+      critique.editText(text, { op: "resolve", at: 1, resolution: "apply" }),
+    /surrogate pair/,
+  );
+});

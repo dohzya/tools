@@ -40,6 +40,19 @@ for (const name of ["decorations", "diagnostics"]) {
     console.log(`wrapper ${name}`, best(20, () => t.critique[name](text)));
   }
 }
+// An edit request (on command, not per keystroke): resolve an item in the
+// middle of the document; the core scans the whole text for it.
+if (t.critique.editText) {
+  const at = text.indexOf("{", Math.floor(text.length / 2)) + 1;
+  console.log(
+    "wrapper editText(resolve)",
+    best(
+      20,
+      () =>
+        t.critique.editText(text, { op: "resolve", at, resolution: "apply" }),
+    ),
+  );
+}
 const mapFile = doc.replace(/doc-(\d+)\.md$/, "map-$1.json");
 if (fs.existsSync(mapFile) && process.env.ITEMS !== "0") {
   const map = fs.readFileSync(mapFile, "utf8");

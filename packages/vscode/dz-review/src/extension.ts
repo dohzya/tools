@@ -117,8 +117,6 @@ const CRITICMARKUP_ANNOTATION_RE =
   /\{\+\+[\s\S]*?\+\+\}|\{--[\s\S]*?--\}|\{==[\s\S]*?==\}|\{>>[\s\S]*?<<\}|\{\?\?[\s\S]*?\?\?\}|\{~~[\s\S]*?~>[\s\S]*?~~\}/g;
 const TIMESTAMPABLE_CRITICMARKUP_ANNOTATION_RE =
   /\{\+\+[\s\S]*?\+\+\}|\{--[\s\S]*?--\}|\{==[\s\S]*?==\}|\{>>[\s\S]*?<<\}|\{~~[\s\S]*?~>[\s\S]*?~~\}/g;
-const REVIEW_RESOLUTION_RE =
-  /<!--[\s\S]*?-->|\{\+\+[\s\S]*?\+\+\}|\{--[\s\S]*?--\}|\{==[\s\S]*?==\}|\{>>[\s\S]*?<<\}|\{\?\?[\s\S]*?\?\?\}|\{~~[\s\S]*?~>[\s\S]*?~~\}/g;
 
 const TIMESTAMP_VALUE_PATTERN = String
   .raw`[A-Za-z0-9]{8}|[\uac00-\ucbff]{4}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:?\d{2})`;
@@ -894,13 +892,19 @@ async function resolveReviewPanelAnnotation(
     return;
   }
 
-  const annotation = findCurrentCriticMarkupAnnotation(
-    editor.document.getText(),
-    resolvedItem.start,
-  );
+  const result = requestEdit(editor.document.getText(), {
+    op: "resolve",
+    at: resolvedItem.start,
+    resolution,
+  });
+  if (result === undefined) {
+    return;
+  }
+
+  const [edit] = result?.edits ?? [];
   if (
-    !annotation || annotation.start !== resolvedItem.start ||
-    annotation.end !== resolvedItem.end
+    !result || result.edits.length !== 1 || edit.start !== resolvedItem.start ||
+    edit.end !== resolvedItem.end
   ) {
     void vscode.window.showInformationMessage(
       "No review annotation for this panel item.",
@@ -908,18 +912,7 @@ async function resolveReviewPanelAnnotation(
     return;
   }
 
-  const replacement = resolution === "apply"
-    ? annotation.apply
-    : annotation.cancel;
-  await editor.edit((edit) => {
-    edit.replace(
-      new vscode.Range(
-        editor.document.positionAt(annotation.start),
-        editor.document.positionAt(annotation.end),
-      ),
-      replacement,
-    );
-  });
+  await applyEdit(editor, result, false);
 }
 
 async function findReviewPanelConversation(
@@ -1679,35 +1672,64 @@ async function resolveCriticMarkupAnnotation(
     return;
   }
 
-  const text = editor.document.getText();
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const annotation = findCurrentCriticMarkupAnnotation(text, offset);
+  const result = requestEdit(editor.document.getText(), {
+    op: "resolve",
+    at: editor.document.offsetAt(editor.selection.active),
+    resolution,
+  });
+  if (result === undefined) {
+    return;
+  }
 
-  if (!annotation) {
+  if (!result) {
     void vscode.window.showInformationMessage(
       "No review annotation at cursor.",
     );
     return;
   }
 
-  const replacement = resolution === "apply"
-    ? annotation.apply
-    : annotation.cancel;
+  await applyEdit(editor, result, true);
+}
 
-  await editor.edit((edit) => {
-    edit.replace(
-      new vscode.Range(
-        editor.document.positionAt(annotation.start),
-        editor.document.positionAt(annotation.end),
-      ),
-      replacement,
+// Runs a core edit request on `text`, which must be the document text the
+// edits are then applied to, with no await in between (the offsets are
+// those of that text). `undefined`: the core refused it, reported here.
+function requestEdit(
+  text: string,
+  request: critique.EditRequest,
+): critique.EditResult | null | undefined {
+  try {
+    return critique.editText(text, request);
+  } catch (error) {
+    void vscode.window.showErrorMessage(
+      error instanceof Error ? error.message : String(error),
     );
+    return undefined;
+  }
+}
+
+async function applyEdit(
+  editor: vscode.TextEditor,
+  result: critique.EditResult,
+  moveCursor: boolean,
+): Promise<void> {
+  const document = editor.document;
+  const ranges = result.edits.map((edit) =>
+    new vscode.Range(
+      document.positionAt(edit.start),
+      document.positionAt(edit.end),
+    )
+  );
+  await editor.edit((builder) => {
+    result.edits.forEach((edit, index) => {
+      builder.replace(ranges[index], edit.text);
+    });
   });
 
-  const cursor = editor.document.positionAt(
-    annotation.start + replacement.length,
-  );
-  editor.selection = new vscode.Selection(cursor, cursor);
+  if (moveCursor && result.cursor !== undefined) {
+    const cursor = editor.document.positionAt(result.cursor);
+    editor.selection = new vscode.Selection(cursor, cursor);
+  }
 }
 
 async function createReviewConversation(
@@ -2007,104 +2029,6 @@ function buildCriticMarkupAnnotation(
 function getReviewAnnotationMetadataPrefix(): string {
   const timestamp = getTimestampSuffix();
   return timestamp.length > 0 ? `${timestamp}|` : "";
-}
-
-function findCurrentCriticMarkupAnnotation(
-  text: string,
-  offset: number,
-): { start: number; end: number; cancel: string; apply: string } | undefined {
-  const candidates = [...text.matchAll(REVIEW_RESOLUTION_RE)]
-    .map((match) => {
-      const raw = match[0];
-      const start = match.index ?? 0;
-      return {
-        start,
-        end: start + raw.length,
-        raw,
-      };
-    })
-    .filter((annotation) =>
-      annotation.start <= offset && offset <= annotation.end
-    )
-    .sort((left, right) => (left.end - left.start) - (right.end - right.start));
-
-  for (const candidate of candidates) {
-    const replacement = getCriticMarkupReplacement(candidate.raw);
-    if (replacement) {
-      return {
-        start: candidate.start,
-        end: candidate.end,
-        ...replacement,
-      };
-    }
-  }
-
-  return undefined;
-}
-
-function getCriticMarkupReplacement(
-  raw: string,
-): { cancel: string; apply: string } | undefined {
-  if (raw.startsWith("<!--") && raw.endsWith("-->")) {
-    return collectReviewRoles(raw).length > 0
-      ? { cancel: "", apply: "" }
-      : undefined;
-  }
-
-  if (raw.startsWith("{++") && raw.endsWith("++}")) {
-    return { cancel: "", apply: getReviewAnnotationPayload(raw, 3, -3) };
-  }
-
-  if (raw.startsWith("{--") && raw.endsWith("--}")) {
-    return { cancel: getReviewAnnotationPayload(raw, 3, -3), apply: "" };
-  }
-
-  if (raw.startsWith("{==") && raw.endsWith("==}")) {
-    const content = getReviewAnnotationPayload(raw, 3, -3);
-    return { cancel: content, apply: content };
-  }
-
-  if (raw.startsWith("{>>") && raw.endsWith("<<}")) {
-    return { cancel: "", apply: "" };
-  }
-
-  if (raw.startsWith("{??") && raw.endsWith("??}")) {
-    return { cancel: "", apply: "" };
-  }
-
-  if (raw.startsWith("{~~") && raw.endsWith("~~}")) {
-    const contentStart = getReviewAnnotationPayloadStart(raw, 3);
-    const separator = raw.indexOf("~>", contentStart);
-    if (separator < 0) {
-      return undefined;
-    }
-
-    return {
-      cancel: raw.slice(contentStart, separator),
-      apply: raw.slice(separator + 2, -3),
-    };
-  }
-
-  return undefined;
-}
-
-function getReviewAnnotationPayload(
-  raw: string,
-  contentStart: number,
-  contentEnd: number,
-): string {
-  return raw.slice(
-    getReviewAnnotationPayloadStart(raw, contentStart),
-    contentEnd,
-  );
-}
-
-function getReviewAnnotationPayloadStart(
-  raw: string,
-  contentStart: number,
-): number {
-  const metadata = raw.slice(contentStart).match(REVIEW_METADATA_PREFIX_RE);
-  return metadata ? contentStart + metadata[0].length : contentStart;
 }
 
 async function createHumanConversation(

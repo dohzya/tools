@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **vscode:** Conversation decorations (state backgrounds, delimiters, roles, `ok`, gutter icon) come from the same core as the `critique` CLI, so they mark exactly the conversations `critique list` reports: a block whose marker is glued to the opener (`<!--@me x -->`), a conversation inside a CriticMarkup change (`{++ <!-- @me x --> ++}`) and review syntax in Markdown code are no longer decorated.
 - **vscode:** Only the `ok` that resolves a conversation is highlighted: the last message, when it is a human `ok`. An earlier `ok`, answered since, is no longer bold.
 - **vscode:** The `%timestamp` after a marker is dimmed, so it reads as secondary to the role (`@agent`, `@me`, `@`) it follows, which keeps its colour.
+- **vscode:** "Apply" and "Cancel" (commands and review panel) resolve the item the `critique` CLI lists at the cursor, through the same core as `critique review`: review syntax inside Markdown code and a comment whose marker is glued to `<!--` (`<!--@me x -->`, no conversation) are left alone, and the panel resolves an annotation placed right after another one (`{==a==}{>>b<<}`) instead of saying there is none.
 
 ### Fixed
 

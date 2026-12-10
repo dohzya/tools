@@ -3,6 +3,7 @@ import {
   convertTimestamps as convertTimestampsWasm,
   decorations as decorationsJson,
   diagnostics as diagnosticsJson,
+  editText as editTextJson,
   encodeTimestamp as encodeTimestampWasm,
   initSync,
   layout as layoutJson,
@@ -337,4 +338,55 @@ export type Diagnostic = z.infer<typeof diagnosticsSchema>[number];
 export function diagnostics(text: string): Diagnostic[] {
   ensureInitialized();
   return diagnosticsSchema.parse(JSON.parse(diagnosticsJson(text)));
+}
+
+/**
+ * An edit request; `at` is a UTF-16 offset of the text: the cursor, or the
+ * start of a panel item.
+ */
+export type EditRequest = {
+  readonly op: "resolve";
+  readonly at: number;
+  readonly resolution: "apply" | "cancel";
+};
+
+const textEditSchema = z.object({
+  start: z.number(),
+  end: z.number(),
+  text: z.string(),
+});
+
+const editResultSchema = z.nullable(z.union([
+  z.object({
+    edits: z.array(textEditSchema),
+    cursor: z.optional(z.number()),
+  }),
+  z.object({ error: z.string() }),
+]));
+
+/**
+ * Edits of a request: UTF-16 offsets of the text it ran on, non-overlapping
+ * and in document order, and the cursor in the edited text.
+ */
+export type EditResult = {
+  readonly edits: readonly z.infer<typeof textEditSchema>[];
+  readonly cursor?: number;
+};
+
+/**
+ * Runs an edit request of the core on `text`: `null` when there is nothing
+ * to do at `request.at`. Throws when the core refuses the request.
+ */
+export function editText(
+  text: string,
+  request: EditRequest,
+): EditResult | null {
+  ensureInitialized();
+  const result = editResultSchema.parse(
+    JSON.parse(editTextJson(text, JSON.stringify(request))),
+  );
+  if (result !== null && "error" in result) {
+    throw new Error(result.error);
+  }
+  return result;
 }

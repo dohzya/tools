@@ -33,7 +33,7 @@ X=../../packages/vscode/dz-review/out/extension.js
 node bench.mjs $G $X docs 50 500          # layout and reviewItems: raw wasm, JSON.parse, wrapper
 node cmp.mjs $G -- docs 50 500            # reviewItems on edited variants (top, mid-document, moved, in place)
 node cmp.mjs old/wasm $G -- docs 50       # the same against another build: same JSON or DIFF
-EDITED=1 node req.cjs $X docs/doc-500.md  # wrapper loaded with require, as the extension host does (decorations per keystroke and diagnostics included)
+EDITED=1 node req.cjs $X docs/doc-500.md  # wrapper loaded with require, as the extension host does (decorations per keystroke, diagnostics and an editText resolve included)
 node --cpu-prof --cpu-prof-dir=prof prof.mjs $G docs 500 shifted && ./top.sh prof/*.cpuprofile
 ```
 
