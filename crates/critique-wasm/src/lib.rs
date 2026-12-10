@@ -392,6 +392,7 @@ struct MessageSpansView {
     stamp: Option<SpanView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     timestamp: Option<SpanView>,
+    gap: SpanView,
     body: SpanView,
     #[serde(skip_serializing_if = "Option::is_none")]
     ok: Option<SpanView>,
@@ -432,6 +433,8 @@ struct AnnotationView {
     kind: &'static str,
     line_start: usize,
     line_end: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -457,6 +460,7 @@ fn message_view(index: &Utf16Index, m: layout::MessageLayout) -> MessageView {
             role: span(s.role),
             stamp: s.stamp.map(span),
             timestamp: s.timestamp.map(span),
+            gap: span(s.gap),
             body: span(s.body),
             ok: s.ok.map(span),
         },
@@ -501,6 +505,7 @@ pub fn layout_json(text: &str, options: LayoutOptions) -> String {
                     kind: a.kind.as_str(),
                     line_start: a.line_start,
                     line_end: a.line_end,
+                    state: a.status.map(agent::status_name),
                 })
                 .collect()
         }),
@@ -518,6 +523,26 @@ pub fn layout_js(text: &str, conversations: Option<bool>, annotations: Option<bo
             annotations: annotations.unwrap_or(true),
         },
     )
+}
+
+/// [`layout::conversation_at`] the UTF-16 offset `at` of `text` as JSON:
+/// the conversation as in [`layout_json`], `null`, or `{ error }` for an
+/// offset [`byte_offset`] refuses.
+pub fn conversation_at_json(text: &str, at: usize) -> String {
+    let out = byte_offset(text, at).map(|at| {
+        layout::conversation_at(text, at).map(|c| conversation_view(&Utf16Index::new(text), c))
+    });
+    match out {
+        Ok(view) => serde_json::to_string(&view),
+        Err(error) => serde_json::to_string(&serde_json::json!({ "error": error })),
+    }
+    .unwrap_or_else(|_| "null".into())
+}
+
+/// JS entry point of [`conversation_at_json`].
+#[wasm_bindgen(js_name = conversationAt)]
+pub fn conversation_at_js(text: &str, at: usize) -> String {
+    conversation_at_json(text, at)
 }
 
 #[derive(Serialize)]
@@ -1291,6 +1316,58 @@ mod spans_tests {
             (Some("conversation"), Some(2))
         );
         assert_eq!(at(a), at(c));
+    }
+
+    #[test]
+    fn layout_gives_conversation_states_and_message_gaps() {
+        let text = "😀 {>> c <<} <!-- @agent 🙂 q @me  -->";
+        let out = parse(&layout_json(text, both()));
+        let states: Vec<_> = out["annotations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.get("state").and_then(|s| s.as_str()))
+            .collect();
+        assert_eq!(states, [None, Some("wip")]);
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let gap = |m: &serde_json::Value| {
+            let g = &m["spans"]["gap"];
+            let (a, e) = (g["start"].as_u64().unwrap(), g["end"].as_u64().unwrap());
+            String::from_utf16(&units[a as usize..e as usize]).unwrap()
+        };
+        let m = &out["conversations"][0]["messages"];
+        assert_eq!((gap(&m[0]), gap(&m[1])), (" ".into(), "  ".into()));
+        assert_eq!(
+            m[1]["spans"]["gap"]["end"].as_u64(),
+            Some(units.len() as u64 - 3)
+        );
+    }
+
+    #[test]
+    fn conversation_at_takes_and_gives_utf16_offsets() {
+        let text = "😀 <!-- @agent q --><!-- @agent 🙂 r --> {++x++}";
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let utf16 = |s: &str| text[..text.find(s).unwrap()].encode_utf16().count();
+        let r = utf16("<!-- @agent 🙂");
+        let out = parse(&conversation_at_json(text, r));
+        assert_eq!(out["start"].as_u64(), Some(r as u64));
+        assert_eq!(out["state"], "open");
+        let end = out["end"].as_u64().unwrap() as usize;
+        assert_eq!(
+            String::from_utf16(&units[r..end]).unwrap(),
+            "<!-- @agent 🙂 r -->"
+        );
+        assert_eq!(out["messages"][0]["body"], "🙂 r");
+        let q = parse(&conversation_at_json(text, utf16("@agent q")));
+        assert_eq!(q["start"].as_u64(), Some(3));
+        assert!(parse(&conversation_at_json(text, utf16("x++}"))).is_null());
+        assert!(parse(&conversation_at_json(text, 0)).is_null());
+        for at in [1, units.len() + 1] {
+            assert!(
+                parse(&conversation_at_json(text, at))["error"].is_string(),
+                "{at}"
+            );
+        }
     }
 
     #[test]

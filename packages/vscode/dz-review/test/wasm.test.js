@@ -311,6 +311,7 @@ test("critique wasm lays out conversations in UTF-16 units", () => {
           role: "@agent",
           stamp: "%1VB66I0Y",
           timestamp: "1VB66I0Y",
+          gap: " ",
           body: "é",
         },
       },
@@ -323,6 +324,7 @@ test("critique wasm lays out conversations in UTF-16 units", () => {
           indent: "  ",
           marker: "@me",
           role: "@me",
+          gap: " ",
           body: "ok",
           ok: "ok",
         },
@@ -339,12 +341,36 @@ test("critique wasm lays out every review item for navigation", () => {
   assert.equal(conversations.length, 1);
   assert.deepEqual(plain(annotations), [
     { start: 3, end: 12, kind: "comment", lineStart: 1, lineEnd: 1 },
-    { start: 13, end: 30, kind: "conversation", lineStart: 2, lineEnd: 2 },
+    {
+      start: 13,
+      end: 30,
+      kind: "conversation",
+      lineStart: 2,
+      lineEnd: 2,
+      state: "open",
+    },
   ]);
   assert.equal(
     critique.layout(text, { conversations: false }).conversations,
     undefined,
   );
+});
+
+test("critique wasm lays out the conversation at a UTF-16 offset", () => {
+  const critique = loadCritique();
+  const text = "😀 <!-- @agent q --><!-- @agent é @me  --> {++x++}";
+  const second = text.indexOf("<!-- @agent é");
+  const c = critique.conversationAt(text, second);
+
+  assert.deepEqual(
+    plain([c.start, c.end, c.state]),
+    [second, text.indexOf(" {++"), "wip"],
+  );
+  const [, me] = c.messages;
+  assert.equal(text.slice(me.spans.gap.start, me.spans.gap.end), "  ");
+  assert.equal(critique.conversationAt(text, second - 1).start, 3);
+  assert.equal(critique.conversationAt(text, text.indexOf("x++}")), null);
+  assert.throws(() => critique.conversationAt(text, 1), /surrogate pair/);
 });
 
 test("critique wasm gives the decoration ranges as flat UTF-16 pairs", () => {

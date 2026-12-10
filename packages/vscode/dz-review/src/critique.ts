@@ -1,5 +1,6 @@
 import { z } from "zod/mini";
 import {
+  conversationAt as conversationAtJson,
   convertTimestamps as convertTimestampsWasm,
   decorations as decorationsJson,
   diagnostics as diagnosticsJson,
@@ -223,40 +224,44 @@ const spanSchema = z.object({ start: z.number(), end: z.number() });
 /** A UTF-16 range `[start, end)` of a document. */
 export type Span = z.infer<typeof spanSchema>;
 
+const conversationLayoutSchema = z.object({
+  start: z.number(),
+  end: z.number(),
+  state: conversationStateSchema,
+  lineStart: z.number(),
+  lineEnd: z.number(),
+  inline: z.boolean(),
+  open: spanSchema,
+  close: spanSchema,
+  content: spanSchema,
+  messages: z.array(z.object({
+    author: z.enum(["@agent", "@me", "@"]),
+    line: z.number(),
+    lineOffset: z.number(),
+    body: z.string(),
+    timestamp: z.optional(z.string()),
+    spans: z.object({
+      indent: spanSchema,
+      marker: spanSchema,
+      role: spanSchema,
+      stamp: z.optional(spanSchema),
+      timestamp: z.optional(spanSchema),
+      gap: spanSchema,
+      body: spanSchema,
+      ok: z.optional(spanSchema),
+    }),
+  })),
+});
+
 const layoutSchema = z.object({
-  conversations: z.optional(z.array(z.object({
-    start: z.number(),
-    end: z.number(),
-    state: conversationStateSchema,
-    lineStart: z.number(),
-    lineEnd: z.number(),
-    inline: z.boolean(),
-    open: spanSchema,
-    close: spanSchema,
-    content: spanSchema,
-    messages: z.array(z.object({
-      author: z.enum(["@agent", "@me", "@"]),
-      line: z.number(),
-      lineOffset: z.number(),
-      body: z.string(),
-      timestamp: z.optional(z.string()),
-      spans: z.object({
-        indent: spanSchema,
-        marker: spanSchema,
-        role: spanSchema,
-        stamp: z.optional(spanSchema),
-        timestamp: z.optional(spanSchema),
-        body: spanSchema,
-        ok: z.optional(spanSchema),
-      }),
-    })),
-  }))),
+  conversations: z.optional(z.array(conversationLayoutSchema)),
   annotations: z.optional(z.array(z.object({
     start: z.number(),
     end: z.number(),
     kind: kindSchema,
     lineStart: z.number(),
     lineEnd: z.number(),
+    state: z.optional(conversationStateSchema),
   }))),
 });
 
@@ -266,11 +271,12 @@ const layoutSchema = z.object({
  * gives its delimiters (`open`, `close`), the text between them (`content`)
  * and per message the line of its marker, the start of that line
  * (`lineOffset`) and the ranges of its parts: `marker` is `role` then
- * `stamp` (`%` and the timestamp value), `ok` is only on the human `ok` that
- * resolves the conversation.
+ * `stamp` (`%` and the timestamp value), `gap` the blanks after the marker
+ * (where the body starts when it is empty), `ok` is only on the human `ok`
+ * that resolves the conversation. A conversation item carries its `state`.
  */
 export type Layout = z.infer<typeof layoutSchema>;
-export type ConversationLayout = NonNullable<Layout["conversations"]>[number];
+export type ConversationLayout = z.infer<typeof conversationLayoutSchema>;
 
 /**
  * Layout of `text`: its conversations and its review items (conversations
@@ -284,6 +290,32 @@ export function layout(
   return layoutSchema.parse(
     JSON.parse(layoutJson(text, options.conversations, options.annotations)),
   );
+}
+
+const conversationAtSchema = z.union([
+  z.null(),
+  conversationLayoutSchema,
+  z.object({ error: z.string() }),
+]);
+
+/**
+ * The conversation of `text` holding the UTF-16 offset `at` (its end
+ * included), laid out as in `layout`; at a boundary shared by two
+ * conversations, the one starting at `at`. Throws on an offset inside a
+ * surrogate pair or past the end.
+ */
+export function conversationAt(
+  text: string,
+  at: number,
+): ConversationLayout | null {
+  ensureInitialized();
+  const result = conversationAtSchema.parse(
+    JSON.parse(conversationAtJson(text, at)),
+  );
+  if (result !== null && "error" in result) {
+    throw new Error(result.error);
+  }
+  return result;
 }
 
 const offsetsSchema = z.array(z.number());

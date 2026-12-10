@@ -33,6 +33,7 @@ declare module "*/critique_wasm.js" {
     conversations?: boolean,
     annotations?: boolean,
   ): string;
+  export function conversationAt(text: string, at: number): string;
   export function decorations(text: string): string;
   export function diagnostics(text: string): string;
   export function editText(text: string, request: string): string;
