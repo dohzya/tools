@@ -20,10 +20,13 @@ function best(reps, f) {
   }
   return m.toFixed(2);
 }
-console.log(
-  "old TS collectConversations",
-  best(20, () => t.collectConversations(text)),
-);
+// Builds before plan step 8 only.
+if (t.collectConversations) {
+  console.log(
+    "old TS collectConversations",
+    best(20, () => t.collectConversations(text)),
+  );
+}
 console.log(
   "wrapper layout(conversations)",
   best(20, () => t.critique.layout(text, { annotations: false })),

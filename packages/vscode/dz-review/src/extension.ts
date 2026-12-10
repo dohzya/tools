@@ -9,7 +9,6 @@ declare const TextDecoder: {
   new (): { decode(input: Uint8Array): string };
 };
 
-type ReviewRole = "agent" | "me" | "quick-me";
 type ConversationStatus = "open" | "wip" | "handled" | "resolved";
 type CriticMarkupAnnotationKind =
   | "addition"
@@ -24,9 +23,12 @@ interface Conversation {
   start: number;
   end: number;
   raw: string;
-  roles: ReviewRole[];
+  status: ConversationStatus;
+  lines: ReviewLine[];
 }
 
+// Offsets relative to the conversation. `end` and `bodyStart` of an empty
+// message sit after the blanks that follow its marker (its `gap`).
 interface ReviewLine {
   start: number;
   end: number;
@@ -35,11 +37,6 @@ interface ReviewLine {
   body: string;
   bodyStart: number;
   timestamp?: string;
-}
-
-interface ReviewBlock {
-  start: number;
-  end: number;
 }
 
 type ReviewPanelItemKind = critique.ReviewItem["kind"];
@@ -112,19 +109,11 @@ let reviewMode: ReviewMode = "edit";
 let reviewModeStatusBarItem: vscode.StatusBarItem | undefined;
 let reviewPanelProvider: ReviewPanelProvider | undefined;
 
-const REVIEW_BLOCK_RE = /<!--[\s\S]*?-->|\{\?\?[\s\S]*?\?\?\}/g;
-const CRITICMARKUP_ANNOTATION_RE =
-  /\{\+\+[\s\S]*?\+\+\}|\{--[\s\S]*?--\}|\{==[\s\S]*?==\}|\{>>[\s\S]*?<<\}|\{\?\?[\s\S]*?\?\?\}|\{~~[\s\S]*?~>[\s\S]*?~~\}/g;
 const TIMESTAMPABLE_CRITICMARKUP_ANNOTATION_RE =
   /\{\+\+[\s\S]*?\+\+\}|\{--[\s\S]*?--\}|\{==[\s\S]*?==\}|\{>>[\s\S]*?<<\}|\{~~[\s\S]*?~>[\s\S]*?~~\}/g;
 
 const TIMESTAMP_VALUE_PATTERN = String
   .raw`[A-Za-z0-9]{8}|[\uac00-\ucbff]{4}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:?\d{2})`;
-const REVIEW_MARKER_RE = new RegExp(
-  String
-    .raw`(^|[ \t\r\n])(@agent|@me|@)(?:%(${TIMESTAMP_VALUE_PATTERN})(?=[ \t\r\n]|$)|(?=[ \t\r\n]|$))`,
-  "g",
-);
 const REVIEW_METADATA_PREFIX_RE = new RegExp(
   String.raw`^%(${TIMESTAMP_VALUE_PATTERN})\|`,
 );
@@ -924,11 +913,14 @@ async function findReviewPanelConversation(
     return undefined;
   }
 
-  return collectConversations(document.getText())
-    .find((conversation) =>
-      conversation.start === resolvedItem.start &&
+  const conversation = findCurrentConversation(
+    document.getText(),
+    resolvedItem.start,
+  );
+  return conversation?.start === resolvedItem.start &&
       conversation.end === resolvedItem.end
-    );
+    ? conversation
+    : undefined;
 }
 
 function formatReviewPanelConversationLabel(
@@ -1287,9 +1279,11 @@ async function approveAgentMessage(): Promise<void> {
   const mode = reviewMode;
   const quickReply = mode === "live";
   const leaveBatchAfterFreeText = mode === "batch";
-  const conversations = collectConversations(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(conversations, offset);
+  const conversation = findCurrentConversation(
+    editor.document.getText(),
+    offset,
+  );
 
   if (!conversation) {
     if (quickReply) {
@@ -1353,9 +1347,11 @@ async function addHumanOk(): Promise<void> {
   const insertionOptions: ReviewMessageOptions = quickReply
     ? { marker: "@", timestamp: "none" }
     : { marker: "@me", timestamp: "explicit" };
-  const conversations = collectConversations(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(conversations, offset);
+  const conversation = findCurrentConversation(
+    editor.document.getText(),
+    offset,
+  );
 
   if (!conversation) {
     await createCompactHumanNote(editor, "ok", undefined, insertionOptions);
@@ -1391,9 +1387,11 @@ async function removeHumanOk(): Promise<void> {
     return;
   }
 
-  const conversations = collectConversations(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(conversations, offset);
+  const conversation = findCurrentConversation(
+    editor.document.getText(),
+    offset,
+  );
   const removal = conversation
     ? getTrailingHumanOkRemoval(conversation)
     : undefined;
@@ -1418,9 +1416,11 @@ async function addHumanComment(): Promise<void> {
     return;
   }
 
-  const conversations = collectConversations(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(conversations, offset);
+  const conversation = findCurrentConversation(
+    editor.document.getText(),
+    offset,
+  );
 
   if (conversation && isInlineConversation(conversation.raw)) {
     await expandInlineConversation(editor, conversation, "");
@@ -1448,9 +1448,11 @@ async function createCompactReviewNote(): Promise<void> {
     return;
   }
 
-  const conversations = collectConversations(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(conversations, offset);
+  const conversation = findCurrentConversation(
+    editor.document.getText(),
+    offset,
+  );
 
   if (!conversation) {
     await createMultilineQuickHumanConversation(editor);
@@ -1480,9 +1482,11 @@ async function createCompactReviewNoteWithMarkers(
     return;
   }
 
-  const conversations = collectConversations(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(conversations, offset);
+  const conversation = findCurrentConversation(
+    editor.document.getText(),
+    offset,
+  );
 
   if (!conversation) {
     await createCompactHumanNote(editor, "", markers);
@@ -1599,16 +1603,13 @@ function findCurrentConversationTimestampEdit(
   offset: number,
   timestamp: string,
 ): TimestampEdit | undefined {
-  const conversation = findCurrentConversation(
-    collectConversations(text),
-    offset,
-  );
+  const conversation = findCurrentConversation(text, offset);
   if (!conversation) {
     return undefined;
   }
 
   const relativeOffset = offset - conversation.start;
-  const line = getReviewLines(conversation.raw)
+  const line = conversation.lines
     .find((candidate) =>
       candidate.start <= relativeOffset && relativeOffset <= candidate.end
     );
@@ -1754,9 +1755,11 @@ async function insertHumanComment(
     return;
   }
 
-  const conversations = collectConversations(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(conversations, offset);
+  const conversation = findCurrentConversation(
+    editor.document.getText(),
+    offset,
+  );
 
   if (!conversation) {
     await createHumanConversation(editor, body);
@@ -1785,9 +1788,11 @@ async function insertQuickHumanComment(): Promise<void> {
     return;
   }
 
-  const conversations = collectConversations(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(conversations, offset);
+  const conversation = findCurrentConversation(
+    editor.document.getText(),
+    offset,
+  );
 
   if (!conversation) {
     await createMultilineQuickHumanConversation(editor);
@@ -2091,9 +2096,11 @@ async function deleteConversation(): Promise<void> {
     return;
   }
 
-  const conversations = collectConversations(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(conversations, offset);
+  const conversation = findCurrentConversation(
+    editor.document.getText(),
+    offset,
+  );
 
   if (!conversation) {
     void vscode.window.showInformationMessage(
@@ -2123,15 +2130,11 @@ function moveToConversation(
     return;
   }
 
-  const conversations = collectConversations(editor.document.getText())
-    .filter((conversation) => {
-      if (filter === "all") {
-        return true;
-      }
-
-      const status = getConversationStatus(conversation);
-      return status === "open" || status === "wip";
-    });
+  const conversations = reviewItemLayout(editor.document.getText())
+    .filter(({ state }) =>
+      state !== undefined &&
+      (filter === "all" || state === "open" || state === "wip")
+    );
   const offset = editor.document.offsetAt(editor.selection.active);
   const target = direction === "next"
     ? conversations.find((conversation) => conversation.start > offset)
@@ -2161,7 +2164,7 @@ function moveToReviewBlock(direction: "next" | "previous"): void {
     return;
   }
 
-  const blocks = collectReviewBlocks(editor.document.getText());
+  const blocks = reviewItemLayout(editor.document.getText());
   const offset = editor.document.offsetAt(editor.selection.active);
   const target = direction === "next"
     ? blocks.find((block) => block.start > offset)
@@ -2184,91 +2187,16 @@ function moveToReviewBlock(direction: "next" | "previous"): void {
   );
 }
 
-function collectConversations(text: string): Conversation[] {
-  const conversations: Conversation[] = [];
-
-  for (const match of text.matchAll(REVIEW_BLOCK_RE)) {
-    const raw = match[0];
-    const start = match.index ?? 0;
-    const roles = collectReviewRoles(raw);
-
-    if (roles.length > 0) {
-      conversations.push({
-        start,
-        end: start + raw.length,
-        raw,
-        roles,
-      });
-    }
-  }
-
-  return conversations;
+// Review items only: their conversation states are what navigation needs,
+// without the message spans of every conversation.
+function reviewItemLayout(
+  text: string,
+): NonNullable<critique.Layout["annotations"]> {
+  return critique.layout(text, { conversations: false }).annotations ?? [];
 }
 
-function collectReviewBlocks(text: string): ReviewBlock[] {
-  const blocks = [
-    ...collectConversations(text).map(({ start, end }) => ({ start, end })),
-    ...[...text.matchAll(CRITICMARKUP_ANNOTATION_RE)].map((match) => {
-      const start = match.index ?? 0;
-      return {
-        start,
-        end: start + match[0].length,
-      };
-    }),
-  ];
-  const seen = new Set<string>();
-
-  return blocks
-    .sort((left, right) => left.start - right.start || right.end - left.end)
-    .filter((block) => {
-      const key = `${block.start}:${block.end}`;
-      if (seen.has(key)) {
-        return false;
-      }
-
-      seen.add(key);
-      return true;
-    });
-}
-
-function collectReviewRoles(raw: string): ReviewRole[] {
-  const roles = new Set<ReviewRole>();
-
-  for (const line of getReviewLines(raw)) {
-    roles.add(
-      line.marker === "@agent"
-        ? "agent"
-        : line.marker === "@me"
-        ? "me"
-        : "quick-me",
-    );
-  }
-
-  return [...roles];
-}
-
-function findLastReviewLine(raw: string): ReviewLine | undefined {
-  const reviewLines = getReviewLines(raw);
-  return reviewLines[reviewLines.length - 1];
-}
-
-function getConversationStatus(conversation: Conversation): ConversationStatus {
-  const lastLine = findLastReviewLine(conversation.raw);
-
-  if (!lastLine || lastLine.marker === "@agent") {
-    return "open";
-  }
-
-  const body = lastLine.body.trim();
-  if (body.length === 0) {
-    return "wip";
-  }
-
-  if (body.toLowerCase() === "ok") {
-    return "resolved";
-  }
-
-  return "handled";
+function lastReviewLine(conversation: Conversation): ReviewLine | undefined {
+  return conversation.lines[conversation.lines.length - 1];
 }
 
 function buildHumanCommentInsertion(
@@ -2279,7 +2207,7 @@ function buildHumanCommentInsertion(
   const closeMarker = getConversationCloseMarker(conversation.raw);
   const closeIndex = conversation.raw.lastIndexOf(closeMarker);
   const beforeClose = conversation.raw.slice(0, closeIndex);
-  const indent = findLastReviewLine(conversation.raw)?.indent ?? "";
+  const indent = lastReviewLine(conversation)?.indent ?? "";
   const closeLineStart = beforeClose.lastIndexOf("\n") + 1;
   const beforeCloseLine = conversation.raw.slice(closeLineStart, closeIndex);
   const marker = options.marker ?? "@me";
@@ -2309,7 +2237,7 @@ function buildQuickHumanCommentInsertion(
   const closeMarker = getConversationCloseMarker(conversation.raw);
   const closeIndex = conversation.raw.lastIndexOf(closeMarker);
   const beforeClose = conversation.raw.slice(0, closeIndex);
-  const indent = findLastReviewLine(conversation.raw)?.indent ?? "";
+  const indent = lastReviewLine(conversation)?.indent ?? "";
   const closeLineStart = beforeClose.lastIndexOf("\n") + 1;
   const beforeCloseLine = conversation.raw.slice(closeLineStart, closeIndex);
   const message = buildReviewMessage("@", "", { timestamp: "none" });
@@ -2350,7 +2278,7 @@ async function expandInlineConversation(
     editor.document.positionAt(conversation.start).line,
   );
   const indent = getReviewBodyIndent(line.text);
-  const reviewLines = getReviewLines(conversation.raw);
+  const reviewLines = conversation.lines;
   const contentLines = reviewLines.length > 0
     ? reviewLines.map((reviewLine) =>
       `${indent}${formatReviewLine(conversation.raw, reviewLine)}`
@@ -2476,7 +2404,7 @@ async function compactConversation(
   conversation: Conversation,
 ): Promise<void> {
   const markers = getConversationMarkers(conversation.raw);
-  const messages = getReviewLines(conversation.raw)
+  const messages = conversation.lines
     .map((line) => formatReviewLine(conversation.raw, line))
     .join(" ");
   const compact = `${markers.open} ${messages} ${markers.close}`;
@@ -2849,12 +2777,33 @@ function escapeMarkdownHtml(value: string): string {
 }
 
 function findCurrentConversation(
-  conversations: Conversation[],
+  text: string,
   offset: number,
 ): Conversation | undefined {
-  return conversations.find((conversation) =>
-    conversation.start <= offset && offset <= conversation.end
-  );
+  const layout = critique.conversationAt(text, offset);
+  if (!layout) {
+    return undefined;
+  }
+
+  const { start, end, state } = layout;
+  const slice = (span: critique.Span) => text.slice(span.start, span.end);
+  return {
+    start,
+    end,
+    raw: text.slice(start, end),
+    status: state,
+    lines: layout.messages.map(({ author, timestamp, spans }) => ({
+      start: spans.indent.start - start,
+      end: (spans.body.start < spans.body.end ? spans.body : spans.gap).end -
+        start,
+      indent: slice(spans.indent),
+      marker: author,
+      // As written: expand and compact write it back.
+      body: slice(spans.body),
+      bodyStart: spans.gap.end - start,
+      ...(timestamp ? { timestamp } : {}),
+    })),
+  };
 }
 
 function isAtConversationReplyTarget(
@@ -2872,13 +2821,13 @@ function isAtConversationReplyTarget(
     return true;
   }
 
-  const lastReviewLine = findLastReviewLine(conversation.raw);
-  if (!lastReviewLine) {
+  const lastLine = lastReviewLine(conversation);
+  if (!lastLine) {
     return false;
   }
 
   const lastReviewLineNumber =
-    document.positionAt(conversation.start + lastReviewLine.start).line;
+    document.positionAt(conversation.start + lastLine.start).line;
   if (position.line === lastReviewLineNumber) {
     return true;
   }
@@ -2917,80 +2866,6 @@ function getConversationCloseStart(raw: string): number {
   return raw.lastIndexOf(getConversationCloseMarker(raw));
 }
 
-function getReviewLines(raw: string): ReviewLine[] {
-  const markers = getConversationMarkers(raw);
-  const content = getConversationContent(raw);
-  const baseOffset = markers.open.length;
-  const markerMatches = [...content.matchAll(REVIEW_MARKER_RE)]
-    .filter((match) =>
-      !isEscapedAt(content, (match.index ?? 0) + match[1].length)
-    )
-    .map((match) => {
-      const markerStart = (match.index ?? 0) + match[1].length;
-      return {
-        markerStart,
-        marker: match[2] as ReviewLine["marker"],
-        timestamp: match[3],
-      };
-    });
-
-  return markerMatches.map((match, index) => {
-    const nextMarkerStart = markerMatches[index + 1]?.markerStart ??
-      content.length;
-    const lineStart = content.lastIndexOf("\n", match.markerStart - 1) + 1;
-    const leadingText = content.slice(lineStart, match.markerStart);
-    const indent = /^[ \t]*$/.test(leadingText) ? leadingText : "";
-    const start = indent.length > 0 ? lineStart : match.markerStart;
-    const markerEnd = match.markerStart + match.marker.length +
-      (match.timestamp ? match.timestamp.length + 1 : 0);
-    const bodyStart = getReviewBodyStart(content, markerEnd);
-    const bodyEnd = trimReviewBodyEnd(content, bodyStart, nextMarkerStart);
-
-    return {
-      start: baseOffset + start,
-      end: baseOffset + bodyEnd,
-      indent,
-      marker: match.marker,
-      body: content.slice(bodyStart, bodyEnd),
-      bodyStart: baseOffset + bodyStart,
-      ...(match.timestamp ? { timestamp: match.timestamp } : {}),
-    };
-  });
-}
-
-function isEscapedAt(text: string, offset: number): boolean {
-  let slashCount = 0;
-  for (let index = offset - 1; index >= 0 && text[index] === "\\"; index -= 1) {
-    slashCount += 1;
-  }
-
-  return slashCount % 2 === 1;
-}
-
-function getReviewBodyStart(content: string, offset: number): number {
-  let cursor = offset;
-
-  while (content[cursor] === " " || content[cursor] === "\t") {
-    cursor += 1;
-  }
-
-  return cursor;
-}
-
-function trimReviewBodyEnd(
-  content: string,
-  bodyStart: number,
-  bodyEnd: number,
-): number {
-  let cursor = bodyEnd;
-
-  while (cursor > bodyStart && /[ \t\r\n]/.test(content[cursor - 1])) {
-    cursor -= 1;
-  }
-
-  return cursor;
-}
-
 function getReviewLineMarkerStart(line: ReviewLine): number {
   return line.start + line.indent.length;
 }
@@ -3016,7 +2891,7 @@ function getLastNonBlankContentLineStart(raw: string): number | undefined {
 function getTrailingHumanOkRemoval(
   conversation: Conversation,
 ): { start: number; end: number } | undefined {
-  const lastLine = findLastReviewLine(conversation.raw);
+  const lastLine = lastReviewLine(conversation);
   if (
     !lastLine ||
     (lastLine.marker !== "@" && lastLine.marker !== "@me") ||
@@ -3049,7 +2924,7 @@ function getTrailingHumanOkRemoval(
 function getTrailingQuickHumanReply(
   conversation: Conversation,
 ): ReviewLine | undefined {
-  const lastLine = findLastReviewLine(conversation.raw);
+  const lastLine = lastReviewLine(conversation);
   return lastLine?.marker === "@" && lastLine.body.trim() === ""
     ? lastLine
     : undefined;
@@ -3058,7 +2933,7 @@ function getTrailingQuickHumanReply(
 function getTrailingEmptyHumanReply(
   conversation: Conversation,
 ): ReviewLine | undefined {
-  const lastLine = findLastReviewLine(conversation.raw);
+  const lastLine = lastReviewLine(conversation);
   return lastLine && (lastLine.marker === "@" || lastLine.marker === "@me") &&
       lastLine.body.trim() === ""
     ? lastLine
@@ -3189,7 +3064,6 @@ export const __test = {
   applyCriticMarkupAnnotation,
   approveAgentMessage,
   cancelCriticMarkupAnnotation,
-  collectConversations,
   collectReviewPanelItems,
   convertTimestampsInActiveEditor,
   createCompactCriticMarkupReviewNote,
@@ -3202,8 +3076,8 @@ export const __test = {
   enterLiveMode,
   fillReviewLineAfterNativeNewline,
   filterReviewItems,
+  findCurrentConversation,
   getConversationDecorations,
-  getConversationStatus,
   getReviewPanelDocumentPath,
   moveToConversation,
   moveToReviewBlock,

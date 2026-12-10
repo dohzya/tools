@@ -969,6 +969,34 @@ test("review panel webview can reply to a conversation", async () => {
   assert.match(view.webview.html, /Handled conversation/);
 });
 
+test("review panel reply does not take the blank after the opener as indent", async () => {
+  // The core reads no indent before a marker on the opener's line (D3).
+  for (
+    const [text, expected] of [
+      ["<!-- @agent q -->", "<!-- @agent q \n@me yes\n-->"],
+      ["<!-- @agent q\n-->", "<!-- @agent q\n@me yes\n-->"],
+    ]
+  ) {
+    const harness = createHarness();
+    const editor = harness.createEditor(text, { line: 0, character: 0 });
+
+    harness.api.activate({ subscriptions: [], extensionUri: "extension-uri" });
+    const view = harness.createWebviewView();
+    await harness.webviewViewProviders[0].provider.resolveWebviewView(view);
+    const [conversation] = await harness.api.collectReviewPanelItems(
+      editor.document,
+    );
+
+    await view.postMessageFromWebview({
+      type: "reply",
+      item: conversation,
+      body: "yes",
+    });
+
+    assert.equal(editor.document.text, expected);
+  }
+});
+
 test("review panel webview resolves stale conversation offsets by stable id", async () => {
   const harness = createHarness();
   const editor = harness.createEditor(
@@ -2117,6 +2145,20 @@ test("cmd+alt+shift+enter creates an indented multiline quick note in list items
   assert.deepEqual(editor.selection.active, { line: 1, character: 4 });
 });
 
+test("expanding a conversation drops the continuation between its messages", async () => {
+  // Each message gets its own line: a `\` left at the end of the first
+  // one would continue it into the next.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!-- @agent q \\\n  @me a -->", {
+    line: 0,
+    character: 0,
+  });
+
+  await harness.api.createCompactReviewNote();
+
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me a\n-->");
+});
+
 test("cmd+alt+k o compact custom ok notes are inserted without a leading space", async () => {
   const harness = createHarness();
   harness.setCommentSyntax("custom");
@@ -2642,9 +2684,7 @@ test("moves between pending conversations", () => {
 test("classifies conversation statuses in extension code", () => {
   const harness = createHarness();
   const statusOf = (text) =>
-    harness.api.getConversationStatus(
-      harness.api.collectConversations(text)[0],
-    );
+    harness.api.findCurrentConversation(text, 0).status;
 
   assert.equal(statusOf("<!-- @agent note -->"), "open");
   assert.equal(statusOf("<!-- @agent note @me -->"), "wip");
@@ -2657,8 +2697,64 @@ test("brace-percent blocks are not treated as review conversations", () => {
   const harness = createHarness();
 
   assert.equal(
-    harness.api.collectConversations("{%% @agent note %%}").length,
-    0,
+    harness.api.findCurrentConversation("{%% @agent note %%}", 4),
+    undefined,
+  );
+});
+
+test("navigation stops where the review panel lists items (D11, D13)", () => {
+  const harness = createHarness();
+  // A block quoted in a conversation is conversation text; code and a
+  // glued marker hold no conversation.
+  const editor = harness.createEditor(
+    [
+      "intro",
+      "<!--",
+      "@agent see {>> inner <<}",
+      "-->",
+      "`<!-- @agent code -->` <!--@me glued -->",
+      "{++add++}",
+      "<!-- @agent last -->",
+    ].join("\n"),
+    { line: 0, character: 0 },
+  );
+
+  harness.api.moveToReviewBlock("next");
+  assert.deepEqual(editor.selection.active, { line: 1, character: 0 });
+  harness.api.moveToReviewBlock("next");
+  assert.deepEqual(editor.selection.active, { line: 5, character: 0 });
+  harness.api.moveToReviewBlock("next");
+  assert.deepEqual(editor.selection.active, { line: 6, character: 0 });
+
+  harness.api.moveToConversation("previous");
+  assert.deepEqual(editor.selection.active, { line: 1, character: 0 });
+  harness.api.moveToConversation("next", "pending");
+  assert.deepEqual(editor.selection.active, { line: 6, character: 0 });
+});
+
+test("conversation commands ignore review syntax in code and glued markers", async () => {
+  for (const text of ["`<!-- @me ok -->`", "<!--@me ok -->"]) {
+    const harness = createHarness();
+    const editor = harness.createEditor(text, { line: 0, character: 6 });
+
+    await harness.api.removeHumanOk();
+
+    assert.equal(editor.document.text, text);
+  }
+});
+
+test("conversation commands at a boundary act on the conversation starting there", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor(
+    "<!-- @agent a @me ok --><!-- @agent b @me ok -->",
+    { line: 0, character: 24 },
+  );
+
+  await harness.api.removeHumanOk();
+
+  assert.equal(
+    editor.document.text,
+    "<!-- @agent a @me ok --><!-- @agent b -->",
   );
 });
 
