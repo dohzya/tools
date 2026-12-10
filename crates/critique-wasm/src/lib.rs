@@ -4,6 +4,7 @@
 //! classes. Ids come from `critique-core`, the same code the CLI runs, so
 //! the extension and `critique` always agree.
 
+use critique_core::actions;
 use critique_core::agent::{self, AgentMessage};
 use critique_core::check;
 use critique_core::layout::{self, LayoutOptions};
@@ -600,6 +601,108 @@ pub fn diagnostics_json(text: &str) -> String {
 #[wasm_bindgen(js_name = diagnostics)]
 pub fn diagnostics_js(text: &str) -> String {
     diagnostics_json(text)
+}
+
+/// Byte offset of the UTF-16 offset `units` of `text`. An offset inside a
+/// surrogate pair or past the end is an error: VS Code never produces one,
+/// so failing loudly beats guessing.
+pub fn byte_offset(text: &str, units: usize) -> Result<usize, String> {
+    let mut seen = 0;
+    for (byte, c) in text.char_indices() {
+        if seen == units {
+            return Ok(byte);
+        }
+        seen += c.len_utf16();
+        if seen > units {
+            return Err(format!("offset {units} is inside a surrogate pair"));
+        }
+    }
+    if seen == units {
+        Ok(text.len())
+    } else {
+        Err(format!("offset {units} is past the end ({seen})"))
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum ResolutionRequest {
+    Apply,
+    Cancel,
+}
+
+/// An edit request of the extension; `at` is a UTF-16 offset.
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+enum EditRequest {
+    Resolve {
+        at: usize,
+        resolution: ResolutionRequest,
+    },
+}
+
+#[derive(Serialize)]
+struct TextEditView {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct EditView {
+    edits: Vec<TextEditView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cursor: Option<usize>,
+}
+
+fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
+    let request: EditRequest = serde_json::from_str(request).map_err(|e| e.to_string())?;
+    let edit = match request {
+        EditRequest::Resolve { at, resolution } => {
+            let resolution = match resolution {
+                ResolutionRequest::Apply => actions::Resolution::Apply,
+                ResolutionRequest::Cancel => actions::Resolution::Cancel,
+            };
+            actions::resolve(text, byte_offset(text, at)?, resolution)
+        }
+    };
+    let Some(edit) = edit else {
+        return Ok(None);
+    };
+    let before = Utf16Index::new(text);
+    let cursor = edit
+        .cursor
+        .map(|c| Utf16Index::new(&actions::apply_edits(text, &edit.edits)).at(c));
+    let edits = edit
+        .edits
+        .into_iter()
+        .map(|e| TextEditView {
+            start: before.at(e.start),
+            end: before.at(e.end),
+            text: e.text,
+        })
+        .collect();
+    Ok(Some(EditView { edits, cursor }))
+}
+
+/// Result of the edit `request` (JSON, a tagged `op`: `resolve { at,
+/// resolution }`) on `text`, as JSON: `{ edits: [{ start, end, text }],
+/// cursor? }` with UTF-16 offsets (edits in document order, offsets of
+/// `text`; the cursor in the edited text), `null` when there is nothing to
+/// do at `at`, or `{ error }` for a request that cannot run.
+pub fn edit_text_json(text: &str, request: &str) -> String {
+    let out = match edit_text(text, request) {
+        Ok(view) => serde_json::to_value(view),
+        Err(error) => Ok(serde_json::json!({ "error": error })),
+    };
+    out.map(|v| v.to_string())
+        .unwrap_or_else(|e| serde_json::json!({ "error": e.to_string() }).to_string())
+}
+
+/// JS entry point of [`edit_text_json`].
+#[wasm_bindgen(js_name = editText)]
+pub fn edit_text_js(text: &str, request: &str) -> String {
+    edit_text_json(text, request)
 }
 
 #[cfg(test)]
@@ -1310,5 +1413,110 @@ mod spans_tests {
             .map(|d| d["message"].as_str().unwrap().to_string())
             .collect();
         assert_eq!(got, messages);
+    }
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+
+    fn parse(json: &str) -> serde_json::Value {
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn resolve(text: &str, at: usize, resolution: &str) -> serde_json::Value {
+        parse(&edit_text_json(
+            text,
+            &format!(r#"{{"op":"resolve","at":{at},"resolution":"{resolution}"}}"#),
+        ))
+    }
+
+    /// `text` (as UTF-16) with the edits of `result` applied.
+    fn applied(text: &str, result: &serde_json::Value) -> String {
+        let mut units: Vec<u16> = text.encode_utf16().collect();
+        for e in result["edits"].as_array().unwrap().iter().rev() {
+            let (a, b) = (e["start"].as_u64().unwrap(), e["end"].as_u64().unwrap());
+            let new: Vec<u16> = e["text"].as_str().unwrap().encode_utf16().collect();
+            units.splice(a as usize..b as usize, new);
+        }
+        String::from_utf16(&units).unwrap()
+    }
+
+    #[test]
+    fn byte_offsets_come_from_utf16_offsets() {
+        let text = "a😀é\r\nb\rc";
+        // a(1) 😀(2 units, 4 bytes) é(1, 2) \r\n b \r c
+        let expected = [0, 1, 5, 7, 8, 9, 10, 11, 12];
+        for (unit, byte) in [0, 1, 3, 4, 5, 6, 7, 8, 9].into_iter().zip(expected) {
+            assert_eq!(byte_offset(text, unit), Ok(byte), "unit {unit}");
+        }
+    }
+
+    #[test]
+    fn a_utf16_offset_inside_a_surrogate_pair_or_past_the_end_is_an_error() {
+        assert!(byte_offset("a😀b", 2).is_err());
+        assert!(byte_offset("a😀b", 5).is_err());
+        assert!(byte_offset("", 1).is_err());
+        assert_eq!(byte_offset("", 0), Ok(0));
+    }
+
+    #[test]
+    fn resolve_edits_and_cursor_are_utf16() {
+        let text = "😀 {~~é~>𝄞x~~} z";
+        let out = resolve(text, 5, "apply");
+        assert_eq!(
+            out,
+            serde_json::json!({
+                "edits": [{ "start": 3, "end": 15, "text": "𝄞x" }],
+                "cursor": 6,
+            })
+        );
+        assert_eq!(applied(text, &out), "😀 𝄞x z");
+        let out = resolve(text, 3, "cancel");
+        assert_eq!(applied(text, &out), "😀 é z");
+        assert_eq!(out["cursor"], 4);
+    }
+
+    #[test]
+    fn resolve_counts_crlf_and_lone_cr_as_their_units() {
+        for eol in ["\r\n", "\r", "\n"] {
+            let text = format!("a{eol}{{++b{eol}c++}}{eol}<!--{eol}@agent q{eol}-->{eol}");
+            let start = 1 + eol.len();
+            let out = resolve(&text, start + 1, "apply");
+            assert_eq!(
+                applied(&text, &out),
+                format!("a{eol}b{eol}c{eol}<!--{eol}@agent q{eol}-->{eol}")
+            );
+            let conversation = text.find("<!--").unwrap();
+            let out = resolve(&text, conversation + 2, "cancel");
+            assert_eq!(
+                applied(&text, &out),
+                format!("a{eol}{{++b{eol}c++}}{eol}{eol}")
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_to_resolve_is_null() {
+        assert_eq!(resolve("a {++b++} c", 0, "apply"), serde_json::Value::Null);
+        assert_eq!(resolve("`{++b++}`", 3, "apply"), serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_bad_request_is_an_error() {
+        let error = |text: &str, request: &str| {
+            let out = parse(&edit_text_json(text, request));
+            assert!(out["error"].is_string(), "{request}: {out}");
+        };
+        error("a", "not json");
+        error("a", r#"{"op":"explode","at":0}"#);
+        error("a", r#"{"op":"resolve","at":0,"resolution":"maybe"}"#);
+        error("a", r#"{"op":"resolve","at":-1,"resolution":"apply"}"#);
+        error("a", r#"{"op":"resolve","at":0.5,"resolution":"apply"}"#);
+        error("a", r#"{"op":"resolve","at":2,"resolution":"apply"}"#);
+        error(
+            "😀{++b++}",
+            r#"{"op":"resolve","at":1,"resolution":"apply"}"#,
+        );
     }
 }
