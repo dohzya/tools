@@ -504,6 +504,9 @@ pub struct MessageSpans {
     pub stamp: Option<Span>,
     /// The timestamp value, without the `%`.
     pub timestamp: Option<Span>,
+    /// The blanks between the marker and the body (a continuation included);
+    /// for an empty message, the blanks after the marker on its line.
+    pub gap: Span,
     /// The trimmed message text; empty at the marker end for an empty message.
     pub body: Span,
     /// The body of the last message of the conversation when it is a human
@@ -520,6 +523,7 @@ impl MessageSpans {
             role: self.role.shifted(by),
             stamp: self.stamp.map(|s| s.shifted(by)),
             timestamp: self.timestamp.map(|s| s.shifted(by)),
+            gap: self.gap.shifted(by),
             body: self.body.shifted(by),
             ok: self.ok.map(|s| s.shifted(by)),
         }
@@ -615,6 +619,13 @@ fn read_messages(raw: &str) -> Messages {
                         .map_or(marker, |(a, _)| to_raw(m.marker_start(), a - 1)),
                     stamp: m.ts.map(|(a, e)| to_raw(a - 1, e)),
                     timestamp: m.ts.map(|(a, e)| to_raw(a, e)),
+                    // Up to where the byte after the blanks comes from:
+                    // `to_raw` would stop in the blanks a continuation
+                    // collapses.
+                    gap: Span {
+                        start: marker.end,
+                        end: joined.raw_offsets[start],
+                    },
                     body: body_span,
                     ok: (closing && body.eq_ignore_ascii_case("ok")).then_some(body_span),
                 },

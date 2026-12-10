@@ -97,6 +97,9 @@ pub struct AnnotationLayout {
     pub line_start: usize,
     /// Last line.
     pub line_end: usize,
+    /// State of a conversation, from its last message; `None` for other
+    /// kinds.
+    pub status: Option<Status>,
 }
 
 /// What [`layout`] lists.
@@ -144,7 +147,7 @@ pub fn layout(text: &str, options: LayoutOptions) -> Layout {
         annotations: options.annotations.then(|| {
             items
                 .iter()
-                .map(|(a, _)| AnnotationLayout {
+                .map(|(a, m)| AnnotationLayout {
                     span: Span {
                         start: a.start,
                         end: a.end,
@@ -152,10 +155,24 @@ pub fn layout(text: &str, options: LayoutOptions) -> Layout {
                     kind: a.kind,
                     line_start: a.line_start,
                     line_end: a.line_end,
+                    status: m.as_ref().map(|m| scan::status_of(&m.lines)),
                 })
                 .collect()
         }),
     }
+}
+
+/// The conversation of `text` holding byte offset `at` (its end included),
+/// as the editor commands act on it; at a boundary shared by two
+/// conversations, the one starting at `at`. Lays out that one only.
+pub fn conversation_at(text: &str, at: usize) -> Option<ConversationLayout> {
+    let items = scan::collect_read(text);
+    let (a, m) = items
+        .iter()
+        .filter(|(a, _)| a.start <= at && at <= a.end)
+        .filter_map(|(a, m)| Some((a, m.as_ref()?)))
+        .next_back()?;
+    Some(conversation(text, a, m))
 }
 
 /// The ranges an editor colours in the conversations of a document, by what
@@ -578,6 +595,101 @@ mod tests {
                 ("{?? plain ??}", Kind::Discussion, 5, 5),
             ]
         );
+    }
+
+    #[test]
+    fn conversation_items_carry_their_state() {
+        let text = "{++a++} <!-- @agent q --> {?? plain ??} {?? @agent q @me ok ??}";
+        let got: Vec<_> = layout(
+            text,
+            LayoutOptions {
+                conversations: false,
+                annotations: true,
+            },
+        )
+        .annotations
+        .unwrap()
+        .iter()
+        .map(|a| (a.kind, a.status))
+        .collect();
+        assert_eq!(
+            got,
+            vec![
+                (Kind::Addition, None),
+                (Kind::Conversation, Some(Status::Open)),
+                (Kind::Discussion, None),
+                (Kind::Conversation, Some(Status::Resolved)),
+            ]
+        );
+    }
+
+    // What the editor commands act on at the cursor.
+    #[test]
+    fn conversation_at_an_offset() {
+        let text = "a <!-- @agent q --><!-- @agent r --> {++x++}<!-- @agent s --> b";
+        let q = text.find("<!-- @agent q").unwrap();
+        let r = text.find("<!-- @agent r").unwrap();
+        let s = text.find("<!-- @agent s").unwrap();
+        let found = |at| conversation_at(text, at).map(|c| c.span.start);
+        assert_eq!(found(0), None);
+        assert_eq!(found(q), Some(q));
+        assert_eq!(found(q + 6), Some(q));
+        // A boundary shared by two conversations: the one starting there.
+        assert_eq!(found(r), Some(r));
+        // The end is included.
+        assert_eq!(found(r + "<!-- @agent r -->".len()), Some(r));
+        assert_eq!(found(text.find("x++}").unwrap()), None);
+        assert_eq!(found(s), Some(s));
+        assert_eq!(found(text.len()), None);
+        assert_eq!(
+            conversation_at(text, r),
+            Some(conversations(text)[1].clone())
+        );
+        // Only what the layout lists (D11, D13, code).
+        for text in [
+            "<!--@me x -->",
+            "{++ <!-- @me x --> ++}",
+            "`<!-- @me x -->`",
+            "```\n<!-- @me x -->\n```\n",
+            "{?? plain ??}",
+        ] {
+            assert_eq!(conversation_at(text, 6), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn gap_is_the_blanks_between_marker_and_body() {
+        for eol in ["\n", "\r\n", "\r"] {
+            for (text, gaps) in [
+                ("<!-- @agent q @me -->".to_string(), vec![" ", " "]),
+                (
+                    "<!-- @agent\tq @me%1VB66I0Y   -->".to_string(),
+                    vec!["\t", "   "],
+                ),
+                (
+                    format!("<!--{eol}@agent q{eol}@me  {eol}-->"),
+                    vec![" ", "  "],
+                ),
+                ("<!-- @me @agent x -->".to_string(), vec![" ", " "]),
+                (
+                    format!("<!-- @agent \\{eol}  q -->"),
+                    vec![&*format!(" \\{eol}  ")],
+                ),
+            ] {
+                let got: Vec<_> = only(&text)
+                    .messages
+                    .iter()
+                    .map(|m| at(&text, m.spans.gap).to_string())
+                    .collect();
+                assert_eq!(got, gaps, "{text:?}");
+                for m in only(&text).messages {
+                    assert_eq!(m.spans.gap.start, m.spans.marker.end, "{text:?}");
+                    if m.spans.body.start < m.spans.body.end {
+                        assert_eq!(m.spans.gap.end, m.spans.body.start, "{text:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
