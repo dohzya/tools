@@ -454,3 +454,36 @@ test("critique wasm editText resolves the item at a UTF-16 offset", () => {
     /surrogate pair/,
   );
 });
+
+test("critique wasm editText creates notes and wraps selections", () => {
+  const critique = loadCritique();
+  const stamp = { unixSeconds: 1767259800, offsetMinutes: 60, format: "iso" };
+  const note = critique.editText("😀 a", {
+    op: "create",
+    start: 3,
+    end: 3,
+    syntax: "html",
+    shape: "compact",
+    marker: "@me",
+    body: "",
+    stamp,
+  });
+
+  const iso = critique.encodeTimestamp(stamp, "iso");
+  assert.deepEqual(Array.from(note.edits, (e) => ({ ...e })), [
+    { start: 4, end: 4, text: ` <!-- @me%${iso}  -->` },
+  ]);
+  assert.equal(note.cursor, `😀 a <!-- @me%${iso} `.length);
+
+  const wrap = critique.editText("😀 a", {
+    op: "wrap",
+    start: 3,
+    end: 4,
+    kind: "comment",
+    stamp: null,
+  });
+  assert.deepEqual(Array.from(wrap.edits, (e) => ({ ...e })), [
+    { start: 3, end: 4, text: "{>>a<<}" },
+  ]);
+  assert.equal(wrap.cursor, "😀 {>>a".length);
+});

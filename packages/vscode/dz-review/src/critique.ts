@@ -372,15 +372,46 @@ export function diagnostics(text: string): Diagnostic[] {
   return diagnosticsSchema.parse(JSON.parse(diagnosticsJson(text)));
 }
 
-/**
- * An edit request; `at` is a UTF-16 offset of the text: the cursor, or the
- * start of a panel item.
- */
-export type EditRequest = {
-  readonly op: "resolve";
-  readonly at: number;
-  readonly resolution: "apply" | "cancel";
+/** An instant to stamp, rendered in `format` by the core. */
+export type Stamp = ReviewTimestamp & { readonly format: TimestampFormat };
+
+/** A new conversation of one message (an empty body: a message to type). */
+export type Note = {
+  readonly syntax: "html" | "discussion";
+  readonly shape: "compact" | "multiline";
+  readonly marker: "@" | "@me";
+  readonly body: string;
+  readonly stamp: Stamp | null;
 };
+
+export type WrapKind =
+  | "addition"
+  | "deletion"
+  | "substitution"
+  | "highlight"
+  | "comment";
+
+/**
+ * An edit request; offsets are UTF-16 units of the text: `at` the cursor or
+ * the start of a panel item, `[start, end)` the selection.
+ */
+export type EditRequest =
+  | {
+    readonly op: "resolve";
+    readonly at: number;
+    readonly resolution: "apply" | "cancel";
+  }
+  | (
+    & { readonly op: "create"; readonly start: number; readonly end: number }
+    & Note
+  )
+  | {
+    readonly op: "wrap";
+    readonly start: number;
+    readonly end: number;
+    readonly kind: WrapKind;
+    readonly stamp: Stamp | null;
+  };
 
 const textEditSchema = z.object({
   start: z.number(),

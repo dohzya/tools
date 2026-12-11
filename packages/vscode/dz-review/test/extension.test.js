@@ -3085,9 +3085,13 @@ test("D8: a panel reply is written as typed, delimiters included", async () => {
   assert.equal(editor.document.text, "<!--\n@agent q\n@me x --> y\n-->");
 });
 
-test("D8: a note anchor and a wrap hold the selection as written", async () => {
-  // Step 9 escapes the selection as a body of the block it goes in.
-  const text = "a ==} b --> c";
+test("D8: a note anchor and a wrap escape only what would end them", async () => {
+  // Before step 9, the selection was written raw: `{==a ==} b --> c==}`
+  // closed the anchor early. Step 9 escaped it as a written body (`-->`
+  // became `--\>`, `--\>` became `--\\>`); Etienne revised that: only the
+  // closers that would end the block get a backslash, so resolving the
+  // change gives the selection back.
+  const text = "a ==} b --> c --\\> d";
   const selection = [{ line: 0, character: 0 }, {
     line: 0,
     character: text.length,
@@ -3097,15 +3101,23 @@ test("D8: a note anchor and a wrap hold the selection as written", async () => {
   const noteEditor = note.createEditor(text, ...selection);
   await note.api.enterLiveMode();
   await note.api.approveAgentMessage();
-  assert.equal(noteEditor.document.text, `{==${text}==}<!-- @  -->`);
+  assert.equal(
+    noteEditor.document.text,
+    "{==a ==\\} b --> c --\\> d==}<!-- @  -->",
+  );
 
   const wrap = createHarness();
-  const wrapEditor = wrap.createEditor("x ++} y", { line: 0, character: 0 }, {
-    line: 0,
-    character: 7,
-  });
+  const wrapEditor = wrap.createEditor(
+    "x ++} y --\\> z",
+    { line: 0, character: 0 },
+    { line: 0, character: 14 },
+  );
   await wrap.api.wrapCriticMarkupAnnotation("addition");
-  assert.equal(wrapEditor.document.text, "{++x ++} y++}");
+  assert.equal(wrapEditor.document.text, "{++x ++\\} y --\\> z++}");
+
+  // The wrap leaves the cursor inside the change.
+  await wrap.api.applyCriticMarkupAnnotation();
+  assert.equal(wrapEditor.document.text, "x ++\\} y --\\> z");
 });
 
 test("D10: an empty panel reply adds an empty @me message", async () => {

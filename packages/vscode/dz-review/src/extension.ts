@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { encodeDate } from "./timestamp";
+import { encodeDate, getLocalOffsetMinutes } from "./timestamp";
 import * as critique from "./critique";
 import { referenceMapFile, referenceMapPath } from "./state-dir";
 
@@ -10,12 +10,6 @@ declare const TextDecoder: {
 };
 
 type ConversationStatus = "open" | "wip" | "handled" | "resolved";
-type CriticMarkupAnnotationKind =
-  | "addition"
-  | "deletion"
-  | "substitution"
-  | "highlight"
-  | "comment";
 type CriticMarkupResolution = "cancel" | "apply";
 type ExtensionTimestampFormat = critique.TimestampFormat | "none";
 
@@ -1285,13 +1279,15 @@ async function approveAgentMessage(): Promise<void> {
   );
 
   if (!conversation) {
-    if (quickReply) {
-      await createCompactQuickHumanNote(editor);
-    } else {
-      await createCompactHumanNote(editor, "", undefined, {
-        timestamp: "explicit",
-      });
-    }
+    await createNote(
+      editor,
+      quickReply ? QUICK_NOTE : {
+        ...QUICK_NOTE,
+        syntax: getPreferredCommentSyntax(),
+        marker: "@me",
+        stamp: getStamp("explicit"),
+      },
+    );
     if (leaveBatchAfterFreeText) {
       await setReviewMode("edit");
     }
@@ -1353,7 +1349,13 @@ async function addHumanOk(): Promise<void> {
   );
 
   if (!conversation) {
-    await createCompactHumanNote(editor, "ok", undefined, insertionOptions);
+    await createNote(editor, {
+      ...QUICK_NOTE,
+      syntax: getPreferredCommentSyntax(),
+      marker: quickReply ? "@" : "@me",
+      body: "ok",
+      stamp: quickReply ? null : getStamp("explicit"),
+    });
     return;
   }
 
@@ -1454,7 +1456,7 @@ async function createCompactReviewNote(): Promise<void> {
   );
 
   if (!conversation) {
-    await createMultilineQuickHumanConversation(editor);
+    await createNote(editor, { ...QUICK_NOTE, shape: "multiline" });
     return;
   }
 
@@ -1467,15 +1469,6 @@ async function createCompactReviewNote(): Promise<void> {
 }
 
 async function createCompactCriticMarkupReviewNote(): Promise<void> {
-  await createCompactReviewNoteWithMarkers({
-    open: CRITICMARKUP_REVIEW_OPEN,
-    close: CRITICMARKUP_REVIEW_CLOSE,
-  });
-}
-
-async function createCompactReviewNoteWithMarkers(
-  markers: { open: string; close: string },
-): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
     return;
@@ -1488,7 +1481,12 @@ async function createCompactReviewNoteWithMarkers(
   );
 
   if (!conversation) {
-    await createCompactHumanNote(editor, "", markers);
+    await createNote(editor, {
+      ...QUICK_NOTE,
+      syntax: "discussion",
+      marker: "@me",
+      stamp: getStamp("configured"),
+    });
     return;
   }
 
@@ -1501,25 +1499,19 @@ async function createCompactReviewNoteWithMarkers(
 }
 
 async function wrapCriticMarkupAnnotation(
-  kind: CriticMarkupAnnotationKind,
+  kind: critique.WrapKind,
 ): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
     return;
   }
 
-  const selection = editor.selection;
-  const selectedText = editor.document.getText(selection);
-  const annotation = buildCriticMarkupAnnotation(kind, selectedText);
-
-  await editor.edit((edit) => {
-    edit.replace(selection, annotation.text);
+  await runEdit(editor, {
+    op: "wrap",
+    ...selectionOffsets(editor),
+    kind,
+    stamp: getStamp("configured"),
   });
-
-  const cursor = editor.document.positionAt(
-    editor.document.offsetAt(selection.start) + annotation.cursorOffset,
-  );
-  editor.selection = new vscode.Selection(cursor, cursor);
 }
 
 async function addTimestampToCurrentReviewElement(): Promise<void> {
@@ -1732,6 +1724,41 @@ async function applyEdit(
   }
 }
 
+// The live-mode note: `<!-- @  -->`, unstamped, to type into.
+const QUICK_NOTE: critique.Note = {
+  syntax: "html",
+  shape: "compact",
+  marker: "@",
+  body: "",
+  stamp: null,
+};
+
+function selectionOffsets(
+  editor: vscode.TextEditor,
+): { start: number; end: number } {
+  return {
+    start: editor.document.offsetAt(editor.selection.start),
+    end: editor.document.offsetAt(editor.selection.end),
+  };
+}
+
+async function createNote(
+  editor: vscode.TextEditor,
+  note: critique.Note,
+): Promise<void> {
+  await runEdit(editor, { op: "create", ...selectionOffsets(editor), ...note });
+}
+
+async function runEdit(
+  editor: vscode.TextEditor,
+  request: critique.EditRequest,
+): Promise<void> {
+  const result = requestEdit(editor.document.getText(), request);
+  if (result) {
+    await applyEdit(editor, result, true);
+  }
+}
+
 async function insertHumanComment(
   body: string,
   options: ReviewMessageOptions = {},
@@ -1780,7 +1807,6 @@ async function insertQuickHumanComment(): Promise<void> {
   );
 
   if (!conversation) {
-    await createMultilineQuickHumanConversation(editor);
     return;
   }
 
@@ -1796,194 +1822,6 @@ async function insertQuickHumanComment(): Promise<void> {
     insertOffset + insertion.cursorOffset,
   );
   editor.selection = new vscode.Selection(position, position);
-}
-
-async function createCompactHumanNote(
-  editor: vscode.TextEditor,
-  body: string,
-  markers = getPreferredReviewMarkers(),
-  options: ReviewMessageOptions = {},
-): Promise<void> {
-  const selection = editor.selection;
-  const selectedText = editor.document.getText(selection);
-  const marker = options.marker ?? "@me";
-  const message = buildReviewMessage(marker, body, options).text;
-  const compactNote = `${markers.open} ${message} ${markers.close}`;
-  const anchor = selectedText.length > 0 ? `{==${selectedText}==}` : "";
-  const text = `${anchor}${compactNote}`;
-  const cursorOffset = `${anchor}${markers.open} ${message}`.length;
-
-  if (selectedText.length > 0) {
-    await editor.edit((edit) => {
-      edit.replace(selection, text);
-    });
-    const cursor = editor.document.positionAt(
-      editor.document.offsetAt(selection.start) + cursorOffset,
-    );
-    editor.selection = new vscode.Selection(cursor, cursor);
-    return;
-  }
-
-  const line = editor.document.lineAt(selection.active.line);
-  const position = line.range.end;
-  const prefix = markers.open === CRITICMARKUP_REVIEW_OPEN
-    ? ""
-    : line.text.length > 0 && !/[ \t]$/.test(line.text)
-    ? " "
-    : "";
-
-  await editor.edit((edit) => {
-    edit.insert(position, `${prefix}${compactNote}`);
-  });
-
-  const cursor = editor.document.positionAt(
-    editor.document.offsetAt(position) + prefix.length + cursorOffset,
-  );
-  editor.selection = new vscode.Selection(cursor, cursor);
-}
-
-async function createCompactQuickHumanNote(
-  editor: vscode.TextEditor,
-): Promise<void> {
-  const selection = editor.selection;
-  const selectedText = editor.document.getText(selection);
-  const markers = { open: HTML_REVIEW_OPEN, close: HTML_REVIEW_CLOSE };
-  const message = buildReviewMessage("@", "", { timestamp: "none" }).text;
-  const compactNote = `${markers.open} ${message} ${markers.close}`;
-  const anchor = selectedText.length > 0 ? `{==${selectedText}==}` : "";
-  const text = `${anchor}${compactNote}`;
-  const cursorOffset = `${anchor}${markers.open} ${message}`.length;
-
-  if (selectedText.length > 0) {
-    await editor.edit((edit) => {
-      edit.replace(selection, text);
-    });
-    const cursor = editor.document.positionAt(
-      editor.document.offsetAt(selection.start) + cursorOffset,
-    );
-    editor.selection = new vscode.Selection(cursor, cursor);
-    return;
-  }
-
-  const line = editor.document.lineAt(selection.active.line);
-  const position = line.range.end;
-  const prefix = line.text.length > 0 && !/[ \t]$/.test(line.text) ? " " : "";
-
-  await editor.edit((edit) => {
-    edit.insert(position, `${prefix}${compactNote}`);
-  });
-
-  const cursor = editor.document.positionAt(
-    editor.document.offsetAt(position) + prefix.length + cursorOffset,
-  );
-  editor.selection = new vscode.Selection(cursor, cursor);
-}
-
-async function createMultilineQuickHumanConversation(
-  editor: vscode.TextEditor,
-): Promise<void> {
-  const selection = editor.selection;
-  const selectedText = editor.document.getText(selection);
-  const markers = { open: HTML_REVIEW_OPEN, close: HTML_REVIEW_CLOSE };
-
-  if (selectedText.length > 0) {
-    const endLine = editor.document.lineAt(selection.end.line);
-    const bodyIndent = getReviewBodyIndent(endLine.text);
-    const message = buildReviewMessage("@", "", { timestamp: "none" });
-    const block =
-      `{==${selectedText}==}${markers.open}\n${bodyIndent}${message.text}\n${bodyIndent}${markers.close}`;
-    const cursorOffset =
-      `{==${selectedText}==}${markers.open}\n${bodyIndent}`.length +
-      message.cursorOffset;
-
-    await editor.edit((edit) => {
-      edit.replace(selection, block);
-    });
-    const cursor = editor.document.positionAt(
-      editor.document.offsetAt(selection.start) + cursorOffset,
-    );
-    editor.selection = new vscode.Selection(cursor, cursor);
-    return;
-  }
-
-  const line = editor.document.lineAt(selection.active.line);
-  const lineText = line.text;
-  const baseIndent = lineText.match(/^[ \t]*/)?.[0] ?? "";
-  const bodyIndent = getReviewBodyIndent(lineText);
-  const message = buildReviewMessage("@", "", { timestamp: "none" });
-  const block =
-    `${markers.open}\n${bodyIndent}${message.text}\n${bodyIndent}${markers.close}`;
-  let cursorOffset = `${markers.open}\n${bodyIndent}`.length +
-    message.cursorOffset;
-
-  if (/^[ \t]*$/.test(lineText)) {
-    const text = `${baseIndent}${block}`;
-    cursorOffset += baseIndent.length;
-
-    await editor.edit((edit) => {
-      edit.replace(line.range, text);
-    });
-    const cursor = editor.document.positionAt(
-      editor.document.offsetAt(line.range.start) + cursorOffset,
-    );
-    editor.selection = new vscode.Selection(cursor, cursor);
-    return;
-  }
-
-  const position = line.range.end;
-  const prefix = lineText.length > 0 && !/[ \t]$/.test(lineText) ? " " : "";
-  const text = `${prefix}${block}`;
-  cursorOffset += prefix.length;
-
-  await editor.edit((edit) => {
-    edit.insert(position, text);
-  });
-
-  const cursor = editor.document.positionAt(
-    editor.document.offsetAt(position) + cursorOffset,
-  );
-  editor.selection = new vscode.Selection(cursor, cursor);
-}
-
-function buildCriticMarkupAnnotation(
-  kind: CriticMarkupAnnotationKind,
-  selectedText: string,
-): { text: string; cursorOffset: number } {
-  const metadata = getReviewAnnotationMetadataPrefix();
-  switch (kind) {
-    case "addition":
-      return {
-        text: `{++${metadata}${selectedText}++}`,
-        cursorOffset: `{++${metadata}${selectedText}`.length,
-      };
-    case "deletion":
-      return {
-        text: `{--${metadata}${selectedText}--}`,
-        cursorOffset: `{--${metadata}${selectedText}`.length,
-      };
-    case "substitution":
-      return {
-        text: `{~~${metadata}${selectedText}~>~~}`,
-        cursorOffset: selectedText.length > 0
-          ? `{~~${metadata}${selectedText}~>`.length
-          : `{~~${metadata}`.length,
-      };
-    case "highlight":
-      return {
-        text: `{==${metadata}${selectedText}==}`,
-        cursorOffset: `{==${metadata}${selectedText}`.length,
-      };
-    case "comment":
-      return {
-        text: `{>>${metadata}${selectedText}<<}`,
-        cursorOffset: `{>>${metadata}${selectedText}`.length,
-      };
-  }
-}
-
-function getReviewAnnotationMetadataPrefix(): string {
-  const timestamp = getTimestampSuffix();
-  return timestamp.length > 0 ? `${timestamp}|` : "";
 }
 
 async function deleteConversation(): Promise<void> {
@@ -2835,19 +2673,13 @@ function formatReviewLine(raw: string, line: ReviewLine): string {
   return body.length > 0 ? `${prefix} ${body}` : `${prefix} `;
 }
 
-function getPreferredCommentSyntax(): "html" | "custom" {
+function getPreferredCommentSyntax(): critique.Note["syntax"] {
   const value = vscode.workspace.getConfiguration("dzMdReview").get<string>(
     "commentSyntax",
   );
   return value === "custom" || value === "criticmarkup-like"
-    ? "custom"
+    ? "discussion"
     : "html";
-}
-
-function getPreferredReviewMarkers(): { open: string; close: string } {
-  return getPreferredCommentSyntax() === "custom"
-    ? { open: CRITICMARKUP_REVIEW_OPEN, close: CRITICMARKUP_REVIEW_CLOSE }
-    : { open: HTML_REVIEW_OPEN, close: HTML_REVIEW_CLOSE };
 }
 
 function buildReviewMessage(
@@ -2867,6 +2699,31 @@ function buildReviewMessage(
   return {
     cursorOffset: `${prefix} `.length,
     text,
+  };
+}
+
+/**
+ * The instant to stamp now: `configured` follows `dzMdReview.timestampFormat`
+ * (`none`: no stamp), `explicit` falls back to compact.
+ */
+function getStamp(
+  mode: Exclude<ReviewMessageTimestampMode, "none">,
+): critique.Stamp | null {
+  const configured = getTimestampFormat();
+  const format = configured !== "none"
+    ? configured
+    : mode === "explicit"
+    ? "compact"
+    : undefined;
+  if (!format) {
+    return null;
+  }
+
+  const now = new Date();
+  return {
+    unixSeconds: Math.floor(now.getTime() / 1000),
+    offsetMinutes: getLocalOffsetMinutes(now),
+    format,
   };
 }
 
