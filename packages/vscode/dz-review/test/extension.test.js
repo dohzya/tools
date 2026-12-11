@@ -46,7 +46,41 @@ function createIsolatedDzReviewStateDir() {
   return dir;
 }
 
-function createHarness() {
+// A `Date` frozen at `now` (ms) when built without arguments, for exact
+// timestamps in edits.
+function fixedDate(now) {
+  return class FixedDate extends Date {
+    constructor(...args) {
+      super(...(args.length === 0 ? [now] : args));
+    }
+
+    static now() {
+      return now;
+    }
+  };
+}
+
+const NOW = Date.UTC(2026, 0, 1, 9, 30);
+
+/** The `%` value the extension writes at NOW (the harness runs in Paris). */
+function stampAt(harness, format) {
+  return harness.api.critique.encodeTimestamp({
+    unixSeconds: NOW / 1000,
+    offsetMinutes: -new Date(NOW).getTimezoneOffset(),
+  }, format);
+}
+
+async function panelAction(harness, editor, message) {
+  harness.api.activate({ subscriptions: [], extensionUri: "extension-uri" });
+  const view = harness.createWebviewView();
+  await harness.webviewViewProviders[0].provider.resolveWebviewView(view);
+  const [conversation] = await harness.api.collectReviewPanelItems(
+    editor.document,
+  );
+  await view.postMessageFromWebview({ ...message, item: conversation });
+}
+
+function createHarness({ now } = {}) {
   let commentSyntax = "html";
   let timestampFormat = "none";
   let refSnapshotLines = 10;
@@ -366,6 +400,7 @@ function createHarness() {
     Buffer,
     setTimeout: timers.setTimeout,
     clearTimeout: timers.clearTimeout,
+    ...(now === undefined ? {} : { Date: fixedDate(now) }),
   });
 
   function createEditor(text, start, end = start) {
@@ -969,8 +1004,9 @@ test("review panel webview can reply to a conversation", async () => {
   assert.match(view.webview.html, /Handled conversation/);
 });
 
-test("review panel reply does not take the blank after the opener as indent", async () => {
-  // The core reads no indent before a marker on the opener's line (D3).
+test("D3: a panel reply does not take the blank after the opener as indent", async () => {
+  // The core reads no indent before a marker on the opener's line (step 8).
+  // Step 12 appends to an inline block inline: `<!-- @agent q @me yes -->`.
   for (
     const [text, expected] of [
       ["<!-- @agent q -->", "<!-- @agent q \n@me yes\n-->"],
@@ -2089,13 +2125,18 @@ test("cmd+alt+enter creates a compact HTML quick note at the end of the line", a
 });
 
 test("cmd+alt+enter uses @me and the configured timestamp format in edit mode", async () => {
-  const harness = createHarness();
+  const harness = createHarness({ now: NOW });
   harness.setTimestampFormat("compact");
   const editor = harness.createEditor("foo", { line: 0, character: 1 });
 
   await harness.api.approveAgentMessage();
 
-  assert.match(editor.document.text, /^foo <!-- @me%[0-9A-Za-z]{8}  -->$/);
+  const ts = stampAt(harness, "compact");
+  assert.equal(editor.document.text, `foo <!-- @me%${ts}  -->`);
+  assert.deepEqual(editor.selection.active, {
+    line: 0,
+    character: `foo <!-- @me%${ts} `.length,
+  });
 });
 
 test("timestampFormat none keeps workshop quick notes timestamp-free", async () => {
@@ -2160,16 +2201,18 @@ test("expanding a conversation drops the continuation between its messages", asy
 });
 
 test("cmd+alt+k o compact custom ok notes are inserted without a leading space", async () => {
-  const harness = createHarness();
+  const harness = createHarness({ now: NOW });
   harness.setCommentSyntax("custom");
   const editor = harness.createEditor("{++foo++}", { line: 0, character: 5 });
 
   await harness.api.addHumanOk();
 
-  assert.match(
-    editor.document.text,
-    /^\{\+\+foo\+\+\}\{\?\? @me%[0-9A-Za-z]{8} ok \?\?\}$/,
-  );
+  const ts = stampAt(harness, "compact");
+  assert.equal(editor.document.text, `{++foo++}{?? @me%${ts} ok ??}`);
+  assert.deepEqual(editor.selection.active, {
+    line: 0,
+    character: `{++foo++}{?? @me%${ts} ok`.length,
+  });
 });
 
 test("discussion shortcut always creates a custom note", async () => {
@@ -2183,15 +2226,15 @@ test("discussion shortcut always creates a custom note", async () => {
 });
 
 test("discussion shortcut uses the configured timestamp format", async () => {
-  const harness = createHarness();
+  const harness = createHarness({ now: NOW });
   harness.setTimestampFormat("compact");
   const editor = harness.createEditor("{++foo++}", { line: 0, character: 5 });
 
   await harness.api.createCompactCriticMarkupReviewNote();
 
-  assert.match(
+  assert.equal(
     editor.document.text,
-    /^\{\+\+foo\+\+\}\{\?\? @me%[0-9A-Za-z]{8}  \?\?\}$/,
+    `{++foo++}{?? @me%${stampAt(harness, "compact")}  ??}`,
   );
 });
 
@@ -2230,16 +2273,16 @@ test("wraps selections with custom review annotations", async () => {
 
 test("wraps selections with timestamped custom review annotations when configured", async () => {
   const cases = [
-    ["addition", /^\{\+\+%[0-9A-Za-z]{8}\|foo\+\+\}$/],
-    ["deletion", /^\{--%[0-9A-Za-z]{8}\|foo--\}$/],
-    ["highlight", /^\{==%[0-9A-Za-z]{8}\|foo==\}$/],
-    ["comment", /^\{>>%[0-9A-Za-z]{8}\|foo<<\}$/],
-    ["substitution", /^\{~~%[0-9A-Za-z]{8}\|foo~>~~\}$/],
+    ["addition", "{++%TS|foo++}", "{++%TS|foo"],
+    ["deletion", "{--%TS|foo--}", "{--%TS|foo"],
+    ["highlight", "{==%TS|foo==}", "{==%TS|foo"],
+    ["comment", "{>>%TS|foo<<}", "{>>%TS|foo"],
+    ["substitution", "{~~%TS|foo~>~~}", "{~~%TS|foo~>"],
   ];
 
-  for (const [kind, expectedText] of cases) {
-    const harness = createHarness();
-    harness.setTimestampFormat("compact");
+  for (const [kind, expectedText, beforeCursor] of cases) {
+    const harness = createHarness({ now: NOW });
+    harness.setTimestampFormat("hangul");
     const editor = harness.createEditor("foo", { line: 0, character: 0 }, {
       line: 0,
       character: 3,
@@ -2247,7 +2290,12 @@ test("wraps selections with timestamped custom review annotations when configure
 
     await harness.api.wrapCriticMarkupAnnotation(kind);
 
-    assert.match(editor.document.text, expectedText);
+    const ts = stampAt(harness, "hangul");
+    assert.equal(editor.document.text, expectedText.replace("TS", ts));
+    assert.deepEqual(editor.selection.active, {
+      line: 0,
+      character: beforeCursor.replace("TS", ts).length,
+    });
   }
 });
 
@@ -3004,4 +3052,223 @@ test("diagnostics leave other languages alone", () => {
   harness.timers.runAll();
 
   assert.equal(shownDiagnostics(harness, document), undefined);
+});
+
+// Plan step 0 (docs/plans/2026-11-26-vscode-edit-logic-to-core.md, written
+// after step 8): the behaviour of HEAD for the differences D2-D14 that the
+// later steps change, so each change shows as a diff of these tests.
+
+test("deleteConversation deletes the conversation at the cursor", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor("# Draft\n<!--\n@agent q\n-->\nAfter", {
+    line: 2,
+    character: 2,
+  });
+
+  await harness.api.deleteConversation();
+
+  assert.equal(editor.document.text, "# Draft\nAfter");
+});
+
+test("deleteConversation says so when no conversation holds the cursor", async () => {
+  const harness = createHarness();
+  const text = "a {++b++} <!-- c -->";
+  const editor = harness.createEditor(text, { line: 0, character: 4 });
+
+  await harness.api.deleteConversation();
+
+  assert.equal(editor.document.text, text);
+  assert.deepEqual(harness.informationMessages, [
+    "No Markdown review conversation at cursor.",
+  ]);
+});
+
+// D7: the command and the panel eat up to two line breaks after the block
+// (a trailing inline block joins its line with the next one); step 14 moves
+// both to the core's delete_with_whitespace.
+const D7_DELETIONS = [
+  ["- item <!-- @agent x -->\nnext", "- item next"],
+  ["a\n\n<!-- @agent x -->\n\nb", "a\n\nb"],
+  ["a\n<!-- @agent x -->\nb", "a\nb"],
+  ["a <!-- @agent x -->", "a "],
+];
+
+test("D7: deleteConversation eats up to two line breaks after the block", async () => {
+  for (const [text, expected] of D7_DELETIONS) {
+    const harness = createHarness();
+    const start = text.indexOf("<!--");
+    const editor = harness.createEditor(text, positionAt(text, start + 6));
+
+    await harness.api.deleteConversation();
+
+    assert.equal(editor.document.text, expected, JSON.stringify(text));
+  }
+});
+
+test("D7: the panel delete eats up to two line breaks after the block", async () => {
+  for (const [text, expected] of D7_DELETIONS) {
+    const harness = createHarness();
+    const editor = harness.createEditor(text, { line: 0, character: 0 });
+
+    await panelAction(harness, editor, { type: "delete" });
+
+    assert.equal(editor.document.text, expected, JSON.stringify(text));
+  }
+});
+
+test("D2: a panel reply takes the indent of the last message line", async () => {
+  // Step 12: the close line's indent when the last marker is not alone on
+  // its line (the second case then gets `  @me yes`).
+  for (
+    const [text, expected] of [
+      [
+        "- a\n  <!--\n  @agent q\n  -->",
+        "- a\n  <!--\n  @agent q\n  @me yes\n  -->",
+      ],
+      [
+        "- a <!-- @agent q\n  -->",
+        "- a <!-- @agent q\n@me yes\n  -->",
+      ],
+    ]
+  ) {
+    const harness = createHarness();
+    const editor = harness.createEditor(text, { line: 0, character: 0 });
+
+    await panelAction(harness, editor, { type: "reply", body: "yes" });
+
+    assert.equal(editor.document.text, expected, JSON.stringify(text));
+  }
+});
+
+test("D4: a block whose opener is followed by a message is inline for ok and replies", async () => {
+  // The core calls a block spanning lines multiline (step 13 for ok, 12 for
+  // replies): the `ok` would get its own line.
+  const text = "<!-- @agent q\n@me a -->";
+  const panel = createHarness();
+  const panelEditor = panel.createEditor(text, { line: 0, character: 0 });
+  await panelAction(panel, panelEditor, { type: "ok" });
+  assert.equal(panelEditor.document.text, "<!-- @agent q\n@me a @me ok -->");
+
+  const ok = createHarness();
+  const okEditor = ok.createEditor(text, { line: 1, character: 2 });
+  await ok.api.enterLiveMode();
+  await ok.api.addHumanOk();
+  assert.equal(okEditor.document.text, "<!-- @agent q\n@me a @ ok -->");
+
+  const reply = createHarness();
+  const replyEditor = reply.createEditor(text, { line: 1, character: 2 });
+  await reply.api.enterLiveMode();
+  await reply.api.approveAgentMessage();
+  assert.equal(replyEditor.document.text, "<!-- @agent q\n@me a @  -->");
+  assert.deepEqual(replyEditor.selection.active, { line: 1, character: 8 });
+});
+
+test("D8: a panel reply is written as typed, delimiters included", async () => {
+  // Step 12 escapes it (`x --\> y`), as `agent respond` does.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!--\n@agent q\n-->", {
+    line: 0,
+    character: 0,
+  });
+
+  await panelAction(harness, editor, { type: "reply", body: "x --> y" });
+
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me x --> y\n-->");
+});
+
+test("D8: a note anchor and a wrap hold the selection as written", async () => {
+  // Step 9 escapes the selection as a body of the block it goes in.
+  const text = "a ==} b --> c";
+  const selection = [{ line: 0, character: 0 }, {
+    line: 0,
+    character: text.length,
+  }];
+
+  const note = createHarness();
+  const noteEditor = note.createEditor(text, ...selection);
+  await note.api.enterLiveMode();
+  await note.api.approveAgentMessage();
+  assert.equal(noteEditor.document.text, `{==${text}==}<!-- @  -->`);
+
+  const wrap = createHarness();
+  const wrapEditor = wrap.createEditor("x ++} y", { line: 0, character: 0 }, {
+    line: 0,
+    character: 7,
+  });
+  await wrap.api.wrapCriticMarkupAnnotation("addition");
+  assert.equal(wrapEditor.document.text, "{++x ++} y++}");
+});
+
+test("D10: an empty panel reply adds an empty @me message", async () => {
+  // Step 12: an empty panel reply does nothing.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!--\n@agent q\n-->", {
+    line: 0,
+    character: 0,
+  });
+
+  await panelAction(harness, editor, { type: "reply", body: "" });
+
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me \n-->");
+});
+
+test("D14: add timestamp stamps a bare @ marker as @%ts", async () => {
+  // Step 11 writes `@me%ts`: a timestamped bare `@` is a check warning.
+  const harness = createHarness({ now: NOW });
+  harness.setTimestampFormat("compact");
+  const editor = harness.createEditor("<!-- @agent q @ x -->", {
+    line: 0,
+    character: 17,
+  });
+
+  await harness.api.addTimestampToCurrentReviewElement();
+
+  assert.equal(
+    editor.document.text,
+    `<!-- @agent q @%${stampAt(harness, "compact")} x -->`,
+  );
+});
+
+// Step 9 moves note creation and wrapping to the core: what they write today.
+
+test("a new note goes at the end of the cursor's line, after a blank", async () => {
+  for (
+    const [text, expected] of [
+      ["foo bar\nnext", "foo bar <!-- @  -->\nnext"],
+      ["foo \nnext", "foo <!-- @  -->\nnext"],
+      ["\nnext", "<!-- @  -->\nnext"],
+    ]
+  ) {
+    const harness = createHarness();
+    const editor = harness.createEditor(text, { line: 0, character: 0 });
+
+    await harness.api.enterLiveMode();
+    await harness.api.approveAgentMessage();
+
+    assert.equal(editor.document.text, expected, JSON.stringify(text));
+  }
+});
+
+test("a new multiline note keeps the indent of a blank line", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor("a\n  \nb", { line: 1, character: 1 });
+
+  await harness.api.createCompactReviewNote();
+
+  assert.equal(editor.document.text, "a\n  <!--\n  @ \n  -->\nb");
+  assert.deepEqual(editor.selection.active, { line: 2, character: 4 });
+});
+
+test("a new multiline note on a selection indents like the selection's last line", async () => {
+  const harness = createHarness();
+  const editor = harness.createEditor(
+    "- foo bar",
+    { line: 0, character: 6 },
+    { line: 0, character: 9 },
+  );
+
+  await harness.api.createCompactReviewNote();
+
+  assert.equal(editor.document.text, "- foo {==bar==}<!--\n  @ \n  -->");
+  assert.deepEqual(editor.selection.active, { line: 1, character: 4 });
 });

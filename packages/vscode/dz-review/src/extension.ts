@@ -3071,6 +3071,7 @@ export const __test = {
   createReviewConversation,
   critique,
   cycleReviewMode,
+  deleteConversation,
   enterBatchMode,
   enterEditMode,
   enterLiveMode,
