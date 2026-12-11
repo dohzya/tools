@@ -3049,6 +3049,33 @@ test("D2: a panel reply takes the indent of the last message line", async () => 
   }
 });
 
+test("D15: expanding a conversation of a CRLF document inserts LF", async () => {
+  // Step 10: the core takes the block's line ending, else the document's.
+  const harness = createHarness();
+  const editor = harness.createEditor("a\r\n<!-- @agent q -->", {
+    line: 1,
+    character: 0,
+  });
+
+  await harness.api.createCompactReviewNote();
+
+  assert.equal(editor.document.text, "a\r\n<!--\n@agent q\n-->");
+});
+
+test("compacting keeps a continuation after a marker in its prefix", async () => {
+  // Step 10: `@me\` then a line end is the marker and its blank, so the
+  // compact message reads `@me body`; this writes `@me\ body`, no marker.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!--\n@me\\\nbody\n-->", {
+    line: 0,
+    character: 0,
+  });
+
+  await harness.api.createCompactReviewNote();
+
+  assert.equal(editor.document.text, "<!-- @me\\ body -->");
+});
+
 test("D4: a block whose opener is followed by a message is inline for ok and replies", async () => {
   // The core calls a block spanning lines multiline (step 13 for ok, 12 for
   // replies): the `ok` would get its own line.
