@@ -679,6 +679,15 @@ enum MarkerRequest {
     Me,
 }
 
+impl MarkerRequest {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Quick => "@",
+            Self::Me => "@me",
+        }
+    }
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum WrapKindRequest {
@@ -727,6 +736,14 @@ enum EditRequest {
         start: usize,
         end: usize,
         kind: WrapKindRequest,
+        stamp: Option<StampRequest>,
+    },
+    ToggleShape {
+        at: usize,
+    },
+    Expand {
+        at: usize,
+        marker: MarkerRequest,
         stamp: Option<StampRequest>,
     },
 }
@@ -787,10 +804,7 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
                     ShapeRequest::Compact => compose::Shape::Compact,
                     ShapeRequest::Multiline => compose::Shape::Multiline,
                 },
-                marker: match marker {
-                    MarkerRequest::Quick => "@",
-                    MarkerRequest::Me => "@me",
-                },
+                marker: marker.as_str(),
                 body: &body,
                 stamp: stamp.as_deref(),
             };
@@ -812,6 +826,12 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
             };
             let stamp = stamp_value(stamp)?;
             Some(compose::wrap(text, start, end, kind, stamp.as_deref()))
+        }
+        EditRequest::ToggleShape { at } => compose::toggle_shape(text, byte_offset(text, at)?),
+        EditRequest::Expand { at, marker, stamp } => {
+            let at = byte_offset(text, at)?;
+            let stamp = stamp_value(stamp)?;
+            compose::expand(text, at, Some((marker.as_str(), stamp.as_deref())))
         }
     };
     let Some(edit) = edit else {
@@ -835,9 +855,10 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
 
 /// Result of the edit `request` (JSON, a tagged `op`: `resolve { at,
 /// resolution }`, `create { start, end, syntax, shape, marker, body, stamp
-/// }`, `wrap { start, end, kind, stamp }`, a stamp being `{ unixSeconds,
-/// offsetMinutes, format }` or `null`) on `text`, as JSON: `{ edits: [{ start, end, text }],
-/// cursor? }` with UTF-16 offsets (edits in document order, offsets of
+/// }`, `wrap { start, end, kind, stamp }`, `toggleShape { at }`, `expand {
+/// at, marker, stamp }` (one message per line, plus one to type), a stamp
+/// being `{ unixSeconds, offsetMinutes, format }` or `null`) on `text`, as
+/// JSON: `{ edits: [{ start, end, text }], cursor? }` with UTF-16 offsets (edits in document order, offsets of
 /// `text`; the cursor in the edited text), `null` when there is nothing to
 /// do at `at`, or `{ error }` for a request that cannot run.
 pub fn edit_text_json(text: &str, request: &str) -> String {
@@ -1810,6 +1831,61 @@ mod edit_tests {
         error(
             serde_json::json!({ "op": "wrap", "start": 3, "end": 2, "kind": "addition", "stamp": null }),
         );
+    }
+
+    #[test]
+    fn toggle_shape_takes_a_utf16_cursor_and_gives_utf16_edits() {
+        let text = "😀 <!-- @agent é𝄞 -->\r\nz";
+        let out = request(text, serde_json::json!({ "op": "toggleShape", "at": 3 }));
+        let expanded = applied(text, &out);
+        assert_eq!(expanded, "😀 <!--\r\n@agent é𝄞\r\n-->\r\nz");
+        let units = |s: &str| s.encode_utf16().count();
+        assert_eq!(out["cursor"], units("😀 <!--\r\n@agent é𝄞"));
+        // Compacting leaves the cursor alone.
+        let out = request(
+            &expanded,
+            serde_json::json!({ "op": "toggleShape", "at": 3 }),
+        );
+        assert_eq!(applied(&expanded, &out), text);
+        assert!(out.get("cursor").is_none(), "{out}");
+        let out = request("😀 x", serde_json::json!({ "op": "toggleShape", "at": 3 }));
+        assert_eq!(out, serde_json::Value::Null);
+    }
+
+    #[test]
+    fn expand_adds_a_stamped_message_to_type() {
+        let text = "- 😀 {?? @agent q ??}";
+        let out = request(
+            text,
+            serde_json::json!({
+                "op": "expand", "at": 5, "marker": "@me",
+                "stamp": { "unixSeconds": STAMP, "offsetMinutes": 60, "format": "compact" },
+            }),
+        );
+        let ts = compact_stamp();
+        let head = format!("- 😀 {{??\n  @agent q\n  @me%{ts} ");
+        assert_eq!(applied(text, &out), format!("{head}\n  ??}}"));
+        assert_eq!(out["cursor"], head.encode_utf16().count());
+        let out = request(
+            text,
+            serde_json::json!({ "op": "expand", "at": 5, "marker": "@", "stamp": null }),
+        );
+        assert_eq!(applied(text, &out), "- 😀 {??\n  @agent q\n  @ \n  ??}");
+        assert_eq!(
+            request(
+                "x",
+                serde_json::json!({ "op": "expand", "at": 0, "marker": "@", "stamp": null })
+            ),
+            serde_json::Value::Null
+        );
+        for bad in [
+            serde_json::json!({ "op": "expand", "at": 5, "marker": "@agent", "stamp": null }),
+            serde_json::json!({ "op": "expand", "at": 3, "marker": "@", "stamp": null }),
+            serde_json::json!({ "op": "toggleShape", "at": 3 }),
+            serde_json::json!({ "op": "toggleShape", "at": 5, "extra": 1 }),
+        ] {
+            assert!(request(text, bad.clone())["error"].is_string(), "{bad}");
+        }
     }
 
     #[test]
