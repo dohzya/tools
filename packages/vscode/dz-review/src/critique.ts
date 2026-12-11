@@ -411,6 +411,13 @@ export type EditRequest =
     readonly end: number;
     readonly kind: WrapKind;
     readonly stamp: Stamp | null;
+  }
+  | { readonly op: "toggleShape"; readonly at: number }
+  | {
+    readonly op: "expand";
+    readonly at: number;
+    readonly marker: Note["marker"];
+    readonly stamp: Stamp | null;
   };
 
 const textEditSchema = z.object({

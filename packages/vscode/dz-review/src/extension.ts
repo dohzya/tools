@@ -1424,7 +1424,12 @@ async function addHumanComment(): Promise<void> {
   );
 
   if (conversation && isInlineConversation(conversation.raw)) {
-    await expandInlineConversation(editor, conversation, "");
+    await runEdit(editor, {
+      op: "expand",
+      at: offset,
+      marker: "@me",
+      stamp: getStamp("configured"),
+    });
     return;
   }
 
@@ -1449,23 +1454,11 @@ async function createCompactReviewNote(): Promise<void> {
     return;
   }
 
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(
-    editor.document.getText(),
-    offset,
-  );
-
-  if (!conversation) {
-    await createNote(editor, { ...QUICK_NOTE, shape: "multiline" });
+  if (await toggleConversationShape(editor)) {
     return;
   }
 
-  if (isInlineConversation(conversation.raw)) {
-    await expandInlineConversation(editor, conversation, undefined);
-    return;
-  }
-
-  await compactConversation(editor, conversation);
+  await createNote(editor, { ...QUICK_NOTE, shape: "multiline" });
 }
 
 async function createCompactCriticMarkupReviewNote(): Promise<void> {
@@ -1474,28 +1467,32 @@ async function createCompactCriticMarkupReviewNote(): Promise<void> {
     return;
   }
 
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(
-    editor.document.getText(),
-    offset,
-  );
-
-  if (!conversation) {
-    await createNote(editor, {
-      ...QUICK_NOTE,
-      syntax: "discussion",
-      marker: "@me",
-      stamp: getStamp("configured"),
-    });
+  if (await toggleConversationShape(editor)) {
     return;
   }
 
-  if (isInlineConversation(conversation.raw)) {
-    await expandInlineConversation(editor, conversation, undefined);
-    return;
-  }
+  await createNote(editor, {
+    ...QUICK_NOTE,
+    syntax: "discussion",
+    marker: "@me",
+    stamp: getStamp("configured"),
+  });
+}
 
-  await compactConversation(editor, conversation);
+// Expands or compacts the conversation at the cursor; false when there is
+// none, so the caller creates a note instead.
+async function toggleConversationShape(
+  editor: vscode.TextEditor,
+): Promise<boolean> {
+  const at = editor.document.offsetAt(editor.selection.active);
+  const result = requestEdit(editor.document.getText(), {
+    op: "toggleShape",
+    at,
+  });
+  if (result) {
+    await applyEdit(editor, result, true);
+  }
+  return result !== null;
 }
 
 async function wrapCriticMarkupAnnotation(
@@ -1994,51 +1991,6 @@ function buildQuickHumanCommentInsertion(
   };
 }
 
-async function expandInlineConversation(
-  editor: vscode.TextEditor,
-  conversation: Conversation,
-  humanBody: string | undefined,
-): Promise<void> {
-  const markers = getConversationMarkers(conversation.raw);
-  const line = editor.document.lineAt(
-    editor.document.positionAt(conversation.start).line,
-  );
-  const indent = getReviewBodyIndent(line.text);
-  const reviewLines = conversation.lines;
-  const contentLines = reviewLines.length > 0
-    ? reviewLines.map((reviewLine) =>
-      `${indent}${formatReviewLine(conversation.raw, reviewLine)}`
-    )
-    : [`${indent}${getConversationContent(conversation.raw).trim()}`];
-  const lines = [
-    markers.open,
-    ...contentLines,
-  ];
-  let cursorOffset: number | undefined = lines.join("\n").length;
-
-  if (humanBody !== undefined) {
-    const humanLine = `${indent}${buildReviewMessage("@me", humanBody).text}`;
-    lines.push(humanLine);
-    cursorOffset = lines.join("\n").length;
-  }
-
-  lines.push(`${indent}${markers.close}`);
-  const replacement = lines.join("\n");
-
-  await editor.edit((edit) => {
-    edit.replace(
-      new vscode.Range(
-        editor.document.positionAt(conversation.start),
-        editor.document.positionAt(conversation.end),
-      ),
-      replacement,
-    );
-  });
-
-  const cursor = editor.document.positionAt(conversation.start + cursorOffset);
-  editor.selection = new vscode.Selection(cursor, cursor);
-}
-
 async function appendInlineHumanOk(
   editor: vscode.TextEditor,
   conversation: Conversation,
@@ -2123,27 +2075,6 @@ async function appendInlineQuickHumanReply(
     insertOffset + prefix.length + message.cursorOffset,
   );
   editor.selection = new vscode.Selection(cursor, cursor);
-}
-
-async function compactConversation(
-  editor: vscode.TextEditor,
-  conversation: Conversation,
-): Promise<void> {
-  const markers = getConversationMarkers(conversation.raw);
-  const messages = conversation.lines
-    .map((line) => formatReviewLine(conversation.raw, line))
-    .join(" ");
-  const compact = `${markers.open} ${messages} ${markers.close}`;
-
-  await editor.edit((edit) => {
-    edit.replace(
-      new vscode.Range(
-        editor.document.positionAt(conversation.start),
-        editor.document.positionAt(conversation.end),
-      ),
-      compact,
-    );
-  });
 }
 
 type ConversationDecoration =
@@ -2575,15 +2506,6 @@ function trimTrailingBlankLine(text: string, offset: number): number {
   return trailingBlankLine ? offset + trailingBlankLine[0].length : offset;
 }
 
-function isListItemLine(line: string): boolean {
-  return /^[ \t]*(?:[-+*]|\d+[.)])[ \t]+/.test(line);
-}
-
-function getReviewBodyIndent(line: string): string {
-  const baseIndent = line.match(/^[ \t]*/)?.[0] ?? "";
-  return isListItemLine(line) ? `${baseIndent}  ` : baseIndent;
-}
-
 function getConversationCloseMarker(raw: string): string {
   return getConversationMarkers(raw).close;
 }
@@ -2664,13 +2586,6 @@ function getTrailingEmptyHumanReply(
       lastLine.body.trim() === ""
     ? lastLine
     : undefined;
-}
-
-function formatReviewLine(raw: string, line: ReviewLine): string {
-  const markerStart = getReviewLineMarkerStart(line);
-  const prefix = raw.slice(markerStart, line.bodyStart).trimEnd();
-  const body = line.body.trimEnd();
-  return body.length > 0 ? `${prefix} ${body}` : `${prefix} `;
 }
 
 function getPreferredCommentSyntax(): critique.Note["syntax"] {
@@ -2783,14 +2698,6 @@ function getConversationMarkers(raw: string): { open: string; close: string } {
   }
 
   return { open: HTML_REVIEW_OPEN, close: HTML_REVIEW_CLOSE };
-}
-
-function getConversationContent(raw: string): string {
-  const markers = getConversationMarkers(raw);
-  const closeStart = raw.lastIndexOf(markers.close);
-  return closeStart > markers.open.length
-    ? raw.slice(markers.open.length, closeStart)
-    : "";
 }
 
 function isInlineConversation(raw: string): boolean {

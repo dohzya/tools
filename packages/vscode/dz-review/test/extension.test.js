@@ -3049,8 +3049,9 @@ test("D2: a panel reply takes the indent of the last message line", async () => 
   }
 });
 
-test("D15: expanding a conversation of a CRLF document inserts LF", async () => {
-  // Step 10: the core takes the block's line ending, else the document's.
+test("D15: expanding a conversation of a CRLF document keeps CRLF", async () => {
+  // Before step 10 the expanded lines were joined by LF; the core takes the
+  // block's line ending, else the document's.
   const harness = createHarness();
   const editor = harness.createEditor("a\r\n<!-- @agent q -->", {
     line: 1,
@@ -3059,12 +3060,12 @@ test("D15: expanding a conversation of a CRLF document inserts LF", async () => 
 
   await harness.api.createCompactReviewNote();
 
-  assert.equal(editor.document.text, "a\r\n<!--\n@agent q\n-->");
+  assert.equal(editor.document.text, "a\r\n<!--\r\n@agent q\r\n-->");
 });
 
-test("compacting keeps a continuation after a marker in its prefix", async () => {
-  // Step 10: `@me\` then a line end is the marker and its blank, so the
-  // compact message reads `@me body`; this writes `@me\ body`, no marker.
+test("compacting drops a continuation right after a marker", async () => {
+  // `@me\` then a line end is the marker and its blank. Before step 10 the
+  // compact message kept the backslash (`@me\ body`, no longer a marker).
   const harness = createHarness();
   const editor = harness.createEditor("<!--\n@me\\\nbody\n-->", {
     line: 0,
@@ -3073,7 +3074,34 @@ test("compacting keeps a continuation after a marker in its prefix", async () =>
 
   await harness.api.createCompactReviewNote();
 
-  assert.equal(editor.document.text, "<!-- @me\\ body -->");
+  assert.equal(editor.document.text, "<!-- @me body -->");
+});
+
+test("D15: a block whose opener ends a CR line is expanded: it compacts", async () => {
+  // Before step 10 the TS took only `\n` as the end of the opener's line,
+  // so `<!--\r@agent q\r-->` was expanded again, with LF lines.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!--\r@agent q\r-->", {
+    line: 0,
+    character: 0,
+  });
+
+  await harness.api.createCompactReviewNote();
+
+  assert.equal(editor.document.text, "<!-- @agent q -->");
+});
+
+test("expanding drops a continuation right after a marker", async () => {
+  // Before step 10 the expanded line kept it: `@me\ body`, no marker.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!-- @agent q @me\\\nbody -->", {
+    line: 0,
+    character: 0,
+  });
+
+  await harness.api.createCompactReviewNote();
+
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me body\n-->");
 });
 
 test("D4: a block whose opener is followed by a message is inline for ok and replies", async () => {

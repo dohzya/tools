@@ -487,3 +487,33 @@ test("critique wasm editText creates notes and wraps selections", () => {
   ]);
   assert.equal(wrap.cursor, "😀 {>>a".length);
 });
+
+test("critique wasm editText toggles the shape of a conversation", () => {
+  const critique = loadCritique();
+  const text = "😀 <!-- @agent q -->";
+  const expanded = critique.editText(text, { op: "toggleShape", at: 3 });
+  assert.deepEqual(Array.from(expanded.edits, (e) => ({ ...e })), [
+    { start: 3, end: 20, text: "<!--\n@agent q\n-->" },
+  ]);
+  assert.equal(expanded.cursor, "😀 <!--\n@agent q".length);
+
+  const compacted = critique.editText("<!--\n@agent q\n-->", {
+    op: "toggleShape",
+    at: 0,
+  });
+  assert.equal(compacted.edits[0].text, "<!-- @agent q -->");
+  assert.equal(compacted.cursor, undefined);
+
+  const stamp = { unixSeconds: 1767259800, offsetMinutes: 60, format: "iso" };
+  const iso = critique.encodeTimestamp(stamp, "iso");
+  const reply = critique.editText(text, {
+    op: "expand",
+    at: 3,
+    marker: "@me",
+    stamp,
+  });
+  assert.equal(reply.edits[0].text, `<!--\n@agent q\n@me%${iso} \n-->`);
+  assert.equal(reply.cursor, `😀 <!--\n@agent q\n@me%${iso} `.length);
+
+  assert.equal(critique.editText("x", { op: "toggleShape", at: 0 }), null);
+});
