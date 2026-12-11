@@ -7,11 +7,12 @@
 use critique_core::actions;
 use critique_core::agent::{self, AgentMessage};
 use critique_core::check;
+use critique_core::compose;
 use critique_core::layout::{self, LayoutOptions};
 use critique_core::refmap::{self, ReferenceMap};
 use critique_core::refs;
 use critique_core::review::{self, Filter, SummaryOptions, SummarySource};
-use critique_core::scan::{self, Kind, Span};
+use critique_core::scan::{self, Kind, Span, Syntax};
 use critique_core::state;
 use critique_core::timestamp::{self, Format, ReviewTimestamp};
 use serde::Serialize;
@@ -656,7 +657,56 @@ enum ResolutionRequest {
     Cancel,
 }
 
-/// An edit request of the extension; `at` is a UTF-16 offset.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum NoteSyntaxRequest {
+    Html,
+    Discussion,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum ShapeRequest {
+    Compact,
+    Multiline,
+}
+
+#[derive(serde::Deserialize)]
+enum MarkerRequest {
+    #[serde(rename = "@")]
+    Quick,
+    #[serde(rename = "@me")]
+    Me,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum WrapKindRequest {
+    Addition,
+    Deletion,
+    Substitution,
+    Highlight,
+    Comment,
+}
+
+/// The instant to stamp, encoded by the core: JS has the clock and the
+/// time zone.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StampRequest {
+    unix_seconds: f64,
+    offset_minutes: i32,
+    format: String,
+}
+
+impl StampRequest {
+    fn value(&self) -> Result<String, String> {
+        encode_timestamp_value(self.unix_seconds, self.offset_minutes, &self.format)
+    }
+}
+
+/// An edit request of the extension; offsets are UTF-16 (`at` the cursor,
+/// `[start, end)` the selection).
 #[derive(serde::Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum EditRequest {
@@ -664,6 +714,33 @@ enum EditRequest {
         at: usize,
         resolution: ResolutionRequest,
     },
+    Create {
+        start: usize,
+        end: usize,
+        syntax: NoteSyntaxRequest,
+        shape: ShapeRequest,
+        marker: MarkerRequest,
+        body: String,
+        stamp: Option<StampRequest>,
+    },
+    Wrap {
+        start: usize,
+        end: usize,
+        kind: WrapKindRequest,
+        stamp: Option<StampRequest>,
+    },
+}
+
+/// Byte range of the UTF-16 selection `[start, end)`.
+fn byte_range(text: &str, start: usize, end: usize) -> Result<(usize, usize), String> {
+    if start > end {
+        return Err(format!("selection start {start} is after its end {end}"));
+    }
+    Ok((byte_offset(text, start)?, byte_offset(text, end)?))
+}
+
+fn stamp_value(stamp: Option<StampRequest>) -> Result<Option<String>, String> {
+    stamp.map(|s| s.value()).transpose()
 }
 
 #[derive(Serialize)]
@@ -690,6 +767,52 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
             };
             actions::resolve(text, byte_offset(text, at)?, resolution)
         }
+        EditRequest::Create {
+            start,
+            end,
+            syntax,
+            shape,
+            marker,
+            body,
+            stamp,
+        } => {
+            let (start, end) = byte_range(text, start, end)?;
+            let stamp = stamp_value(stamp)?;
+            let note = compose::Note {
+                syntax: match syntax {
+                    NoteSyntaxRequest::Html => Syntax::Html,
+                    NoteSyntaxRequest::Discussion => Syntax::Discussion,
+                },
+                shape: match shape {
+                    ShapeRequest::Compact => compose::Shape::Compact,
+                    ShapeRequest::Multiline => compose::Shape::Multiline,
+                },
+                marker: match marker {
+                    MarkerRequest::Quick => "@",
+                    MarkerRequest::Me => "@me",
+                },
+                body: &body,
+                stamp: stamp.as_deref(),
+            };
+            Some(compose::create(text, start, end, &note))
+        }
+        EditRequest::Wrap {
+            start,
+            end,
+            kind,
+            stamp,
+        } => {
+            let (start, end) = byte_range(text, start, end)?;
+            let kind = match kind {
+                WrapKindRequest::Addition => Syntax::Addition,
+                WrapKindRequest::Deletion => Syntax::Deletion,
+                WrapKindRequest::Substitution => Syntax::Substitution,
+                WrapKindRequest::Highlight => Syntax::Highlight,
+                WrapKindRequest::Comment => Syntax::Comment,
+            };
+            let stamp = stamp_value(stamp)?;
+            Some(compose::wrap(text, start, end, kind, stamp.as_deref()))
+        }
     };
     let Some(edit) = edit else {
         return Ok(None);
@@ -711,7 +834,9 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
 }
 
 /// Result of the edit `request` (JSON, a tagged `op`: `resolve { at,
-/// resolution }`) on `text`, as JSON: `{ edits: [{ start, end, text }],
+/// resolution }`, `create { start, end, syntax, shape, marker, body, stamp
+/// }`, `wrap { start, end, kind, stamp }`, a stamp being `{ unixSeconds,
+/// offsetMinutes, format }` or `null`) on `text`, as JSON: `{ edits: [{ start, end, text }],
 /// cursor? }` with UTF-16 offsets (edits in document order, offsets of
 /// `text`; the cursor in the edited text), `null` when there is nothing to
 /// do at `at`, or `{ error }` for a request that cannot run.
@@ -1577,6 +1702,114 @@ mod edit_tests {
     fn nothing_to_resolve_is_null() {
         assert_eq!(resolve("a {++b++} c", 0, "apply"), serde_json::Value::Null);
         assert_eq!(resolve("`{++b++}`", 3, "apply"), serde_json::Value::Null);
+    }
+
+    fn request(text: &str, json: serde_json::Value) -> serde_json::Value {
+        parse(&edit_text_json(text, &json.to_string()))
+    }
+
+    const STAMP: f64 = 1_767_259_800.0;
+
+    fn compact_stamp() -> String {
+        encode_timestamp_value(STAMP, 60, "compact").unwrap()
+    }
+
+    #[test]
+    fn create_takes_a_utf16_selection_and_gives_utf16_edits() {
+        // 😀 is two units: the selection `é𝄞` is [3, 6).
+        let text = "😀 é𝄞 z";
+        let out = request(
+            text,
+            serde_json::json!({
+                "op": "create", "start": 3, "end": 6, "syntax": "html",
+                "shape": "compact", "marker": "@", "body": "", "stamp": null,
+            }),
+        );
+        assert_eq!(applied(text, &out), "😀 {==é𝄞==}<!-- @  --> z");
+        assert_eq!(out["edits"][0]["start"], 3);
+        assert_eq!(out["edits"][0]["end"], 6);
+        // After `😀 {==é𝄞==}<!-- @ `: 2 + 1 + 3 + 3 + 3 + 5 + 2 units.
+        assert_eq!(out["cursor"], 19);
+    }
+
+    #[test]
+    fn create_stamps_with_the_core_encoding() {
+        let text = "- a\r\n";
+        let out = request(
+            text,
+            serde_json::json!({
+                "op": "create", "start": 1, "end": 1, "syntax": "discussion",
+                "shape": "multiline", "marker": "@me", "body": "ok",
+                "stamp": { "unixSeconds": STAMP, "offsetMinutes": 60, "format": "compact" },
+            }),
+        );
+        let ts = compact_stamp();
+        assert_eq!(
+            applied(text, &out),
+            format!("- a{{??\r\n  @me%{ts} ok\r\n  ??}}\r\n")
+        );
+        assert_eq!(out["cursor"], 3 + 3 + 2 + 2 + 4 + ts.len() + 3);
+    }
+
+    #[test]
+    fn wrap_takes_a_utf16_selection_and_stamps_its_prefix() {
+        let text = "😀 é𝄞 z";
+        let out = request(
+            text,
+            serde_json::json!({
+                "op": "wrap", "start": 3, "end": 6, "kind": "substitution",
+                "stamp": { "unixSeconds": STAMP, "offsetMinutes": 60, "format": "hangul" },
+            }),
+        );
+        let ts = encode_timestamp_value(STAMP, 60, "hangul").unwrap();
+        assert_eq!(applied(text, &out), format!("😀 {{~~%{ts}|é𝄞~>~~}} z"));
+        let units = |s: &str| s.encode_utf16().count();
+        assert_eq!(out["cursor"], units(&format!("😀 {{~~%{ts}|é𝄞~>")));
+        for kind in ["addition", "deletion", "highlight", "comment"] {
+            let out = request(
+                "ab",
+                serde_json::json!({ "op": "wrap", "start": 1, "end": 1, "kind": kind, "stamp": null }),
+            );
+            assert_eq!(out["cursor"], 4, "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_bad_create_or_wrap_request_is_an_error() {
+        let error = |json: serde_json::Value| {
+            let out = request("😀ab", json.clone());
+            assert!(out["error"].is_string(), "{json}: {out}");
+        };
+        let create = |patch: serde_json::Value| {
+            let mut json = serde_json::json!({
+                "op": "create", "start": 2, "end": 3, "syntax": "html",
+                "shape": "compact", "marker": "@me", "body": "", "stamp": null,
+            });
+            for (k, v) in patch.as_object().unwrap() {
+                json[k] = v.clone();
+            }
+            json
+        };
+        assert!(request("😀ab", create(serde_json::json!({})))["edits"].is_array());
+        error(create(serde_json::json!({ "start": 3, "end": 2 })));
+        error(create(serde_json::json!({ "start": 1 })));
+        error(create(serde_json::json!({ "end": 5 })));
+        error(create(serde_json::json!({ "syntax": "comment" })));
+        error(create(serde_json::json!({ "shape": "round" })));
+        error(create(serde_json::json!({ "marker": "@agent" })));
+        error(create(
+            serde_json::json!({ "stamp": { "unixSeconds": 1.5, "offsetMinutes": 0, "format": "compact" } }),
+        ));
+        error(create(
+            serde_json::json!({ "stamp": { "unixSeconds": 1, "offsetMinutes": 0, "format": "roman" } }),
+        ));
+        error(create(serde_json::json!({ "extra": 1 })));
+        error(
+            serde_json::json!({ "op": "wrap", "start": 2, "end": 3, "kind": "html", "stamp": null }),
+        );
+        error(
+            serde_json::json!({ "op": "wrap", "start": 3, "end": 2, "kind": "addition", "stamp": null }),
+        );
     }
 
     #[test]
