@@ -1456,70 +1456,6 @@ test("review panel reveal command moves the active editor to the selected item",
   );
 });
 
-test("creates an HTML review conversation for selected text and places the cursor after @me", async () => {
-  const harness = createHarness();
-  harness.setCommentSyntax("html");
-  const editor = harness.createEditor(
-    "foo bar baz",
-    { line: 0, character: 4 },
-    { line: 0, character: 7 },
-  );
-
-  await harness.api.createReviewConversation(editor, "");
-
-  assert.equal(editor.document.text, "foo {==bar==}<!--\n@me \n--> baz");
-  assert.deepEqual(editor.selection.active, { line: 1, character: 4 });
-});
-
-test("creates a custom review conversation for selected text", async () => {
-  const harness = createHarness();
-  harness.setCommentSyntax("custom");
-  const editor = harness.createEditor(
-    "foo bar baz",
-    { line: 0, character: 4 },
-    { line: 0, character: 7 },
-  );
-
-  await harness.api.createReviewConversation(editor, "");
-
-  assert.equal(editor.document.text, "foo {==bar==}{??\n@me \n??} baz");
-  assert.deepEqual(editor.selection.active, { line: 1, character: 4 });
-});
-
-test("creates review messages with compact timestamps when configured", async () => {
-  const harness = createHarness();
-  harness.setTimestampFormat("compact");
-  const editor = harness.createEditor(
-    "foo bar baz",
-    { line: 0, character: 4 },
-    { line: 0, character: 7 },
-  );
-
-  await harness.api.createReviewConversation(editor, "");
-
-  assert.match(
-    editor.document.text,
-    /^foo \{==bar==\}<!--\n@me%[0-9A-Za-z]{8} \n--> baz$/,
-  );
-});
-
-test("creates review messages with hangul timestamps when configured", async () => {
-  const harness = createHarness();
-  harness.setTimestampFormat("hangul");
-  const editor = harness.createEditor(
-    "foo bar baz",
-    { line: 0, character: 4 },
-    { line: 0, character: 7 },
-  );
-
-  await harness.api.createReviewConversation(editor, "");
-
-  assert.match(
-    editor.document.text,
-    /^foo \{==bar==\}<!--\n@me%[\uac00-\ucbff]{4} \n--> baz$/,
-  );
-});
-
 test("shows readable hover text for hangul timestamps", () => {
   const harness = createHarness();
   const editor = harness.createEditor(
@@ -2084,33 +2020,6 @@ test("cmd+enter inserts @me after the last content line of a multiline message",
   );
   assert.deepEqual(harness.executedCommands, []);
   assert.deepEqual(editor.selection.active, { line: 3, character: 4 });
-});
-
-test("native-newline fallback leaves a blank line after the last message untouched", async () => {
-  const harness = createHarness();
-  const editor = harness.createEditor(
-    "- B {??\n  @agent note custom sur un élément d'une liste\n  @me réponse humaine\n    \n  ??}",
-    { line: 3, character: 4 },
-  );
-
-  await harness.api.fillReviewLineAfterNativeNewline(
-    {
-      document: editor.document,
-      contentChanges: [{
-        text: "\n    ",
-        range: {
-          start: { line: 2, character: 21 },
-          end: { line: 2, character: 21 },
-        },
-      }],
-    },
-    editor,
-  );
-
-  assert.equal(
-    editor.document.text,
-    "- B {??\n  @agent note custom sur un élément d'une liste\n  @me réponse humaine\n    \n  ??}",
-  );
 });
 
 test("cmd+alt+enter creates a compact HTML quick note at the end of the line", async () => {
@@ -3271,4 +3180,33 @@ test("a new multiline note on a selection indents like the selection's last line
 
   assert.equal(editor.document.text, "- foo {==bar==}<!--\n  @ \n  -->");
   assert.deepEqual(editor.selection.active, { line: 1, character: 4 });
+});
+
+test("a note on a selection anchors it, in the configured syntax and timestamp format", async () => {
+  // Coverage of the deleted createReviewConversation tests (D17), through
+  // the reachable edit-mode cmd+alt+enter.
+  for (
+    const [syntax, format, expected] of [
+      ["html", "compact", "foo {==bar==}<!-- @me%TS  --> baz"],
+      ["custom", "hangul", "foo {==bar==}{?? @me%TS  ??} baz"],
+    ]
+  ) {
+    const harness = createHarness({ now: NOW });
+    harness.setCommentSyntax(syntax);
+    harness.setTimestampFormat(format);
+    const editor = harness.createEditor(
+      "foo bar baz",
+      { line: 0, character: 4 },
+      { line: 0, character: 7 },
+    );
+
+    await harness.api.approveAgentMessage();
+
+    const text = expected.replace("TS", stampAt(harness, format));
+    assert.equal(editor.document.text, text);
+    assert.deepEqual(editor.selection.active, {
+      line: 0,
+      character: text.indexOf("  ") + 1,
+    });
+  }
 });

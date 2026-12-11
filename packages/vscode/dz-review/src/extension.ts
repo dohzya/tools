@@ -490,7 +490,6 @@ export function activate(context: vscode.ExtensionContext): void {
       scheduleDiagnostics(event.document);
       const editor = vscode.window.activeTextEditor;
       if (event.document === editor?.document) {
-        void fillReviewLineAfterNativeNewline(event, editor);
         updateConversationDecorations(editor);
         reviewPanelProvider?.scheduleRefresh();
       }
@@ -1733,19 +1732,6 @@ async function applyEdit(
   }
 }
 
-async function createReviewConversation(
-  editor: vscode.TextEditor,
-  body: string,
-): Promise<void> {
-  if (!editor.selection.isEmpty) {
-    await createMarkedConversation(editor, body);
-    return;
-  }
-
-  const line = editor.document.lineAt(editor.selection.active.line);
-  await createHumanConversation(editor, body, line.range.end);
-}
-
 async function insertHumanComment(
   body: string,
   options: ReviewMessageOptions = {},
@@ -1762,7 +1748,6 @@ async function insertHumanComment(
   );
 
   if (!conversation) {
-    await createHumanConversation(editor, body);
     return;
   }
 
@@ -1811,41 +1796,6 @@ async function insertQuickHumanComment(): Promise<void> {
     insertOffset + insertion.cursorOffset,
   );
   editor.selection = new vscode.Selection(position, position);
-}
-
-async function createMarkedConversation(
-  editor: vscode.TextEditor,
-  body: string,
-): Promise<void> {
-  const selection = editor.selection;
-  const selectedText = editor.document.getText(selection);
-
-  if (selectedText.length === 0) {
-    await createHumanConversation(editor, body);
-    return;
-  }
-
-  const endLine = editor.document.lineAt(selection.end.line);
-  const bodyIndent = getReviewBodyIndent(endLine.text);
-  const message = buildReviewMessage("@me", body);
-  const messageLine = `${bodyIndent}${message.text}`;
-  const markers = getPreferredReviewMarkers();
-  const block =
-    `{==${selectedText}==}${markers.open}\n${messageLine}\n${bodyIndent}${markers.close}`;
-  const cursorOffset =
-    `{==${selectedText}==}${markers.open}\n${bodyIndent}`.length +
-    message.cursorOffset;
-
-  await editor.edit((edit) => {
-    edit.replace(selection, block);
-  });
-
-  if (body === "") {
-    const cursor = editor.document.positionAt(
-      editor.document.offsetAt(selection.start) + cursorOffset,
-    );
-    editor.selection = new vscode.Selection(cursor, cursor);
-  }
 }
 
 async function createCompactHumanNote(
@@ -2036,60 +1986,6 @@ function getReviewAnnotationMetadataPrefix(): string {
   return timestamp.length > 0 ? `${timestamp}|` : "";
 }
 
-async function createHumanConversation(
-  editor: vscode.TextEditor,
-  body: string,
-  position = editor.selection.active,
-): Promise<void> {
-  const line = editor.document.lineAt(position.line);
-  const lineText = line.text;
-  const baseIndent = lineText.match(/^[ \t]*/)?.[0] ?? "";
-  const bodyIndent = getReviewBodyIndent(lineText);
-  const message = buildReviewMessage("@me", body);
-  const messageLine = `${bodyIndent}${message.text}`;
-  const markers = getPreferredReviewMarkers();
-  const block =
-    `${markers.open}\n${messageLine}\n${bodyIndent}${markers.close}`;
-  let cursorOffset = `${markers.open}\n${bodyIndent}`.length +
-    message.cursorOffset;
-
-  if (/^[ \t]*$/.test(lineText)) {
-    const text = `${baseIndent}${block}`;
-    cursorOffset += baseIndent.length;
-
-    await editor.edit((edit) => {
-      edit.replace(line.range, text);
-    });
-
-    if (body === "") {
-      const cursor = editor.document.positionAt(
-        editor.document.offsetAt(line.range.start) + cursorOffset,
-      );
-      editor.selection = new vscode.Selection(cursor, cursor);
-    }
-
-    return;
-  }
-
-  const beforeCursor = lineText.slice(0, position.character);
-  const prefix = beforeCursor.length > 0 && !/[ \t]$/.test(beforeCursor)
-    ? " "
-    : "";
-  const text = `${prefix}${block}`;
-  cursorOffset += prefix.length;
-
-  await editor.edit((edit) => {
-    edit.insert(position, text);
-  });
-
-  if (body === "") {
-    const cursor = editor.document.positionAt(
-      editor.document.offsetAt(position) + cursorOffset,
-    );
-    editor.selection = new vscode.Selection(cursor, cursor);
-  }
-}
-
 async function deleteConversation(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
@@ -2258,14 +2154,6 @@ function buildQuickHumanCommentInsertion(
     text: `${prefix}${line}`,
     cursorOffset: prefix.length + cursorInLine,
   };
-}
-
-async function fillReviewLineAfterNativeNewline(
-  event: vscode.TextDocumentChangeEvent,
-  editor: vscode.TextEditor,
-): Promise<void> {
-  void event;
-  void editor;
 }
 
 async function expandInlineConversation(
@@ -3068,14 +2956,12 @@ export const __test = {
   convertTimestampsInActiveEditor,
   createCompactCriticMarkupReviewNote,
   createCompactReviewNote,
-  createReviewConversation,
   critique,
   cycleReviewMode,
   deleteConversation,
   enterBatchMode,
   enterEditMode,
   enterLiveMode,
-  fillReviewLineAfterNativeNewline,
   filterReviewItems,
   findCurrentConversation,
   getConversationDecorations,
