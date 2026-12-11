@@ -10,6 +10,7 @@ pub mod actions;
 pub mod agent;
 pub mod check;
 mod code;
+pub mod compose;
 pub mod escape;
 pub mod ids;
 pub mod layout;

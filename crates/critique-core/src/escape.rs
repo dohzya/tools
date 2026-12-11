@@ -87,7 +87,8 @@ pub(crate) fn unbalanced(content: &str, own: Option<Syntax>) -> Vec<Delimiter> {
         .collect()
 }
 
-fn insert_at(text: &str, mut points: Vec<usize>) -> String {
+/// `text` with a backslash at each of `points`.
+pub(crate) fn insert_at(text: &str, mut points: Vec<usize>) -> String {
     points.sort_unstable();
     points.dedup();
     let mut out = String::with_capacity(text.len() + points.len());

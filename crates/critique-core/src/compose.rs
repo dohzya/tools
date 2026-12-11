@@ -1,0 +1,576 @@
+//! New review items written by an editor: a note (a conversation of one
+//! message, compact or on its own lines, anchored on the selection as
+//! `{==selection==}`) and a CriticMarkup wrap of the selection. A note's
+//! body is escaped for its block as a written body (see
+//! [`escape::escape_body`]); a selection, document text that resolving the
+//! change gives back as written, only where it would end the block (see
+//! [`quote`]). Id-free, like [`actions`](crate::actions).
+
+use crate::actions::{Edit, TextEdit, dominant_eol};
+use crate::escape;
+use crate::scan::{self, Syntax};
+
+/// How a note is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// `<!-- @me body -->` on the line.
+    Compact,
+    /// Opener, message and closer each on their own line.
+    Multiline,
+}
+
+/// What a new note holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note<'a> {
+    /// `Html` or `Discussion`.
+    pub syntax: Syntax,
+    /// Layout.
+    pub shape: Shape,
+    /// `@` or `@me`.
+    pub marker: &'a str,
+    /// Message as read (escaped here); empty for a message to type.
+    pub body: &'a str,
+    /// Timestamp value written after the marker (`%value`).
+    pub stamp: Option<&'a str>,
+}
+
+/// `[start, end)` of the line holding `at`, its line ending excluded.
+fn line_at(text: &str, at: usize) -> (usize, usize) {
+    let start = text[..at].rfind(['\n', '\r']).map_or(0, |i| i + 1);
+    let end = text[at..].find(['\n', '\r']).map_or(text.len(), |i| at + i);
+    (start, end)
+}
+
+/// Indent of the lines of a note on `line`: the line's own, plus two
+/// spaces for a list item (`-`, `+`, `*`, `1.` or `1)` and a blank).
+fn body_indent(line: &str) -> String {
+    let rest = line.trim_start_matches([' ', '\t']);
+    let indent = &line[..line.len() - rest.len()];
+    let bullet = match rest.as_bytes().first() {
+        Some(b'-' | b'+' | b'*') => 1,
+        _ => {
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            match rest.as_bytes().get(digits) {
+                Some(b'.' | b')') if digits > 0 => digits + 1,
+                _ => 0,
+            }
+        }
+    };
+    let list_item = bullet > 0 && matches!(rest.as_bytes().get(bullet), Some(b' ' | b'\t'));
+    if list_item {
+        format!("{indent}  ")
+    } else {
+        indent.to_string()
+    }
+}
+
+/// `selection` ready to be the payload of a `kind` change: only the
+/// unescaped closers the scanner would end the block at get a backslash,
+/// with the opener of a quoted `kind` block they close, so that block stays
+/// inert text once the change is resolved. Escaped delimiters and foreign
+/// ones stay as written, so applying or cancelling the change gives the
+/// selection back. A `~>` in a substitution's selection has no escape.
+pub fn quote(selection: &str, kind: Syntax) -> String {
+    let opener = kind.opener();
+    let tail = if kind == Syntax::Substitution {
+        "~>~~}"
+    } else {
+        kind.closer()
+    };
+    let mut block = format!("{opener}{selection}{tail}");
+    let mut closers = Vec::new();
+    // The block always ends at its tail at worst; each escaped closer moves
+    // its end further.
+    while let Some(end) = scan::block_end(&block, 0, kind).filter(|&e| e < block.len()) {
+        block.insert(end - 1, '\\');
+        closers.push(end - 1 - opener.len() - closers.len());
+    }
+    let openers = scan::find_blocks_with(selection, |s| s == kind)
+        .into_iter()
+        .filter(|&(_, end, _)| closers.contains(&(end - 1)))
+        .map(|(start, _, _)| start + 1);
+    escape::insert_at(selection, closers.iter().copied().chain(openers).collect())
+}
+
+/// Writes `note` for the selection `[start, end)` of `text`: around the
+/// selection, made its anchor, else at the end of the cursor's line, after
+/// a blank for an HTML comment when the line does not end with one. A
+/// multiline note indents like the line holding `end` and takes the
+/// document's line ending. The cursor ends the message body.
+pub fn create(text: &str, start: usize, end: usize, note: &Note) -> Edit {
+    let stamp = note.stamp.map(|v| format!("%{v}")).unwrap_or_default();
+    let body = escape::escape_body(note.body, note.syntax);
+    let message = format!("{}{stamp} {body}", note.marker);
+    let (open, close) = (note.syntax.opener(), note.syntax.closer());
+    let (line_start, line_end) = line_at(text, end);
+    let (block, cursor) = match note.shape {
+        Shape::Compact => (
+            format!("{open} {message} {close}"),
+            open.len() + 1 + message.len(),
+        ),
+        Shape::Multiline => {
+            let indent = body_indent(&text[line_start..line_end]);
+            let eol = dominant_eol(text);
+            (
+                format!("{open}{eol}{indent}{message}{eol}{indent}{close}"),
+                open.len() + eol.len() + indent.len() + message.len(),
+            )
+        }
+    };
+    if start < end {
+        let anchor = format!(
+            "{}{}{}",
+            Syntax::Highlight.opener(),
+            quote(&text[start..end], Syntax::Highlight),
+            Syntax::Highlight.closer()
+        );
+        return Edit {
+            cursor: Some(start + anchor.len() + cursor),
+            edits: vec![TextEdit {
+                start,
+                end,
+                text: format!("{anchor}{block}"),
+            }],
+        };
+    }
+    let glued = note.syntax != Syntax::Html
+        || text[line_start..line_end].is_empty()
+        || text[..line_end].ends_with([' ', '\t']);
+    let prefix = if glued { "" } else { " " };
+    Edit {
+        cursor: Some(line_end + prefix.len() + cursor),
+        edits: vec![TextEdit {
+            start: line_end,
+            end: line_end,
+            text: format!("{prefix}{block}"),
+        }],
+    }
+}
+
+/// Wraps the selection `[start, end)` in a CriticMarkup change of `kind`
+/// (not `Html` nor `Discussion`), stamped `%value|` when `stamp` is given.
+/// The cursor ends the selection; in a substitution it goes after `~>`,
+/// where the new text is typed, unless the selection is empty.
+pub fn wrap(text: &str, start: usize, end: usize, kind: Syntax, stamp: Option<&str>) -> Edit {
+    let meta = stamp.map(|v| format!("%{v}|")).unwrap_or_default();
+    let selection = quote(&text[start..end], kind);
+    let head = format!("{}{meta}", kind.opener());
+    let (inner, cursor) = if kind == Syntax::Substitution {
+        let at = if selection.is_empty() {
+            0
+        } else {
+            selection.len() + 2
+        };
+        (format!("{selection}~>"), at)
+    } else {
+        let len = selection.len();
+        (selection, len)
+    };
+    Edit {
+        cursor: Some(start + head.len() + cursor),
+        edits: vec![TextEdit {
+            start,
+            end,
+            text: format!("{head}{inner}{}", kind.closer()),
+        }],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actions::{Resolution, apply_edits, resolve};
+    use crate::scan::{Kind, collect_annotations};
+    use crate::timestamp::parse_review_timestamp;
+
+    const TS: &str = "1VB66I1A";
+
+    fn note<'a>(
+        syntax: Syntax,
+        shape: Shape,
+        marker: &'a str,
+        body: &'a str,
+        stamp: Option<&'a str>,
+    ) -> Note<'a> {
+        Note {
+            syntax,
+            shape,
+            marker,
+            body,
+            stamp,
+        }
+    }
+
+    fn quick(shape: Shape) -> Note<'static> {
+        note(Syntax::Html, shape, "@", "", None)
+    }
+
+    /// The text after `create`, with `|` at the cursor.
+    fn created(text: &str, start: usize, end: usize, note: &Note) -> String {
+        shown(text, &create(text, start, end, note))
+    }
+
+    fn shown(text: &str, edit: &Edit) -> String {
+        let mut out = apply_edits(text, &edit.edits);
+        out.insert(edit.cursor.unwrap(), '|');
+        out
+    }
+
+    #[test]
+    fn a_compact_note_goes_at_the_line_end_after_a_blank() {
+        let n = quick(Shape::Compact);
+        assert_eq!(created("foo", 1, 1, &n), "foo <!-- @ | -->");
+        assert_eq!(
+            created("foo bar\nnext", 1, 1, &n),
+            "foo bar <!-- @ | -->\nnext"
+        );
+        assert_eq!(created("foo \nnext", 1, 1, &n), "foo <!-- @ | -->\nnext");
+        assert_eq!(created("foo\t\nnext", 0, 0, &n), "foo\t<!-- @ | -->\nnext");
+        assert_eq!(created("\nnext", 0, 0, &n), "<!-- @ | -->\nnext");
+        assert_eq!(created("a\nfoo\nb", 4, 4, &n), "a\nfoo <!-- @ | -->\nb");
+        // The edit is an insertion at the line end.
+        assert_eq!(
+            create("foo\nnext", 1, 1, &n).edits,
+            vec![TextEdit {
+                start: 3,
+                end: 3,
+                text: " <!-- @  -->".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_compact_discussion_is_glued_to_the_line() {
+        let n = note(Syntax::Discussion, Shape::Compact, "@me", "", Some(TS));
+        assert_eq!(
+            created("{++foo++}", 5, 5, &n),
+            format!("{{++foo++}}{{?? @me%{TS} | ??}}")
+        );
+        assert_eq!(created("foo", 0, 0, &n), format!("foo{{?? @me%{TS} | ??}}"));
+    }
+
+    #[test]
+    fn a_body_is_escaped_and_the_cursor_ends_it() {
+        let n = note(Syntax::Discussion, Shape::Compact, "@me", "ok", Some(TS));
+        assert_eq!(
+            created("{++foo++}", 5, 5, &n),
+            format!("{{++foo++}}{{?? @me%{TS} ok| ??}}")
+        );
+        let n = note(Syntax::Html, Shape::Compact, "@", "a --> b", None);
+        assert_eq!(created("x", 0, 0, &n), "x <!-- @ a --\\> b| -->");
+    }
+
+    #[test]
+    fn a_selection_becomes_the_escaped_highlight_anchor() {
+        let n = note(Syntax::Html, Shape::Compact, "@me", "", Some(TS));
+        assert_eq!(
+            created("foo bar baz", 4, 7, &n),
+            format!("foo {{==bar==}}<!-- @me%{TS} | --> baz")
+        );
+        let n = quick(Shape::Compact);
+        // Only what would end the anchor early is escaped.
+        assert_eq!(
+            created("a ==} b --> c --\\> d", 0, 20, &n),
+            "{==a ==\\} b --> c --\\> d==}<!-- @ | -->"
+        );
+        assert_eq!(created("a\nb c", 0, 3, &n), "{==a\nb==}<!-- @ | --> c");
+    }
+
+    #[test]
+    fn a_selection_holding_review_items_quotes_them_in_the_anchor() {
+        // The anchor's own delimiters are always escaped: the items of the
+        // selection become anchor text, a conversation in it no longer an
+        // item.
+        let text = "{==a==}<!-- @me x -->";
+        let n = quick(Shape::Compact);
+        let edit = create(text, 0, text.len(), &n);
+        let out = apply_edits(text, &edit.edits);
+        assert_eq!(out, "{=={\\==a==\\}<!-- @me x -->==}<!-- @  -->");
+        let kinds: Vec<_> = collect_annotations(&out).iter().map(|i| i.kind).collect();
+        assert_eq!(kinds, [Kind::Highlight, Kind::Conversation]);
+        assert_eq!(collect_annotations(&out)[1].raw, "<!-- @  -->");
+    }
+
+    #[test]
+    fn a_multiline_note_indents_like_its_line() {
+        let n = quick(Shape::Multiline);
+        assert_eq!(created("foo", 1, 1, &n), "foo <!--\n@ |\n-->");
+        assert_eq!(created("a\n  \nb", 3, 3, &n), "a\n  <!--\n  @ |\n  -->\nb");
+        assert_eq!(created("", 0, 0, &n), "<!--\n@ |\n-->");
+        // List items: their content's indent, two more than the bullet's.
+        assert_eq!(created("- item", 6, 6, &n), "- item <!--\n  @ |\n  -->");
+        assert_eq!(
+            created("  * item", 3, 3, &n),
+            "  * item <!--\n    @ |\n    -->"
+        );
+        assert_eq!(created("1. item", 0, 0, &n), "1. item <!--\n  @ |\n  -->");
+        assert_eq!(created("2) item", 0, 0, &n), "2) item <!--\n  @ |\n  -->");
+        // Not list items: no blank after the bullet, or no bullet.
+        assert_eq!(created("-item", 0, 0, &n), "-item <!--\n@ |\n-->");
+        assert_eq!(created("a. item", 0, 0, &n), "a. item <!--\n@ |\n-->");
+    }
+
+    #[test]
+    fn a_multiline_note_on_a_selection_indents_like_its_last_line() {
+        let n = quick(Shape::Multiline);
+        assert_eq!(
+            created("- foo bar", 6, 9, &n),
+            "- foo {==bar==}<!--\n  @ |\n  -->"
+        );
+        assert_eq!(
+            created("a b\n- c d", 2, 7, &n),
+            "a {==b\n- c==}<!--\n  @ |\n  --> d"
+        );
+    }
+
+    #[test]
+    fn a_multiline_note_takes_the_document_line_ending() {
+        let n = quick(Shape::Multiline);
+        assert_eq!(created("a\r\nb", 0, 0, &n), "a <!--\r\n@ |\r\n-->\r\nb");
+        assert_eq!(created("a\rb", 2, 2, &n), "a\rb <!--\r@ |\r-->");
+        assert_eq!(
+            created("a\nb\r\nc\r\nd", 0, 0, &n),
+            "a <!--\r\n@ |\r\n-->\nb\r\nc\r\nd"
+        );
+        // A compact note goes before the line ending too.
+        assert_eq!(
+            created("a\r\nb", 1, 1, &quick(Shape::Compact)),
+            "a <!-- @ | -->\r\nb"
+        );
+    }
+
+    #[test]
+    fn a_note_reads_back_as_one_conversation_with_its_stamp() {
+        for shape in [Shape::Compact, Shape::Multiline] {
+            for syntax in [Syntax::Html, Syntax::Discussion] {
+                for (text, start, end) in [("foo", 1, 1), ("- a ==} b", 2, 9)] {
+                    let n = note(syntax, shape, "@me", "x --> ??} y", Some(TS));
+                    let edit = create(text, start, end, &n);
+                    let out = apply_edits(text, &edit.edits);
+                    let items = collect_annotations(&out);
+                    let conversation = items
+                        .iter()
+                        .find(|i| i.kind == Kind::Conversation)
+                        .unwrap_or_else(|| panic!("{out:?}"));
+                    let messages = crate::review::messages(&conversation.raw);
+                    assert_eq!(messages.len(), 1, "{out:?}");
+                    assert_eq!(messages[0].body, "x --> ??} y", "{out:?}");
+                    let ts = messages[0].timestamp.as_deref().unwrap();
+                    assert!(parse_review_timestamp(ts).is_some(), "{out:?}");
+                    if start < end {
+                        assert_eq!(items[0].kind, Kind::Highlight, "{out:?}");
+                        assert_eq!(items.len(), 2, "{out:?}");
+                    } else {
+                        assert_eq!(items.len(), 1, "{out:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wrap_puts_the_cursor_at_the_end_of_the_selection() {
+        let cases = [
+            (Syntax::Addition, "{++foo|++}", "{++|++}"),
+            (Syntax::Deletion, "{--foo|--}", "{--|--}"),
+            (Syntax::Highlight, "{==foo|==}", "{==|==}"),
+            (Syntax::Comment, "{>>foo|<<}", "{>>|<<}"),
+            (Syntax::Substitution, "{~~foo~>|~~}", "{~~|~>~~}"),
+        ];
+        for (kind, selected, empty) in cases {
+            assert_eq!(shown("foo", &wrap("foo", 0, 3, kind, None)), selected);
+            assert_eq!(shown("", &wrap("", 0, 0, kind, None)), empty);
+        }
+        assert_eq!(
+            shown("a foo b", &wrap("a foo b", 2, 5, Syntax::Addition, None)),
+            "a {++foo|++} b"
+        );
+    }
+
+    #[test]
+    fn a_wrap_stamps_its_metadata_prefix() {
+        let ts = Some(TS);
+        assert_eq!(
+            shown("foo", &wrap("foo", 0, 3, Syntax::Addition, ts)),
+            format!("{{++%{TS}|foo|++}}")
+        );
+        assert_eq!(
+            shown("foo", &wrap("foo", 0, 3, Syntax::Substitution, ts)),
+            format!("{{~~%{TS}|foo~>|~~}}")
+        );
+        assert_eq!(
+            shown("", &wrap("", 0, 0, Syntax::Substitution, ts)),
+            format!("{{~~%{TS}||~>~~}}")
+        );
+    }
+
+    #[test]
+    fn a_wrap_escapes_the_selection_like_an_anchor() {
+        let text = "x ++} y --> z";
+        assert_eq!(
+            shown(text, &wrap(text, 0, 13, Syntax::Addition, None)),
+            "{++x ++\\} y --> z|++}"
+        );
+        // The highlight wrap of a selection is its note anchor.
+        let wrapped = apply_edits(
+            "a ==} b",
+            &wrap("a ==} b", 0, 7, Syntax::Highlight, None).edits,
+        );
+        let noted = created("a ==} b", 0, 7, &quick(Shape::Compact));
+        assert!(noted.starts_with(&wrapped), "{wrapped:?} {noted:?}");
+        for kind in [
+            Syntax::Addition,
+            Syntax::Deletion,
+            Syntax::Highlight,
+            Syntax::Comment,
+        ] {
+            let out = apply_edits(text, &wrap(text, 0, 13, kind, None).edits);
+            let items = collect_annotations(&out);
+            assert_eq!(items.len(), 1, "{kind:?} {out:?}");
+            assert_eq!((items[0].start, items[0].end), (0, out.len()));
+        }
+    }
+
+    /// `selection` wrapped in `kind` (stamped or not), then resolved.
+    fn wrapped_then(selection: &str, kind: Syntax, stamp: Option<&str>, r: Resolution) -> String {
+        let text = format!("a {selection} b");
+        let end = 2 + selection.len();
+        let wrapped = apply_edits(&text, &wrap(&text, 2, end, kind, stamp).edits);
+        let items = collect_annotations(&wrapped);
+        assert_eq!(items.len(), 1, "{wrapped:?}");
+        assert_eq!((items[0].start, items[0].end), (2, wrapped.len() - 2));
+        let edit = resolve(&wrapped, 2, r).unwrap();
+        apply_edits(&wrapped, &edit.edits)
+    }
+
+    #[test]
+    fn a_wrap_then_its_resolution_gives_the_selection_back() {
+        // Escaped delimiters (any run), foreign ones, balanced or not, and
+        // the kind's own opener: none would end the block, none is escaped.
+        let selections = [
+            "plain",
+            "x --> y",
+            "x --\\> y",
+            "x --\\\\> y",
+            "x --\\\\\\> y",
+            "<!-- open",
+            "see <!-- @me x --> here",
+            "{?? q ??}",
+            "x ??} y",
+            "x <\\!-- y",
+            "x ++\\} y {\\++ z",
+            "x ++\\\\} y",
+            "x ==\\} --\\} <<\\} ~~\\}",
+            "{++ {-- {== {>> {~~ only",
+            "x `++}` y",
+            "x\\",
+            "ends ++",
+        ];
+        // The resolutions that keep the payload.
+        let kinds = [
+            (Syntax::Addition, Resolution::Apply),
+            (Syntax::Deletion, Resolution::Cancel),
+            (Syntax::Highlight, Resolution::Apply),
+            (Syntax::Highlight, Resolution::Cancel),
+            (Syntax::Substitution, Resolution::Cancel),
+        ];
+        for selection in selections {
+            for (kind, r) in kinds {
+                // Its own closer is escaped (see the next test); a code span
+                // quoting it is no code inside a block.
+                if selection.contains(kind.closer()) {
+                    continue;
+                }
+                for stamp in [None, Some(TS)] {
+                    assert_eq!(
+                        wrapped_then(selection, kind, stamp, r),
+                        format!("a {selection} b"),
+                        "{kind:?} {r:?} {stamp:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wrap_escapes_only_the_closers_that_would_end_it() {
+        let shown_wrap = |text: &str, kind| shown(text, &wrap(text, 0, text.len(), kind, None));
+        assert_eq!(shown_wrap("x ++} y", Syntax::Addition), "{++x ++\\} y|++}");
+        assert_eq!(
+            shown_wrap("x `--}` y", Syntax::Deletion),
+            "{--x `--\\}` y|--}"
+        );
+        assert_eq!(
+            shown_wrap("x ==} ==} y", Syntax::Highlight),
+            "{==x ==\\} ==\\} y|==}"
+        );
+        assert_eq!(shown_wrap("x <<} y", Syntax::Comment), "{>>x <<\\} y|<<}");
+        // An already escaped closer is left as is, an odd run as an even one.
+        assert_eq!(
+            shown_wrap("x ++\\} y", Syntax::Addition),
+            "{++x ++\\} y|++}"
+        );
+        assert_eq!(
+            shown_wrap("x ++\\\\} y", Syntax::Addition),
+            "{++x ++\\\\} y|++}"
+        );
+        // A substitution ends at the first `~~}` after its first `~>`: a
+        // `~~}` before it is text, and a `~>` in the selection has no escape.
+        assert_eq!(
+            shown_wrap("x ~~} y", Syntax::Substitution),
+            "{~~x ~~} y~>|~~}"
+        );
+        assert_eq!(
+            shown_wrap("x ~> y ~~} z", Syntax::Substitution),
+            "{~~x ~> y ~~\\} z~>|~~}"
+        );
+        // A quoted block of the same kind: its opener is escaped with its
+        // closer, so it stays inert text once the wrap is resolved.
+        assert_eq!(
+            shown_wrap("{++a++} b", Syntax::Addition),
+            "{++{\\++a++\\} b|++}"
+        );
+        assert_eq!(
+            shown_wrap("{~~a~>b~~}", Syntax::Substitution),
+            "{~~{\\~~a~>b~~\\}~>|~~}"
+        );
+        // An opener without its closer would end nothing.
+        assert_eq!(shown_wrap("{++ a", Syntax::Addition), "{++{++ a|++}");
+    }
+
+    #[test]
+    fn a_wrap_keeps_foreign_delimiters_and_check_warns_about_them() {
+        let text = "x --> y";
+        let out = apply_edits(text, &wrap(text, 0, 7, Syntax::Addition, None).edits);
+        assert_eq!(out, "{++x --> y++}");
+        let codes: Vec<_> = crate::check::diagnostics(&out)
+            .iter()
+            .map(|d| d.code)
+            .collect();
+        // Already a warning before the wrap (a closer outside any block).
+        assert_eq!(codes, ["unbalanced-delimiter"]);
+        let before: Vec<_> = crate::check::diagnostics(text)
+            .iter()
+            .map(|d| d.code)
+            .collect();
+        assert_eq!(before, ["dangling-closer"]);
+    }
+
+    #[test]
+    fn a_note_on_a_selection_then_its_resolution_gives_the_selection_back() {
+        for selection in ["x --> y", "x --\\> y", "a ==\\\\} b", "{>> c <<}"] {
+            let text = format!("a {selection} b");
+            let end = 2 + selection.len();
+            let edit = create(&text, 2, end, &quick(Shape::Compact));
+            let noted = apply_edits(&text, &edit.edits);
+            let items = collect_annotations(&noted);
+            assert_eq!(items[0].kind, Kind::Highlight, "{noted:?}");
+            let conversation = (items[1].start, items[1].end);
+            let deleted = format!("{}{}", &noted[..conversation.0], &noted[conversation.1..]);
+            for r in [Resolution::Apply, Resolution::Cancel] {
+                let edit = resolve(&deleted, 2, r).unwrap();
+                assert_eq!(apply_edits(&deleted, &edit.edits), text, "{noted:?}");
+            }
+        }
+    }
+}
