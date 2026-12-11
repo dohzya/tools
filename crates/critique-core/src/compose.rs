@@ -1,6 +1,7 @@
 //! New review items written by an editor: a note (a conversation of one
 //! message, compact or on its own lines, anchored on the selection as
-//! `{==selection==}`) and a CriticMarkup wrap of the selection. A note's
+//! `{==selection==}`), a CriticMarkup wrap of the selection, and the
+//! other shape of a conversation (compact or one message per line). A note's
 //! body is escaped for its block as a written body (see
 //! [`escape::escape_body`]); a selection, document text that resolving the
 //! change gives back as written, only where it would end the block (see
@@ -8,7 +9,8 @@
 
 use crate::actions::{Edit, TextEdit, dominant_eol};
 use crate::escape;
-use crate::scan::{self, Syntax};
+use crate::layout::{self, ConversationLayout};
+use crate::scan::{self, Span, Syntax};
 
 /// How a note is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +176,78 @@ pub fn wrap(text: &str, start: usize, end: usize, kind: Syntax, stamp: Option<&s
             text: format!("{head}{inner}{}", kind.closer()),
         }],
     }
+}
+
+/// A message to type, `marker` stamped `%value` when given.
+pub type NewMessage<'a> = (&'a str, Option<&'a str>);
+
+/// The messages of `c` as written (marker with its `%timestamp`, then the
+/// raw body, so escapes and continuations inside a body stay), an empty
+/// one keeping its blank.
+fn written_messages(text: &str, c: &ConversationLayout) -> Vec<String> {
+    let slice = |s: Span| &text[s.start..s.end];
+    c.messages
+        .iter()
+        .map(|m| format!("{} {}", slice(m.spans.marker), slice(m.spans.body)))
+        .collect()
+}
+
+/// Lays the conversation holding `at` out one message per line, with
+/// `message` appended to type into, and the cursor at the end of the last
+/// line. The lines indent like the opener's line (two more for a list
+/// item) and take the block's line ending, else the document's. `None`
+/// away from a conversation.
+pub fn expand(text: &str, at: usize, message: Option<NewMessage>) -> Option<Edit> {
+    let c = layout::conversation_at(text, at)?;
+    let raw = &text[c.span.start..c.span.end];
+    let (line_start, line_end) = line_at(text, c.span.start);
+    let indent = body_indent(&text[line_start..line_end]);
+    let eol = dominant_eol(if raw.contains(['\n', '\r']) {
+        raw
+    } else {
+        text
+    });
+    let mut lines = vec![c.syntax.opener().to_string()];
+    lines.extend(
+        written_messages(text, &c)
+            .into_iter()
+            .map(|m| format!("{indent}{m}")),
+    );
+    if let Some((marker, stamp)) = message {
+        let stamp = stamp.map(|v| format!("%{v}")).unwrap_or_default();
+        lines.push(format!("{indent}{marker}{stamp} "));
+    }
+    let cursor = c.span.start + lines.join(eol).len();
+    lines.push(format!("{indent}{}", c.syntax.closer()));
+    Some(Edit {
+        edits: vec![TextEdit {
+            start: c.span.start,
+            end: c.span.end,
+            text: lines.join(eol),
+        }],
+        cursor: Some(cursor),
+    })
+}
+
+/// Expands the conversation holding `at` (see [`expand`]) when its opener
+/// shares its line with the content, else compacts it on one line, its
+/// messages separated by a blank (a message written on several lines keeps
+/// them; the cursor stays). `None` away from a conversation.
+pub fn toggle_shape(text: &str, at: usize) -> Option<Edit> {
+    let c = layout::conversation_at(text, at)?;
+    let after_open = text[c.open.end..].trim_start_matches([' ', '\t']);
+    if !after_open.starts_with(['\n', '\r']) {
+        return expand(text, at, None);
+    }
+    let (open, close) = (c.syntax.opener(), c.syntax.closer());
+    Some(Edit {
+        edits: vec![TextEdit {
+            start: c.span.start,
+            end: c.span.end,
+            text: format!("{open} {} {close}", written_messages(text, &c).join(" ")),
+        }],
+        cursor: None,
+    })
 }
 
 #[cfg(test)]
@@ -572,5 +646,173 @@ mod tests {
                 assert_eq!(apply_edits(&deleted, &edit.edits), text, "{noted:?}");
             }
         }
+    }
+
+    /// The text after `toggle_shape` at `at`, with `|` at the cursor if any.
+    fn toggled(text: &str, at: usize) -> String {
+        let edit = toggle_shape(text, at).unwrap_or_else(|| panic!("{text:?}"));
+        match edit.cursor {
+            Some(_) => shown(text, &edit),
+            None => apply_edits(text, &edit.edits),
+        }
+    }
+
+    #[test]
+    fn toggling_a_compact_conversation_puts_each_message_on_its_line() {
+        assert_eq!(toggled("{?? @agent note ??}", 5), "{??\n@agent note|\n??}");
+        assert_eq!(
+            toggled("{?? @agent note @me question ??}", 5),
+            "{??\n@agent note\n@me question|\n??}"
+        );
+        assert_eq!(
+            toggled("foo <!-- @agent q --> baz", 4),
+            "foo <!--\n@agent q|\n--> baz"
+        );
+        // Markers keep their timestamp, bodies their escapes, an empty
+        // message its blank.
+        assert_eq!(
+            toggled(&format!("<!-- @agent%{TS} a --\\> b @me -->"), 0),
+            format!("<!--\n@agent%{TS} a --\\> b\n@me |\n-->")
+        );
+    }
+
+    #[test]
+    fn toggling_a_multiline_conversation_compacts_it() {
+        assert_eq!(toggled("{??\n@agent note\n??}", 4), "{?? @agent note ??}");
+        assert_eq!(
+            toggled("{??\n@agent note\n@me question\n??}", 4),
+            "{?? @agent note @me question ??}"
+        );
+        // A message on several lines keeps them.
+        assert_eq!(
+            toggled("{??\n@agent note\nsuite de la note\n@me question\n??}", 4),
+            "{?? @agent note\nsuite de la note @me question ??}"
+        );
+        assert_eq!(
+            toggled("<!--\n@agent q\n@me\n-->", 0),
+            "<!-- @agent q @me  -->"
+        );
+    }
+
+    #[test]
+    fn the_shape_is_the_opener_alone_on_its_line() {
+        // Not `inline` (no line break at all): a compact block whose message
+        // goes on another line expands, then compacts back.
+        let text = "<!-- @ Bla\n  - Bla -->";
+        let expanded = apply_edits(text, &toggle_shape(text, 5).unwrap().edits);
+        assert_eq!(expanded, "<!--\n@ Bla\n  - Bla\n-->");
+        assert_eq!(toggled(&expanded, 0), text);
+        // Blanks after the opener do not make it compact.
+        assert_eq!(toggled("<!--  \n@agent q\n-->", 0), "<!-- @agent q -->");
+    }
+
+    #[test]
+    fn expanding_drops_the_continuation_between_messages() {
+        // A `\` left at the end of the first message would continue it.
+        assert_eq!(
+            toggled("<!-- @agent q \\\n  @me a -->", 0),
+            "<!--\n@agent q\n@me a|\n-->"
+        );
+    }
+
+    #[test]
+    fn an_expanded_conversation_indents_like_the_opener_line() {
+        assert_eq!(
+            toggled("- item <!-- @agent q -->", 7),
+            "- item <!--\n  @agent q|\n  -->"
+        );
+        assert_eq!(
+            toggled("  text <!-- @agent q -->", 7),
+            "  text <!--\n  @agent q|\n  -->"
+        );
+    }
+
+    #[test]
+    fn an_expanded_conversation_takes_the_block_else_the_document_line_ending() {
+        assert_eq!(
+            toggled("a\r\n<!-- @agent q -->", 3),
+            "a\r\n<!--\r\n@agent q|\r\n-->"
+        );
+        assert_eq!(
+            toggled("a\r\nb\n<!-- @ x\r  y -->", 7),
+            "a\r\nb\n<!--\r@ x\r  y|\r-->"
+        );
+    }
+
+    #[test]
+    fn expanding_can_add_a_message_to_type() {
+        let text = "foo {?? @agent note inline ??} baz";
+        let edit = expand(text, 8, Some(("@me", Some(TS)))).unwrap();
+        assert_eq!(
+            shown(text, &edit),
+            format!("foo {{??\n@agent note inline\n@me%{TS} |\n??}} baz")
+        );
+        let edit = expand(text, 8, Some(("@me", None))).unwrap();
+        assert_eq!(
+            shown(text, &edit),
+            "foo {??\n@agent note inline\n@me |\n??} baz"
+        );
+    }
+
+    #[test]
+    fn nothing_to_reshape_away_from_a_conversation() {
+        for (text, at) in [
+            ("foo", 1),
+            ("{++a++}", 3),
+            ("`<!-- @me x -->`", 5),
+            ("<!--@me x -->", 5),
+        ] {
+            assert_eq!(toggle_shape(text, at), None, "{text:?}");
+            assert_eq!(expand(text, at, Some(("@me", None))), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn toggling_keeps_the_messages_as_read() {
+        let samples = [
+            "<!-- @agent q @me a -->",
+            "<!-- @agent q \\\n  @me a -->",
+            "{?? @agent%1VB66I1A x ??\\} y @ ok ??}",
+            "- item <!-- @agent a --\\> b @me -->",
+            "<!-- @ Bla\n  - Bla -->",
+            "a\r\n<!-- @agent q\r\n@me a -->",
+        ];
+        for text in samples {
+            let read = |t: &str| {
+                let raw = collect_annotations(t)[0].raw.clone();
+                crate::review::messages(&raw)
+                    .into_iter()
+                    .map(|m| (m.marker, m.body, m.timestamp))
+                    .collect::<Vec<_>>()
+            };
+            let at = text.find(['<', '{']).unwrap();
+            let once = apply_edits(text, &toggle_shape(text, at).unwrap().edits);
+            let twice = apply_edits(&once, &toggle_shape(&once, at).unwrap().edits);
+            assert_eq!(read(&once), read(text), "{once:?}");
+            assert_eq!(read(&twice), read(text), "{twice:?}");
+        }
+    }
+
+    #[test]
+    fn toggling_loses_a_trailing_backslash_and_text_before_the_first_marker() {
+        // Kept from the TypeScript expand and compact (open items): a body
+        // ending with an odd backslash run gets a line end after it, which
+        // makes it a continuation, and only the messages are written back.
+        assert_eq!(
+            apply_edits(
+                "<!-- @agent C:\\ @me b -->",
+                &toggle_shape("<!-- @agent C:\\ @me b -->", 0).unwrap().edits
+            ),
+            "<!--\n@agent C:\\\n@me b\n-->"
+        );
+        assert_eq!(
+            apply_edits(
+                "<!--\npreface\n@agent q\n-->",
+                &toggle_shape("<!--\npreface\n@agent q\n-->", 0)
+                    .unwrap()
+                    .edits
+            ),
+            "<!-- @agent q -->"
+        );
     }
 }
