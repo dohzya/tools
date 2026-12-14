@@ -746,6 +746,10 @@ enum EditRequest {
         marker: MarkerRequest,
         stamp: Option<StampRequest>,
     },
+    Stamp {
+        at: usize,
+        stamp: StampRequest,
+    },
 }
 
 /// Byte range of the UTF-16 selection `[start, end)`.
@@ -833,6 +837,9 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
             let stamp = stamp_value(stamp)?;
             compose::expand(text, at, Some((marker.as_str(), stamp.as_deref())))
         }
+        EditRequest::Stamp { at, stamp } => {
+            actions::stamp(text, byte_offset(text, at)?, &stamp.value()?)
+        }
     };
     let Some(edit) = edit else {
         return Ok(None);
@@ -856,11 +863,13 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
 /// Result of the edit `request` (JSON, a tagged `op`: `resolve { at,
 /// resolution }`, `create { start, end, syntax, shape, marker, body, stamp
 /// }`, `wrap { start, end, kind, stamp }`, `toggleShape { at }`, `expand {
-/// at, marker, stamp }` (one message per line, plus one to type), a stamp
-/// being `{ unixSeconds, offsetMinutes, format }` or `null`) on `text`, as
-/// JSON: `{ edits: [{ start, end, text }], cursor? }` with UTF-16 offsets (edits in document order, offsets of
-/// `text`; the cursor in the edited text), `null` when there is nothing to
-/// do at `at`, or `{ error }` for a request that cannot run.
+/// at, marker, stamp }` (one message per line, plus one to type), `stamp {
+/// at, stamp }` (the message or annotation at `at`), a stamp being
+/// `{ unixSeconds, offsetMinutes, format }` or, except for `stamp`, `null`)
+/// on `text`, as JSON: `{ edits: [{ start, end, text }], cursor? }` with
+/// UTF-16 offsets (edits in document order, offsets of `text`; the cursor in
+/// the edited text), `null` when there is nothing to do at `at`, or
+/// `{ error }` for a request that cannot run.
 pub fn edit_text_json(text: &str, request: &str) -> String {
     let out = match edit_text(text, request) {
         Ok(view) => serde_json::to_value(view),
@@ -1883,6 +1892,45 @@ mod edit_tests {
             serde_json::json!({ "op": "expand", "at": 3, "marker": "@", "stamp": null }),
             serde_json::json!({ "op": "toggleShape", "at": 3 }),
             serde_json::json!({ "op": "toggleShape", "at": 5, "extra": 1 }),
+        ] {
+            assert!(request(text, bad.clone())["error"].is_string(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn stamp_marks_the_message_or_annotation_at_the_cursor() {
+        let stamp =
+            serde_json::json!({ "unixSeconds": STAMP, "offsetMinutes": 60, "format": "compact" });
+        let ts = compact_stamp();
+        let text = "😀 {==é==}<!-- 🙂 @agent q @ x -->";
+        let units = |s: &str| s.encode_utf16().count();
+        let at = |s: &str| units(&text[..text.find(s).unwrap()]);
+        for (at, expected) in [
+            (
+                at("==}"),
+                format!("😀 {{==%{ts}|é==}}<!-- 🙂 @agent q @ x -->"),
+            ),
+            (
+                at("<!--"),
+                format!("😀 {{==é==}}<!-- 🙂 @agent%{ts} q @ x -->"),
+            ),
+            (
+                units(text),
+                format!("😀 {{==é==}}<!-- 🙂 @agent q @me%{ts} x -->"),
+            ),
+        ] {
+            let request_json = serde_json::json!({ "op": "stamp", "at": at, "stamp": stamp });
+            let out = request(text, request_json.clone());
+            assert_eq!(applied(text, &out), expected);
+            assert!(out.get("cursor").is_none(), "{out}");
+            assert_eq!(out["edits"].as_array().unwrap().len(), 1);
+            // Once stamped, nothing to do.
+            assert_eq!(request(&expected, request_json), serde_json::Value::Null);
+        }
+        for bad in [
+            serde_json::json!({ "op": "stamp", "at": 3, "stamp": null }),
+            serde_json::json!({ "op": "stamp", "at": 3 }),
+            serde_json::json!({ "op": "stamp", "at": 1, "stamp": stamp }),
         ] {
             assert!(request(text, bad.clone())["error"].is_string(), "{bad}");
         }

@@ -418,7 +418,8 @@ export type EditRequest =
     readonly at: number;
     readonly marker: Note["marker"];
     readonly stamp: Stamp | null;
-  };
+  }
+  | { readonly op: "stamp"; readonly at: number; readonly stamp: Stamp };
 
 const textEditSchema = z.object({
   start: z.number(),

@@ -1,11 +1,11 @@
 //! Text edits on review items: apply/cancel annotations, human and agent
 //! replies, deletion. The string functions return new text; the edit
-//! requests ([`resolve`]) return [`TextEdit`]s, which an editor applies
+//! requests ([`resolve`], [`stamp`]) return [`TextEdit`]s, which an editor applies
 //! without replacing the whole document. Both are id-free: they never read
 //! or write the reference map.
 
 use crate::escape;
-use crate::scan::{self, Kind, Syntax};
+use crate::scan::{self, Annotation, Kind, Marker, Syntax};
 
 /// What to do with an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,21 +116,27 @@ pub enum Resolution {
     Cancel,
 }
 
-/// Applies or cancels the review item holding byte offset `at` (its end
-/// included), as the CLI `review` keys `a` and `x` do: a CriticMarkup
-/// change gives its payload as written, a conversation nothing. At a
-/// boundary shared by two items, the one starting at `at` wins. `None`
-/// when no item holds `at` (Markdown code holds none).
-pub fn resolve(text: &str, at: usize, resolution: Resolution) -> Option<Edit> {
-    let items = scan::collect_annotations(text);
+/// The review item holding byte offset `at` (its end included); at a
+/// boundary shared by two items, the one starting at `at`. `None` when no
+/// item holds `at` (Markdown code holds none).
+fn item_at(text: &str, at: usize) -> Option<Annotation> {
+    let mut items = scan::collect_annotations(text);
     // Items never overlap: the first one ending at or after `at` holds it,
     // unless it ends exactly there and the next one starts there.
     let k = items.partition_point(|a| a.end < at);
-    let item = match (items.get(k), items.get(k + 1)) {
-        (Some(a), Some(b)) if a.end == at && b.start == at => b,
-        (Some(a), _) if a.start <= at => a,
+    let k = match (items.get(k), items.get(k + 1)) {
+        (Some(a), Some(b)) if a.end == at && b.start == at => k + 1,
+        (Some(a), _) if a.start <= at => k,
         _ => return None,
     };
+    Some(items.swap_remove(k))
+}
+
+/// Applies or cancels the review item at byte offset `at` (see
+/// [`item_at`]), as the CLI `review` keys `a` and `x` do: a CriticMarkup
+/// change gives its payload as written, a conversation nothing.
+pub fn resolve(text: &str, at: usize, resolution: Resolution) -> Option<Edit> {
+    let item = item_at(text, at)?;
     let action = match resolution {
         Resolution::Apply => Action::Apply,
         Resolution::Cancel => Action::Cancel,
@@ -143,6 +149,46 @@ pub fn resolve(text: &str, at: usize, resolution: Resolution) -> Option<Edit> {
             end: item.end,
             text,
         }],
+    })
+}
+
+/// Writes the timestamp `value` on the review item at byte offset `at` (see
+/// [`item_at`]), as the CLI `timestamp` does: `%value|` after the opener of
+/// a CriticMarkup annotation, `%value` after the marker of one message of a
+/// conversation, a bare `@` becoming `@me`. The message is the last one
+/// starting (indent included) at or before `at`, the first one when `at` is
+/// before them all. `None` when it has a timestamp already, and for a
+/// discussion, which has no place for one.
+pub fn stamp(text: &str, at: usize, value: &str) -> Option<Edit> {
+    let item = item_at(text, at)?;
+    let (offset, text) = match item.kind {
+        Kind::Discussion => return None,
+        Kind::Conversation => {
+            let lines = scan::review_lines(&item.raw);
+            let line = lines
+                .iter()
+                .rfind(|l| item.start + l.spans.indent.start <= at)
+                .or(lines.first())
+                .filter(|l| l.timestamp.is_none())?;
+            let me = if line.marker == Marker::Quick {
+                "me"
+            } else {
+                ""
+            };
+            (line.spans.role.end, format!("{me}%{value}"))
+        }
+        _ if item.timestamp.is_some() => return None,
+        // Every opener of an annotation is 3 bytes long.
+        _ => (3, format!("%{value}|")),
+    };
+    let start = item.start + offset;
+    Some(Edit {
+        edits: vec![TextEdit {
+            start,
+            end: start,
+            text,
+        }],
+        cursor: None,
     })
 }
 
@@ -542,6 +588,127 @@ mod tests {
             resolved("{++x --\\> ++\\} y++}", 0, Resolution::Apply),
             Some("x --\\> ++\\} y".into())
         );
+    }
+
+    /// `marked` (`|` at the cursor) stamped `TS`.
+    fn stamped(marked: &str) -> Option<String> {
+        let at = marked.find('|').unwrap();
+        let text = marked.replacen('|', "", 1);
+        let edit = stamp(&text, at, "1VB66I0Y")?;
+        // The cursor is the editor's to keep.
+        assert_eq!(edit.cursor, None);
+        Some(apply_edits(&text, &edit.edits).replace("%1VB66I0Y", "%TS"))
+    }
+
+    #[test]
+    fn stamp_takes_the_message_the_cursor_points_at() {
+        for (marked, expected) in [
+            // In a message, its indent included.
+            ("<!-- @agent q| @me a -->", "<!-- @agent%TS q @me a -->"),
+            ("<!-- @agent q |@me a -->", "<!-- @agent q @me%TS a -->"),
+            (
+                "{??\n@agent q\n|  @me a\n??}",
+                "{??\n@agent q\n  @me%TS a\n??}",
+            ),
+            (
+                "<!-- @agent q \\\n|  @me a -->",
+                "<!-- @agent q \\\n  @me%TS a -->",
+            ),
+            // Before the first one: the first one.
+            ("|<!-- @agent q @me a -->", "<!-- @agent%TS q @me a -->"),
+            ("<!--| @agent q @me a -->", "<!-- @agent%TS q @me a -->"),
+            ("<!-- s|ee @agent q -->", "<!-- see @agent%TS q -->"),
+            // Between two, or on the closer: the one before.
+            ("<!-- @agent q | @me a -->", "<!-- @agent%TS q  @me a -->"),
+            (
+                "<!--\n@agent q\n@me a\n--|>",
+                "<!--\n@agent q\n@me%TS a\n-->",
+            ),
+            ("<!-- @agent q @me a -->|", "<!-- @agent q @me%TS a -->"),
+        ] {
+            assert_eq!(stamped(marked).as_deref(), Some(expected), "{marked:?}");
+        }
+    }
+
+    #[test]
+    fn stamp_writes_a_bare_marker_as_me_and_keeps_the_blanks() {
+        for (marked, expected) in [
+            ("<!-- @| x -->", "<!-- @me%TS x -->"),
+            ("<!-- @agent q @|\t  x -->", "<!-- @agent q @me%TS\t  x -->"),
+            ("<!--\n@me|\n-->", "<!--\n@me%TS\n-->"),
+            ("<!-- @me|\\\r\n  x -->", "<!-- @me%TS\\\r\n  x -->"),
+        ] {
+            assert_eq!(stamped(marked).as_deref(), Some(expected), "{marked:?}");
+        }
+    }
+
+    #[test]
+    fn stamp_writes_the_metadata_of_an_annotation() {
+        for (marked, expected) in [
+            ("{++a|++}", "{++%TS|a++}"),
+            ("|{--a--}", "{--%TS|a--}"),
+            ("{==a==}|", "{==%TS|a==}"),
+            ("{>>|<<}", "{>>%TS|<<}"),
+            ("{~~a~>|b~~}", "{~~%TS|a~>b~~}"),
+            // Glued items: the one starting at the cursor, as resolve.
+            ("{++a++}|{>>bcd<<}", "{++a++}{>>%TS|bcd<<}"),
+            ("{==a==}|<!-- @me b -->", "{==a==}<!-- @me%TS b -->"),
+            ("<!-- @me b -->|{++a++}", "<!-- @me b -->{++%TS|a++}"),
+        ] {
+            assert_eq!(stamped(marked).as_deref(), Some(expected), "{marked:?}");
+        }
+    }
+
+    #[test]
+    fn stamp_finds_nothing_to_stamp() {
+        // `^` at the cursor: some cases hold a `|`.
+        for marked in [
+            "a^ b",
+            // Already stamped, whatever else the block holds.
+            "{++%1VB66I1A|a^++}",
+            "<!-- @agent%1VB66I1A q^ @me a -->",
+            "<!-- @agent%1VB66I1A see {>> x^ <<} -->",
+            "<!-- @agent q @%1VB66I1A a^ -->",
+            // No metadata form, no message, code.
+            "{?? plain^ ??}",
+            "<!-- plain^ -->",
+            "<!--@me^ x -->",
+            "`{++a^++}`",
+            "```\n<!-- @me a^ -->\n```\n",
+        ] {
+            let at = marked.find('^').unwrap();
+            let text = marked.replace('^', "");
+            assert_eq!(stamp(&text, at, "1VB66I0Y"), None, "{marked:?}");
+        }
+    }
+
+    #[test]
+    fn a_stamped_item_reads_back_with_its_timestamp_only() {
+        for text in [
+            "<!-- @ x \\\n @agent\ty @me -->",
+            "{??\r\n  @me a\r\n??}",
+            "{>> c <<}",
+            "{~~a~>b~~}",
+        ] {
+            let mut now = text.to_string();
+            let mut count = 0;
+            // Each call stamps one message, from the last one back.
+            for at in (0..=text.len()).rev() {
+                if let Some(edit) = stamp(&now, at, "1VB66I0Y") {
+                    now = apply_edits(&now, &edit.edits);
+                    count += 1;
+                }
+            }
+            let item = scan::collect_annotations(&now).remove(0);
+            let lines = scan::review_lines(&item.raw);
+            assert_eq!(count, lines.len().max(1), "{now:?}");
+            assert!(lines.iter().all(|l| l.timestamp.is_some()), "{now:?}");
+            // The CLI stamping writes the same.
+            let (_, cli) =
+                scan::transform_timestamps(text, "1VB66I0Y", crate::timestamp::Format::Compact)
+                    .unwrap();
+            assert_eq!(now, cli);
+        }
     }
 
     #[test]

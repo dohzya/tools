@@ -517,3 +517,24 @@ test("critique wasm editText toggles the shape of a conversation", () => {
 
   assert.equal(critique.editText("x", { op: "toggleShape", at: 0 }), null);
 });
+
+test("critique wasm editText stamps the element at the cursor", () => {
+  const critique = loadCritique();
+  const stamp = { unixSeconds: 1767259800, offsetMinutes: 60, format: "iso" };
+  const iso = critique.encodeTimestamp(stamp, "iso");
+  const text = "😀 {++a++} <!-- @agent q @ b -->";
+  for (
+    const [at, start, inserted] of [
+      [text.indexOf("a++}"), text.indexOf("a++}"), `%${iso}|`],
+      [text.indexOf("<!--"), text.indexOf(" q"), `%${iso}`],
+      [text.length, text.indexOf(" b"), `me%${iso}`],
+    ]
+  ) {
+    const result = critique.editText(text, { op: "stamp", at, stamp });
+    assert.deepEqual(Array.from(result.edits, (e) => ({ ...e })), [
+      { start, end: start, text: inserted },
+    ]);
+    assert.equal(result.cursor, undefined);
+  }
+  assert.equal(critique.editText(text, { op: "stamp", at: 0, stamp }), null);
+});
