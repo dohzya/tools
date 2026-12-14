@@ -335,16 +335,16 @@ const decorationsSchema = z.object({
 });
 
 /**
- * What to colour in the conversations of a document, per kind a flat array
+ * What to colour in the review items of a document, per kind a flat array
  * of UTF-16 `start, end` pairs: the content of each conversation by state
  * (non-empty only), the `delimiters`, the role of each marker by author
- * (`quick` is `@`), the `stamps` (`%` and the value) and the `oks` that
- * resolve a conversation; `starts` holds one offset per conversation.
+ * (`quick` is `@`), the `stamps` (`%` and the value, of messages and of
+ * `{++%ts|` annotations) and the `oks` that resolve a conversation; `starts` holds one offset per conversation.
  */
 export type Decorations = z.infer<typeof decorationsSchema>;
 
 /**
- * Decoration ranges of `text`: the conversation part of `layout`, flat, as
+ * Decoration ranges of `text`: conversations as in `layout`, flat, as
  * every keystroke needs it.
  */
 export function decorations(text: string): Decorations {

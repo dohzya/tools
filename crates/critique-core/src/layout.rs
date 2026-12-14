@@ -175,7 +175,7 @@ pub fn conversation_at(text: &str, at: usize) -> Option<ConversationLayout> {
     Some(conversation(text, a, m))
 }
 
-/// The ranges an editor colours in the conversations of a document, by what
+/// The ranges an editor colours in the review items of a document, by what
 /// they show (the style is the editor's).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Decorations {
@@ -195,7 +195,8 @@ pub struct Decorations {
     pub me: Vec<Span>,
     /// `@` markers, without their `%timestamp`.
     pub quick: Vec<Span>,
-    /// The `%timestamp` of the markers.
+    /// The `%timestamp` of the markers and of the annotations (`{++%ts|`,
+    /// without the `|`), in document order.
     pub stamps: Vec<Span>,
     /// The `ok` that resolves a conversation.
     pub oks: Vec<Span>,
@@ -203,11 +204,20 @@ pub struct Decorations {
     pub starts: Vec<usize>,
 }
 
-/// [`Decorations`] of `text`: the spans of its [`layout`], read from the
-/// scan without building the layout (no message text, no line numbers).
+/// [`Decorations`] of `text`: the spans of its [`layout`] and the metadata
+/// timestamps of its annotations, read from the scan without building the
+/// layout (no message text, no line numbers).
 pub fn decorations(text: &str) -> Decorations {
     let mut d = Decorations::default();
     for (a, m) in scan::collect_read(text) {
+        // The `%value` right after the 3-byte opener of an annotation.
+        if let Some(ts) = &a.timestamp {
+            let start = a.start + 3;
+            d.stamps.push(Span {
+                start,
+                end: start + 1 + ts.len(),
+            });
+        }
         let Some(m) = m else { continue };
         let f = frame(&a);
         if f.content.start < f.content.end {
@@ -733,6 +743,28 @@ mod tests {
         assert_eq!(d.starts.len(), 4);
     }
 
+    #[test]
+    fn annotation_timestamps_are_stamps_too() {
+        let text = "{++%1VB66I0Y|a++} {--b--}{>>%2026-01-01T00:00:00Z|c<<} <!-- @me%1VB66I1A x -->\n\
+{~~%\u{ac1a}\u{b69a}\u{c500}\u{ac3c}|a~>b~~} {==\\%1VB66I0Y|d==} `{++%1VB66I0Y|code++}`\n\
+<!-- @agent see {>>%1VB66I0Y|quoted<<} --> {?? %1VB66I0Y|no ??}";
+        let d = decorations(text);
+        let all: Vec<_> = d.stamps.iter().map(|&s| at(text, s)).collect();
+        // In document order, the `|` left out; what is no metadata of an
+        // item (escaped, in code, quoted in a conversation) is not dimmed.
+        assert_eq!(
+            all,
+            [
+                "%1VB66I0Y",
+                "%2026-01-01T00:00:00Z",
+                "%1VB66I1A",
+                "%\u{ac1a}\u{b69a}\u{c500}\u{ac3c}",
+            ]
+        );
+        assert_eq!(d.starts.len(), 2);
+        assert_eq!(d.delimiters.len(), 4);
+    }
+
     // `decorations` reads the scan directly: it must still regroup the
     // spans of `layout`.
     #[test]
@@ -762,6 +794,16 @@ mod tests {
                     d.oks.extend(m.spans.ok);
                 }
             }
+            for a in scan::collect_annotations(text) {
+                if let Some(ts) = a.timestamp {
+                    let start = a.start + a.raw.find('%').unwrap();
+                    d.stamps.push(Span {
+                        start,
+                        end: start + 1 + ts.len(),
+                    });
+                }
+            }
+            d.stamps.sort_by_key(|s| s.start);
             d
         };
         for eol in ["\n", "\r\n", "\r"] {
@@ -774,7 +816,7 @@ mod tests {
                 "  @ ok",
                 "  -->",
                 "`<!-- @me code -->` <!-- ref: a.md -->",
-                "{++ <!-- @me x --> ++} {??\\",
+                "{++ <!-- @me x --> ++} {++%1VB66I0Y|é++} {??\\",
                 "@me%2026-06-16T17:35:35+02:00 ok ??}",
                 "<!-- @me never closed",
             ]

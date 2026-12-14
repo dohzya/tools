@@ -2819,6 +2819,22 @@ test("timestamps get their own decoration, apart from the role", () => {
   );
 });
 
+test("annotation timestamps get the timestamp decoration", () => {
+  // Not dimmed before step 11: only those of the messages were.
+  const harness = createHarness();
+  const got = decorated(
+    harness,
+    "😀 {++%1VB66I0Y|a++} <!-- @me%갚뚭씀갼 b --> {==c==}{>>%2026-01-01T00:00:00Z|d<<} `{++%1VB66I0Y|e++}`",
+  );
+
+  assert.deepEqual(got.timestamp, [
+    "%1VB66I0Y",
+    "%갚뚭씀갼",
+    "%2026-01-01T00:00:00Z",
+  ]);
+  assert.deepEqual(got.gutter, [""]);
+});
+
 test("ok decorations only cover the ok that resolves the conversation", () => {
   const harness = createHarness();
 

@@ -225,7 +225,7 @@ function compareItems(report, rel, text, wasm, cli, critique) {
 
 // The layout feeds decorations and navigation: it must list the items and
 // conversations of `list`, on the same lines.
-function compareLayout(report, rel, text, cli, critique) {
+function compareLayout(report, rel, text, items, cli, critique) {
   const { conversations, annotations } = critique.layout(text);
   const lines = (i) => [i.lineStart, i.lineEnd];
   same(
@@ -257,12 +257,25 @@ function compareLayout(report, rel, text, cli, critique) {
     conversations.flatMap((c) => c.messages.map((m) => m.line)),
   );
   report.conversations += conversations.length;
-  compareDecorations(report, rel, critique.decorations(text), conversations);
+  compareDecorations(
+    report,
+    rel,
+    critique.decorations(text),
+    conversations,
+    items,
+  );
 }
 
-// The flat decorations call is the layout's conversations regrouped: same
-// ranges, nothing scanned differently.
-function compareDecorations(report, rel, decorations, conversations) {
+// The flat decorations call is the layout's conversations regrouped, plus
+// the metadata timestamps of the annotations (`items`, compared with the
+// CLI's): same ranges, nothing scanned differently.
+function compareDecorations(
+  report,
+  rel,
+  decorations,
+  conversations,
+  items,
+) {
   const expected = {
     open: [],
     wip: [],
@@ -290,6 +303,17 @@ function compareDecorations(report, rel, decorations, conversations) {
       if (spans.ok) expected.oks.push(...pair(spans.ok));
     }
   }
+  const stamps = [];
+  for (let i = 0; i < expected.stamps.length; i += 2) {
+    stamps.push(expected.stamps.slice(i, i + 2));
+  }
+  for (const { kind, start, timestamp } of items) {
+    // `{++%ts|`: the `%` follows the 3 units of the opener.
+    if (kind !== "conversation" && timestamp !== undefined) {
+      stamps.push([start + 3, start + 4 + timestamp.length]);
+    }
+  }
+  expected.stamps = stamps.sort((a, b) => a[0] - b[0]).flat();
   same(report, rel, "decorations", expected, decorations);
 }
 
@@ -514,7 +538,7 @@ function main() {
         width: 80,
       }, { now: NOW });
       compareItems(report, rel, text, wasm, cli, critique);
-      compareLayout(report, rel, text, cli, critique);
+      compareLayout(report, rel, text, wasm.items, cli, critique);
       compareRefs(report, rel, cwd, file, text, critique);
       compareTimestamps(report, rel, cwd, file, critique);
       compareDiagnostics(report, rel, cwd, file, text, critique);

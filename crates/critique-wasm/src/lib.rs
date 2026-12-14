@@ -1572,7 +1572,7 @@ mod spans_tests {
 
     #[test]
     fn decorations_are_flat_utf16_pairs_per_kind() {
-        let text = "😀 <!-- @agent%1VB66I0Y 🙂 q\n@me ok -->\n{?? @ ??}\n";
+        let text = "😀 <!-- @agent%1VB66I0Y 🙂 q\n@me ok -->\n{?? @ ??}\n{~~%갚뚭씀갼|é~>a~~}";
         let out = parse(&decorations_json(text));
         let units: Vec<u16> = text.encode_utf16().collect();
         let texts = |key: &str| -> Vec<String> {
@@ -1594,7 +1594,7 @@ mod spans_tests {
             (texts("agent"), texts("me"), texts("quick")),
             (vec!["@agent".into()], vec!["@me".into()], vec!["@".into()])
         );
-        assert_eq!(texts("stamps"), ["%1VB66I0Y"]);
+        assert_eq!(texts("stamps"), ["%1VB66I0Y", "%갚뚭씀갼"]);
         assert_eq!(texts("oks"), ["ok"]);
         assert_eq!(out["starts"], serde_json::json!([3, 40]));
     }
