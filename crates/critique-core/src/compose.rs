@@ -181,19 +181,42 @@ pub fn wrap(text: &str, start: usize, end: usize, kind: Syntax, stamp: Option<&s
 /// A message to type, `marker` stamped `%value` when given.
 pub type NewMessage<'a> = (&'a str, Option<&'a str>);
 
-/// The messages of `c` as written (marker with its `%timestamp`, then the
-/// raw body, so escapes and continuations inside a body stay), an empty
-/// one keeping its blank.
-fn written_messages(text: &str, c: &ConversationLayout) -> Vec<String> {
-    let slice = |s: Span| &text[s.start..s.end];
-    c.messages
-        .iter()
-        .map(|m| format!("{} {}", slice(m.spans.marker), slice(m.spans.body)))
-        .collect()
+/// The text of `c` before its first marker as written (an introduction, a
+/// `ref:` statement), without the blanks around it. A marker glued to the
+/// opener (`<!--@me x`) is text: it is escaped, since the blank written
+/// before it would make it a message.
+fn leading_text(text: &str, c: &ConversationLayout) -> Option<String> {
+    let first = c.messages.first()?.spans.marker.start;
+    let joined = scan::join_continuations(&text[c.span.start..first]);
+    let open = c.syntax.opener().len();
+    let blank = [' ', '\t', '\r', '\n'];
+    let end = joined.text.trim_end_matches(blank).len().max(open);
+    let start = end - joined.text[open..end].trim_start_matches(blank).len();
+    if start == end {
+        return None;
+    }
+    let raw = |at: usize| c.span.start + joined.raw_offsets[at];
+    let written = &text[raw(start)..raw(end - 1) + 1];
+    let glued = scan::find_markers(written)
+        .first()
+        .is_some_and(|m| m.marker_start() == 0);
+    Some(format!("{}{written}", if glued { "\\" } else { "" }))
 }
 
-/// Lays the conversation holding `at` out one message per line, with
-/// `message` appended to type into, and the cursor at the end of the last
+/// What `c` holds as written: its [`leading_text`], then each message
+/// (marker with its `%timestamp`, then the raw body, so escapes and
+/// continuations inside a body stay), an empty one keeping its blank.
+fn written_parts(text: &str, c: &ConversationLayout) -> Vec<String> {
+    let slice = |s: Span| &text[s.start..s.end];
+    let messages = c
+        .messages
+        .iter()
+        .map(|m| format!("{} {}", slice(m.spans.marker), slice(m.spans.body)));
+    leading_text(text, c).into_iter().chain(messages).collect()
+}
+
+/// Lays the conversation holding `at` out one message per line, the text
+/// before the first one on its own, with `message` appended to type into, and the cursor at the end of the last
 /// line. The lines indent like the opener's line (two more for a list
 /// item) and take the block's line ending, else the document's. `None`
 /// away from a conversation.
@@ -209,7 +232,7 @@ pub fn expand(text: &str, at: usize, message: Option<NewMessage>) -> Option<Edit
     });
     let mut lines = vec![c.syntax.opener().to_string()];
     lines.extend(
-        written_messages(text, &c)
+        written_parts(text, &c)
             .into_iter()
             .map(|m| format!("{indent}{m}")),
     );
@@ -230,9 +253,9 @@ pub fn expand(text: &str, at: usize, message: Option<NewMessage>) -> Option<Edit
 }
 
 /// Expands the conversation holding `at` (see [`expand`]) when its opener
-/// shares its line with the content, else compacts it on one line, its
-/// messages separated by a blank (a message written on several lines keeps
-/// them; the cursor stays). `None` away from a conversation.
+/// shares its line with the content, else compacts it on one line, the text
+/// before its first message and its messages separated by a blank (what is
+/// written on several lines keeps them; the cursor stays). `None` away from a conversation.
 pub fn toggle_shape(text: &str, at: usize) -> Option<Edit> {
     let c = layout::conversation_at(text, at)?;
     let after_open = text[c.open.end..].trim_start_matches([' ', '\t']);
@@ -244,7 +267,7 @@ pub fn toggle_shape(text: &str, at: usize) -> Option<Edit> {
         edits: vec![TextEdit {
             start: c.span.start,
             end: c.span.end,
-            text: format!("{open} {} {close}", written_messages(text, &c).join(" ")),
+            text: format!("{open} {} {close}", written_parts(text, &c).join(" ")),
         }],
         cursor: None,
     })
@@ -794,25 +817,111 @@ mod tests {
     }
 
     #[test]
-    fn toggling_loses_a_trailing_backslash_and_text_before_the_first_marker() {
-        // Kept from the TypeScript expand and compact (open items): a body
-        // ending with an odd backslash run gets a line end after it, which
-        // makes it a continuation, and only the messages are written back.
+    fn toggling_loses_a_trailing_backslash() {
+        // Kept from the TypeScript expand and compact, to fix with the
+        // replies: a body ending with an odd backslash run gets a line end
+        // after it, which makes it a continuation.
         assert_eq!(
-            apply_edits(
-                "<!-- @agent C:\\ @me b -->",
-                &toggle_shape("<!-- @agent C:\\ @me b -->", 0).unwrap().edits
-            ),
-            "<!--\n@agent C:\\\n@me b\n-->"
+            toggled("<!-- @agent C:\\ @me b -->", 0),
+            "<!--\n@agent C:\\\n@me b|\n-->"
+        );
+    }
+
+    #[test]
+    fn text_before_the_first_marker_stays_at_the_head() {
+        let multiline = "<!--\npreface\n@agent q\n-->";
+        let compact = "<!-- preface @agent q -->";
+        assert_eq!(toggled(multiline, 0), compact);
+        assert_eq!(toggled(compact, 0), "<!--\npreface\n@agent q|\n-->");
+        // Indented like the messages, its own lines as written.
+        assert_eq!(
+            toggled("- a <!-- one\n  two @agent q -->", 4),
+            "- a <!--\n  one\n  two\n  @agent q|\n  -->"
         );
         assert_eq!(
-            apply_edits(
-                "<!--\npreface\n@agent q\n-->",
-                &toggle_shape("<!--\npreface\n@agent q\n-->", 0)
-                    .unwrap()
-                    .edits
-            ),
-            "<!-- @agent q -->"
+            toggled("{??\n\n  one\n  two\n\n  @agent q\n??}", 0),
+            "{?? one\n  two @agent q ??}"
         );
+        // A continuation between it and the first marker is a blank.
+        assert_eq!(
+            toggled("<!-- a \\\n b \\\n @agent q -->", 0),
+            "<!--\na \\\n b\n@agent q|\n-->"
+        );
+        // So does an expansion that appends a message.
+        let edit = expand(compact, 0, Some(("@me", None))).unwrap();
+        assert_eq!(shown(compact, &edit), "<!--\npreface\n@agent q\n@me |\n-->");
+    }
+
+    #[test]
+    fn a_marker_glued_to_the_opener_stays_text() {
+        // `<!--@me x` is no message: written after a blank, it would become
+        // one, so it is escaped as a marker in a body is.
+        for (text, expected) in [
+            ("<!--@me x @agent q -->", "<!--\n\\@me x\n@agent q|\n-->"),
+            (
+                "{??@agent%1VB66I1A x @me a ??}",
+                "{??\n\\@agent%1VB66I1A x\n@me a|\n??}",
+            ),
+            ("<!--@mention @me a -->", "<!--\n@mention\n@me a|\n-->"),
+        ] {
+            assert_eq!(toggled(text, 0), expected);
+        }
+    }
+
+    #[test]
+    fn toggling_keeps_the_leading_text_and_what_it_holds() {
+        for eol in ["\n", "\r\n", "\r"] {
+            for text in [
+                "<!--|preface|@agent q|@me a|-->",
+                "<!-- see {>> x <<} \\@me y|@agent%1VB66I1A q -->",
+                "<!--|ref: a.md:1;|  b.md:2-3|@agent q|-->",
+                "<!--|ref%1VB66I1A: a.md:1 @agent q|-->",
+                "<!--|see ref: a.md:1|and ref: b.md:2|@agent q ref: c.md:3|-->",
+                "{??|  pre \\|  face|  @ |??}",
+                "<!--@me glued @agent q -->",
+            ] {
+                let text = text.replace('|', eol);
+                let read = |t: &str| {
+                    let items = collect_annotations(t);
+                    assert_eq!(items.len(), 1, "{t:?}");
+                    assert_eq!(items[0].kind, Kind::Conversation, "{t:?}");
+                    assert_eq!((items[0].start, items[0].end), (0, t.len()), "{t:?}");
+                    let c = layout::conversation_at(t, 0).unwrap();
+                    let head = &t[c.open.end..c.messages[0].spans.marker.start];
+                    let messages: Vec<_> = crate::review::messages(t)
+                        .into_iter()
+                        .map(|m| (m.marker, m.body, m.timestamp))
+                        .collect();
+                    // Not the raw targets: the last one of a leading block
+                    // reference runs into the messages, whatever the shape.
+                    let refs: Vec<_> = crate::refs::collect_references(t)
+                        .into_iter()
+                        .map(|r| {
+                            let targets: Vec<_> = r
+                                .targets
+                                .into_iter()
+                                .map(|t| (t.path, t.line_range))
+                                .collect();
+                            (r.timestamp, targets)
+                        })
+                        .collect();
+                    (
+                        head.split(|c: char| c.is_whitespace() || c == '\\')
+                            .filter(|w| !w.is_empty())
+                            .map(str::to_string)
+                            .collect::<Vec<_>>(),
+                        messages,
+                        refs,
+                        c.status,
+                        crate::ids::assign_stable_ids("a.md", &items),
+                    )
+                };
+                let mut now = text.clone();
+                for _ in 0..3 {
+                    now = apply_edits(&now, &toggle_shape(&now, 0).unwrap().edits);
+                    assert_eq!(read(&now), read(&text), "{text:?} -> {now:?}");
+                }
+            }
+        }
     }
 }

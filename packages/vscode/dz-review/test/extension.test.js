@@ -3091,6 +3091,45 @@ test("D15: a block whose opener ends a CR line is expanded: it compacts", async 
   assert.equal(editor.document.text, "<!-- @agent q -->");
 });
 
+test("compacting and expanding keep the text before the first message", async () => {
+  // Until after step 10 it was dropped: only the messages were written back.
+  for (
+    const [text, compacted, expanded] of [
+      [
+        "<!--\npreface\n@agent q\n-->",
+        "<!-- preface @agent q -->",
+        "<!--\npreface\n@agent q\n-->",
+      ],
+      [
+        "- a {??\n  one\n  two\n  @agent q\n  ??}",
+        "- a {?? one\n  two @agent q ??}",
+        "- a {??\n  one\n  two\n  @agent q\n  ??}",
+      ],
+    ]
+  ) {
+    const harness = createHarness();
+    const editor = harness.createEditor(
+      text,
+      positionAt(text, text.indexOf("\n")),
+    );
+
+    await harness.api.createCompactReviewNote();
+    assert.equal(editor.document.text, compacted);
+
+    await harness.api.createCompactReviewNote();
+    assert.equal(editor.document.text, expanded);
+  }
+
+  // cmd+enter expands too.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!-- preface @agent q -->", {
+    line: 0,
+    character: 8,
+  });
+  await harness.api.addHumanComment();
+  assert.equal(editor.document.text, "<!--\npreface\n@agent q\n@me \n-->");
+});
+
 test("expanding drops a continuation right after a marker", async () => {
   // Before step 10 the expanded line kept it: `@me\ body`, no marker.
   const harness = createHarness();
