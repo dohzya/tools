@@ -5,7 +5,8 @@
 //! body is escaped for its block as a written body (see
 //! [`escape::escape_body`]); a selection, document text that resolving the
 //! change gives back as written, only where it would end the block or be
-//! read as its metadata (see [`quote`]). Id-free, like [`actions`](crate::actions).
+//! read as its metadata (see [`quote`]). Id-free, like
+//! [`actions`](crate::actions).
 
 use crate::actions::{Edit, TextEdit, dominant_eol};
 use crate::escape;
@@ -221,8 +222,8 @@ fn written_parts(text: &str, c: &ConversationLayout) -> Vec<String> {
 }
 
 /// Lays the conversation holding `at` out one message per line, the text
-/// before the first one on its own, with `message` appended to type into, and the cursor at the end of the last
-/// line. The lines indent like the opener's line (two more for a list
+/// before the first one on its own, with `message` appended to type into,
+/// and the cursor at the end of the last line. The lines indent like the opener's line (two more for a list
 /// item) and take the block's line ending, else the document's. `None`
 /// away from a conversation.
 pub fn expand(text: &str, at: usize, message: Option<NewMessage>) -> Option<Edit> {
@@ -260,7 +261,8 @@ pub fn expand(text: &str, at: usize, message: Option<NewMessage>) -> Option<Edit
 /// Expands the conversation holding `at` (see [`expand`]) when its opener
 /// shares its line with the content, else compacts it on one line, the text
 /// before its first message and its messages separated by a blank (what is
-/// written on several lines keeps them; the cursor stays). `None` away from a conversation.
+/// written on several lines keeps them; the cursor stays). `None` away from
+/// a conversation.
 pub fn toggle_shape(text: &str, at: usize) -> Option<Edit> {
     let c = layout::conversation_at(text, at)?;
     let after_open = text[c.open.end..].trim_start_matches([' ', '\t']);

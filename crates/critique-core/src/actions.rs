@@ -1,7 +1,7 @@
 //! Text edits on review items: apply/cancel annotations, human and agent
 //! replies, deletion. The string functions return new text; the edit
-//! requests ([`resolve`], [`stamp`]) return [`TextEdit`]s, which an editor applies
-//! without replacing the whole document. Both are id-free: they never read
+//! requests ([`resolve`], [`stamp`]) return [`TextEdit`]s, which an editor
+//! applies without replacing the whole document. Both are id-free: they never read
 //! or write the reference map.
 
 use crate::escape;
