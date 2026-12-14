@@ -78,7 +78,7 @@ A block ends at its first closer, and inside a block the delimiters of other blo
 
 `--\>`, `??\}`, `++\}`, `--\}`, `==\}`, `<<\}`, `~~\}` are escaped closers; `<\!--`, `{\??`, `{\++`, `{\--`, `{\==`, `{\>>`, `{\~~` escaped openers. Tools read them with one backslash less (`--\>` reads `-->`). `critique agent respond` escapes them for you: pass the message as you want it read (`-m "use --> here"`). Write by hand only when editing the file directly. A complete quoted block such as `{>> note <<}` needs no escape.
 
-A selection that the VS Code extension wraps in a CriticMarkup change or makes the `{==...==}` anchor of a note is document text, not a message: only a closer that would end the block early gets a backslash (`++}` inside `{++`), so applying or cancelling the change gives the selection back as written. A `~>` inside a substitution has no escape.
+A selection that the VS Code extension wraps in a CriticMarkup change or makes the `{==...==}` anchor of a note is document text, not a message: only a closer that would end the block early gets a backslash (`++}` inside `{++`), and the `%` of a selection starting with `%<timestamp>|` in an unstamped block (`{++\%1VB66I1A|x++}`, else it would be the timestamp of the change). Applying or cancelling the change gives the rest back as written, these backslashes included. A `~>` inside a substitution has no escape.
 
 ### Review Syntax In Code
 

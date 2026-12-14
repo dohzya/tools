@@ -4,8 +4,8 @@
 //! other shape of a conversation (compact or one message per line). A note's
 //! body is escaped for its block as a written body (see
 //! [`escape::escape_body`]); a selection, document text that resolving the
-//! change gives back as written, only where it would end the block (see
-//! [`quote`]). Id-free, like [`actions`](crate::actions).
+//! change gives back as written, only where it would end the block or be
+//! read as its metadata (see [`quote`]). Id-free, like [`actions`](crate::actions).
 
 use crate::actions::{Edit, TextEdit, dominant_eol};
 use crate::escape;
@@ -72,7 +72,10 @@ fn body_indent(line: &str) -> String {
 /// inert text once the change is resolved. Escaped delimiters and foreign
 /// ones stay as written, so applying or cancelling the change gives the
 /// selection back. A `~>` in a substitution's selection has no escape.
-pub fn quote(selection: &str, kind: Syntax) -> String {
+/// Right after the opener (not `stamped`), the `%` of a selection starting
+/// like a `%timestamp|` prefix gets a backslash: the scanner would take it
+/// for the metadata of the change, and resolving would drop it.
+pub fn quote(selection: &str, kind: Syntax, stamped: bool) -> String {
     let opener = kind.opener();
     let tail = if kind == Syntax::Substitution {
         "~>~~}"
@@ -91,7 +94,9 @@ pub fn quote(selection: &str, kind: Syntax) -> String {
         .into_iter()
         .filter(|&(_, end, _)| closers.contains(&(end - 1)))
         .map(|(start, _, _)| start + 1);
-    escape::insert_at(selection, closers.iter().copied().chain(openers).collect())
+    let prefix = (!stamped && scan::metadata_prefix_end(selection, 0).is_some()).then_some(0);
+    let points = closers.iter().copied().chain(openers).chain(prefix);
+    escape::insert_at(selection, points.collect())
 }
 
 /// Writes `note` for the selection `[start, end)` of `text`: around the
@@ -123,7 +128,7 @@ pub fn create(text: &str, start: usize, end: usize, note: &Note) -> Edit {
         let anchor = format!(
             "{}{}{}",
             Syntax::Highlight.opener(),
-            quote(&text[start..end], Syntax::Highlight),
+            quote(&text[start..end], Syntax::Highlight, false),
             Syntax::Highlight.closer()
         );
         return Edit {
@@ -155,7 +160,7 @@ pub fn create(text: &str, start: usize, end: usize, note: &Note) -> Edit {
 /// where the new text is typed, unless the selection is empty.
 pub fn wrap(text: &str, start: usize, end: usize, kind: Syntax, stamp: Option<&str>) -> Edit {
     let meta = stamp.map(|v| format!("%{v}|")).unwrap_or_default();
-    let selection = quote(&text[start..end], kind);
+    let selection = quote(&text[start..end], kind, stamp.is_some());
     let head = format!("{}{meta}", kind.opener());
     let (inner, cursor) = if kind == Syntax::Substitution {
         let at = if selection.is_empty() {
@@ -633,6 +638,112 @@ mod tests {
         );
         // An opener without its closer would end nothing.
         assert_eq!(shown_wrap("{++ a", Syntax::Addition), "{++{++ a|++}");
+    }
+
+    const PREFIXES: [&str; 3] = [
+        "%1VB66I1A|",
+        "%\u{ac1a}\u{b69a}\u{c500}\u{ac3c}|",
+        "%2026-01-01T01:00:00+01:00|",
+    ];
+
+    #[test]
+    fn a_selection_starting_like_a_metadata_prefix_stays_payload() {
+        for prefix in PREFIXES {
+            let selection = format!("{prefix}x");
+            for kind in [
+                Syntax::Addition,
+                Syntax::Deletion,
+                Syntax::Highlight,
+                Syntax::Comment,
+                Syntax::Substitution,
+            ] {
+                let tail = if kind == Syntax::Substitution {
+                    "~>"
+                } else {
+                    ""
+                };
+                let wrapped = |stamp| {
+                    let edit = wrap(&selection, 0, selection.len(), kind, stamp);
+                    apply_edits(&selection, &edit.edits)
+                };
+                // Unstamped, the prefix would be read as the change's own
+                // metadata: its `%` is escaped.
+                let out = wrapped(None);
+                let (open, close) = (kind.opener(), kind.closer());
+                assert_eq!(out, format!("{open}\\{selection}{tail}{close}"));
+                assert_eq!(collect_annotations(&out)[0].timestamp, None, "{out:?}");
+                // Stamped, only the stamp is metadata.
+                let out = wrapped(Some(TS));
+                assert_eq!(out, format!("{open}%{TS}|{selection}{tail}{close}"));
+                assert_eq!(
+                    collect_annotations(&out)[0].timestamp.as_deref(),
+                    Some(TS),
+                    "{out:?}"
+                );
+            }
+            // Resolving keeps the text; unstamped, the backslash stays too
+            // (accepted text keeps its escapes).
+            for (kind, r) in [
+                (Syntax::Addition, Resolution::Apply),
+                (Syntax::Deletion, Resolution::Cancel),
+                (Syntax::Highlight, Resolution::Apply),
+                (Syntax::Highlight, Resolution::Cancel),
+                (Syntax::Substitution, Resolution::Cancel),
+            ] {
+                assert_eq!(
+                    wrapped_then(&selection, kind, None, r),
+                    format!("a \\{selection} b")
+                );
+                assert_eq!(
+                    wrapped_then(&selection, kind, Some(TS), r),
+                    format!("a {selection} b")
+                );
+            }
+            // The cursor still ends the selection.
+            let edit = wrap(&selection, 0, selection.len(), Syntax::Addition, None);
+            assert_eq!(shown(&selection, &edit), format!("{{++\\{selection}|++}}"));
+        }
+    }
+
+    #[test]
+    fn a_note_anchor_starting_like_a_metadata_prefix_stays_payload() {
+        // The anchor is never stamped, the message may be.
+        for prefix in PREFIXES {
+            for stamp in [None, Some(TS)] {
+                let text = format!("a {prefix}x b");
+                let n = note(Syntax::Html, Shape::Compact, "@me", "", stamp);
+                let edit = create(&text, 2, text.len() - 2, &n);
+                let out = apply_edits(&text, &edit.edits);
+                assert!(
+                    out.starts_with(&format!("a {{==\\{prefix}x==}}<!-- @me")),
+                    "{out:?}"
+                );
+                assert_eq!(collect_annotations(&out)[0].timestamp, None, "{out:?}");
+                assert!(shown(&text, &edit).contains(" | -->"), "{out:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_leading_metadata_prefix_is_escaped() {
+        for selection in [
+            "%1VB66I1A x",
+            "%1VB66I1|x",
+            "x%1VB66I1A|y",
+            " %1VB66I1A|y",
+            "\\%1VB66I1A|x",
+            "\\\\%1VB66I1A|x",
+            "%|x",
+            "100%",
+        ] {
+            for stamp in [None, Some(TS)] {
+                assert_eq!(
+                    wrapped_then(selection, Syntax::Addition, stamp, Resolution::Apply),
+                    format!("a {selection} b"),
+                    "{stamp:?}"
+                );
+            }
+        }
     }
 
     #[test]

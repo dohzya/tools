@@ -3214,6 +3214,39 @@ test("D8: a note anchor and a wrap escape only what would end them", async () =>
   assert.equal(wrapEditor.document.text, "x ++\\} y --\\> z");
 });
 
+test("a wrap and a note anchor keep a selection starting with a timestamp prefix", async () => {
+  // The `%ts|` of the selection was read as the change's own metadata:
+  // applying `{++%1VB66I1A|x++}` gave `x`.
+  const text = "%1VB66I1A|x";
+  const selection = [{ line: 0, character: 0 }, {
+    line: 0,
+    character: text.length,
+  }];
+  for (
+    const [format, wrapped, applied] of [
+      ["none", "{++\\%1VB66I1A|x++}", "\\%1VB66I1A|x"],
+      ["hangul", "{++%TS|%1VB66I1A|x++}", "%1VB66I1A|x"],
+    ]
+  ) {
+    const harness = createHarness({ now: NOW });
+    harness.setTimestampFormat(format);
+    const editor = harness.createEditor(text, ...selection);
+    await harness.api.wrapCriticMarkupAnnotation("addition");
+    assert.equal(
+      editor.document.text,
+      wrapped.replace("TS", stampAt(harness, "hangul")),
+    );
+    await harness.api.applyCriticMarkupAnnotation();
+    assert.equal(editor.document.text, applied);
+  }
+
+  const note = createHarness();
+  const editor = note.createEditor(text, ...selection);
+  await note.api.enterLiveMode();
+  await note.api.approveAgentMessage();
+  assert.equal(editor.document.text, "{==\\%1VB66I1A|x==}<!-- @  -->");
+});
+
 test("D10: an empty panel reply adds an empty @me message", async () => {
   // Step 12: an empty panel reply does nothing.
   const harness = createHarness();
