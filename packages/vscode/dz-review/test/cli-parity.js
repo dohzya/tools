@@ -5,7 +5,8 @@
 // messages), the reference map, references, timestamp conversion, and the
 // layout (items and conversations: kind, state, lines), the decorations
 // (the layout regrouped), the diagnostics (`check --json`) and the edits:
-// `editText` resolve against `critique review` driven on stdin.
+// `editText` resolve against `critique review` driven on stdin, and stamp
+// against `critique timestamp`.
 //
 // Usage: node test/cli-parity.js [file-or-dir...]
 //   CRITIQUE_BIN  critique binary (default: <repo>/target/debug/critique)
@@ -39,6 +40,8 @@ const MIN_CONVERSATIONS = 80;
 const MIN_DIAGNOSTIC_CODES = 11;
 // CLI `review` runs compared with `editText` (apply and cancel per item).
 const MIN_EDITS = 150;
+// Items whose messages or metadata `editText` stamp and the CLI both stamp.
+const MIN_STAMPS = 100;
 
 // The repo's Markdown has almost no CR-only, CRLF or astral text around
 // items: the cases where the wasm facade converts offsets and lines.
@@ -68,6 +71,12 @@ const SAMPLES = [
   [
     "edits",
     "a {++x --\\> ++\\} y++}{>>c<<} b\r\n{--%1VB66I0Y|é😀--}{~~a~>𝄞~~}\r\n`{++code++}` {==%2026-01-01T00:00:00Z|h==}\r\n",
+  ],
+  // Stamping: blanks and continuations after a marker, bare `@`, text before
+  // the first message, every annotation kind, an escaped `%ts|`.
+  [
+    "stamps",
+    "😀 <!-- see @agent\tq 🙂 @ x \\\n  @me\\\n a -->\r\n{??\r\n  @\r\n@me%1VB66I0Y b\r\n??}{++é++}{--b--}\r\n{==\\%1VB66I0Y|c==}{>>d<<}{~~e~>f~~} {?? g ??}\r\n",
   ],
   [
     "refs",
@@ -469,6 +478,62 @@ function compareEdits(report, rel, cwd, file, stateDir, text, items, critique) {
   fs.writeFileSync(path.join(cwd, file), text);
 }
 
+// "Add timestamp" on every message and annotation of an item against
+// `critique timestamp` on the item alone, with the same clock. The CLI also
+// rewrites the existing timestamps in the format, so both are converted, and
+// it stamps what is quoted inside an item (`{>> x <<}` in a conversation, a
+// marker in an annotation), never the item at the cursor: those are left out.
+function compareStamps(report, rel, cwd, text, items, critique) {
+  const stamp = { unixSeconds: NOW, offsetMinutes: 0, format: "compact" };
+  const layouts = new Map(
+    critique.layout(text, { annotations: false }).conversations.map((c) => [
+      c.start,
+      c,
+    ]),
+  );
+  for (const [k, item] of items.entries()) {
+    const raw = text.slice(item.start, item.end);
+    const conversation = layouts.get(item.start);
+    const quoted = conversation
+      ? /\{(?:\+\+|--|==|>>|~~)(?!%)/.test(raw)
+      : /[ \t\r\n]@(?:agent|me)?[ \t\r\n\\]/.test(raw.slice(3)) ||
+        /\{(?:\+\+|--|==|>>|~~)(?!%)/.test(raw.slice(3));
+    if (quoted) {
+      report.quoted += 1;
+      continue;
+    }
+    const edits = conversation
+      ? conversation.messages.map((m) =>
+        critique.editText(text, {
+          op: "stamp",
+          at: m.spans.marker.start,
+          stamp,
+        })
+      )
+      : [critique.editText(text, { op: "stamp", at: item.start, stamp })];
+    let wasm = raw;
+    for (const result of edits.reverse()) {
+      for (const e of result?.edits ?? []) {
+        wasm = wasm.slice(0, e.start - item.start) + e.text +
+          wasm.slice(e.end - item.start);
+      }
+    }
+    const cli = run(cwd, ["timestamp", "--stdin", "--compact"], raw);
+    if (cli.status !== 0) {
+      report.divergences.push(`${rel}: timestamp exited ${cli.status}`);
+      continue;
+    }
+    same(
+      report,
+      rel,
+      `stamp item ${k + 1}`,
+      cli.stdout,
+      critique.convertTimestamps(wasm, "compact"),
+    );
+    if (wasm !== raw) report.stamps += 1;
+  }
+}
+
 function same(report, rel, what, expected, actual) {
   const a = JSON.stringify(expected);
   const b = JSON.stringify(actual);
@@ -508,6 +573,8 @@ function main() {
     spans: 0,
     diagnostics: 0,
     edits: 0,
+    stamps: 0,
+    quoted: 0,
     codes: new Set(),
     skipped: [],
     divergences: [],
@@ -552,6 +619,7 @@ function main() {
         wasm.items,
         critique,
       );
+      compareStamps(report, rel, cwd, text, wasm.items, critique);
       report.files += 1;
       report.items += wasm.items.length;
       fs.rmSync(cwd, { recursive: true, force: true });
@@ -560,7 +628,7 @@ function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   console.log(
-    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits compared`,
+    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits, ${report.stamps} stamped items (${report.quoted} left out: quoted syntax) compared`,
   );
   for (const s of report.skipped) console.log(`skipped: ${s}`);
   for (const d of report.divergences) console.log(`DIVERGENCE ${d}`);
@@ -568,10 +636,11 @@ function main() {
     if (
       report.files < MIN_FILES || report.items < MIN_ITEMS ||
       report.conversations < MIN_CONVERSATIONS ||
-      report.codes.size < MIN_DIAGNOSTIC_CODES || report.edits < MIN_EDITS
+      report.codes.size < MIN_DIAGNOSTIC_CODES || report.edits < MIN_EDITS ||
+      report.stamps < MIN_STAMPS
     ) {
       console.log(
-        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits)`,
+        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits, ${MIN_STAMPS} stamped items)`,
       );
       process.exitCode = 1;
     }
