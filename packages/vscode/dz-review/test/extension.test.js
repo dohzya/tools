@@ -3277,6 +3277,88 @@ test("D14: add timestamp stamps a bare @ marker as @%ts", async () => {
   );
 });
 
+// The text after "add timestamp" on `marked` (`|` at the cursor), with `%TS`
+// for the stamp written, or the message shown when nothing is stamped.
+async function stamped(marked) {
+  const harness = createHarness({ now: NOW });
+  harness.setTimestampFormat("compact");
+  const at = marked.indexOf("|");
+  const text = marked.slice(0, at) + marked.slice(at + 1);
+  const editor = harness.createEditor(text, positionAt(text, at));
+
+  await harness.api.addTimestampToCurrentReviewElement();
+
+  if (editor.document.text === text) {
+    return harness.informationMessages[0];
+  }
+  return editor.document.text.replaceAll(
+    `%${stampAt(harness, "compact")}`,
+    "%TS",
+  );
+}
+const NOT_STAMPABLE = "No timestampable review element at cursor.";
+
+test("add timestamp: the message the cursor of a conversation points at", async () => {
+  for (
+    const [marked, expected] of [
+      ["<!-- @agent q| @me a -->", "<!-- @agent%TS q @me a -->"],
+      ["<!-- @agent q |@me a -->", "<!-- @agent q @me%TS a -->"],
+      ["<!--\n@agent q\n|  @me a\n-->", "<!--\n@agent q\n  @me%TS a\n-->"],
+      // Outside the messages: nothing since step 8.
+      ["|<!-- @agent q @me a -->", NOT_STAMPABLE],
+      ["<!--| @agent q @me a -->", NOT_STAMPABLE],
+      ["<!-- see| @agent q @me a -->", NOT_STAMPABLE],
+      ["<!-- @agent q  | @me a -->", NOT_STAMPABLE],
+      ["<!--\n@agent q\n@me a\n--|>", NOT_STAMPABLE],
+      ["<!-- @agent q @me a -->|", NOT_STAMPABLE],
+    ]
+  ) {
+    assert.equal(await stamped(marked), expected, marked);
+  }
+});
+
+test("add timestamp: the blanks after the marker", async () => {
+  // The marker is rewritten up to the body, a blank after it.
+  for (
+    const [marked, expected] of [
+      ["<!-- @agent|\t  q -->", "<!-- @agent%TS q -->"],
+      ["<!-- @agent|\\\n  q -->", "<!-- @agent%TS q -->"],
+      ["<!--\n@me|\n-->", "<!--\n@me%TS \n-->"],
+    ]
+  ) {
+    assert.equal(await stamped(marked), expected, marked);
+  }
+});
+
+test("add timestamp: annotations the core does not list", async () => {
+  // Found by a regex: quoted in a conversation or in Markdown code.
+  for (
+    const [marked, expected] of [
+      [
+        "<!-- @agent%1VB66I0Y see {>> x| <<} -->",
+        "<!-- @agent%1VB66I0Y see {>>%TS| x <<} -->",
+      ],
+      ["`{++a|++}`", "`{++%TS|a++}`"],
+      ["{?? plain| ??}", NOT_STAMPABLE],
+    ]
+  ) {
+    assert.equal(await stamped(marked), expected, marked);
+  }
+});
+
+test("add timestamp: between two glued items", async () => {
+  for (
+    const [marked, expected] of [
+      ["{==a==}|<!-- @me b -->", "{==%TS|a==}<!-- @me b -->"],
+      ["{++a++}|{>>bcd<<}", "{++%TS|a++}{>>bcd<<}"],
+      ["{++abc++}|{>>d<<}", "{++abc++}{>>%TS|d<<}"],
+      ["<!-- @me b -->|{++a++}", "<!-- @me b -->{++%TS|a++}"],
+    ]
+  ) {
+    assert.equal(await stamped(marked), expected, marked);
+  }
+});
+
 // Step 9 moves note creation and wrapping to the core: what they write today.
 
 test("a new note goes at the end of the cursor's line, after a blank", async () => {
