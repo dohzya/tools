@@ -68,12 +68,6 @@ type ReviewPanelWebviewMessage =
     resolution: CriticMarkupResolution;
   };
 
-interface TimestampEdit {
-  start: number;
-  end: number;
-  text: string;
-}
-
 type ReviewMode = "edit" | "batch" | "live";
 type ReviewMessageTimestampMode = "configured" | "explicit" | "none";
 
@@ -103,14 +97,6 @@ let reviewMode: ReviewMode = "edit";
 let reviewModeStatusBarItem: vscode.StatusBarItem | undefined;
 let reviewPanelProvider: ReviewPanelProvider | undefined;
 
-const TIMESTAMPABLE_CRITICMARKUP_ANNOTATION_RE =
-  /\{\+\+[\s\S]*?\+\+\}|\{--[\s\S]*?--\}|\{==[\s\S]*?==\}|\{>>[\s\S]*?<<\}|\{~~[\s\S]*?~>[\s\S]*?~~\}/g;
-
-const TIMESTAMP_VALUE_PATTERN = String
-  .raw`[A-Za-z0-9]{8}|[\uac00-\ucbff]{4}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:?\d{2})`;
-const REVIEW_METADATA_PREFIX_RE = new RegExp(
-  String.raw`^%(${TIMESTAMP_VALUE_PATTERN})\|`,
-);
 const HTML_REVIEW_OPEN = "<!--";
 const HTML_REVIEW_CLOSE = "-->";
 const CRITICMARKUP_REVIEW_OPEN = "{??";
@@ -1517,27 +1503,23 @@ async function addTimestampToCurrentReviewElement(): Promise<void> {
     return;
   }
 
-  const text = editor.document.getText();
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const timestamp = getExplicitTimestampSuffix();
-  const edit = findCurrentTimestampEdit(text, offset, timestamp);
+  const result = requestEdit(editor.document.getText(), {
+    op: "stamp",
+    at: editor.document.offsetAt(editor.selection.active),
+    stamp: getStamp("explicit"),
+  });
+  if (result === undefined) {
+    return;
+  }
 
-  if (!edit) {
+  if (!result) {
     void vscode.window.showInformationMessage(
       "No timestampable review element at cursor.",
     );
     return;
   }
 
-  await editor.edit((builder) => {
-    builder.replace(
-      new vscode.Range(
-        editor.document.positionAt(edit.start),
-        editor.document.positionAt(edit.end),
-      ),
-      edit.text,
-    );
-  });
+  await applyEdit(editor, result, false);
 }
 
 async function convertTimestampsInActiveEditor(): Promise<void> {
@@ -1567,82 +1549,6 @@ async function convertTimestampsInActiveEditor(): Promise<void> {
       updated,
     );
   });
-}
-
-function findCurrentTimestampEdit(
-  text: string,
-  offset: number,
-  timestamp: string,
-): TimestampEdit | undefined {
-  const conversationEdit = findCurrentConversationTimestampEdit(
-    text,
-    offset,
-    timestamp,
-  );
-  if (conversationEdit) {
-    return conversationEdit;
-  }
-
-  return findCurrentAnnotationTimestampEdit(text, offset, timestamp);
-}
-
-function findCurrentConversationTimestampEdit(
-  text: string,
-  offset: number,
-  timestamp: string,
-): TimestampEdit | undefined {
-  const conversation = findCurrentConversation(text, offset);
-  if (!conversation) {
-    return undefined;
-  }
-
-  const relativeOffset = offset - conversation.start;
-  const line = conversation.lines
-    .find((candidate) =>
-      candidate.start <= relativeOffset && relativeOffset <= candidate.end
-    );
-  if (!line || line.timestamp) {
-    return undefined;
-  }
-
-  const start = conversation.start + getReviewLineMarkerStart(line);
-  const end = conversation.start + line.bodyStart;
-  return {
-    start,
-    end,
-    text: `${line.marker}${timestamp} `,
-  };
-}
-
-function findCurrentAnnotationTimestampEdit(
-  text: string,
-  offset: number,
-  timestamp: string,
-): TimestampEdit | undefined {
-  const annotation =
-    [...text.matchAll(TIMESTAMPABLE_CRITICMARKUP_ANNOTATION_RE)]
-      .map((match) => {
-        const raw = match[0];
-        const start = match.index ?? 0;
-        return { raw, start, end: start + raw.length };
-      })
-      .filter((candidate) =>
-        candidate.start <= offset && offset <= candidate.end
-      )
-      .sort((left, right) =>
-        (left.end - left.start) - (right.end - right.start)
-      )[0];
-
-  if (!annotation || annotation.raw.slice(3).match(REVIEW_METADATA_PREFIX_RE)) {
-    return undefined;
-  }
-
-  const insertionOffset = annotation.start + 3;
-  return {
-    start: insertionOffset,
-    end: insertionOffset,
-    text: `${timestamp}|`,
-  };
 }
 
 async function cancelCriticMarkupAnnotation(): Promise<void> {
@@ -2621,6 +2527,8 @@ function buildReviewMessage(
  * The instant to stamp now: `configured` follows `dzMdReview.timestampFormat`
  * (`none`: no stamp), `explicit` falls back to compact.
  */
+function getStamp(mode: "explicit"): critique.Stamp;
+function getStamp(mode: "configured"): critique.Stamp | null;
 function getStamp(
   mode: Exclude<ReviewMessageTimestampMode, "none">,
 ): critique.Stamp | null {

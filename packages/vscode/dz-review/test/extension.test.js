@@ -3260,8 +3260,8 @@ test("D10: an empty panel reply adds an empty @me message", async () => {
   assert.equal(editor.document.text, "<!--\n@agent q\n@me \n-->");
 });
 
-test("D14: add timestamp stamps a bare @ marker as @%ts", async () => {
-  // Step 11 writes `@me%ts`: a timestamped bare `@` is a check warning.
+test("D14: add timestamp stamps a bare @ marker as @me%ts", async () => {
+  // Before step 11, `@%ts`: a timestamped bare `@` is a check warning.
   const harness = createHarness({ now: NOW });
   harness.setTimestampFormat("compact");
   const editor = harness.createEditor("<!-- @agent q @ x -->", {
@@ -3273,7 +3273,7 @@ test("D14: add timestamp stamps a bare @ marker as @%ts", async () => {
 
   assert.equal(
     editor.document.text,
-    `<!-- @agent q @%${stampAt(harness, "compact")} x -->`,
+    `<!-- @agent q @me%${stampAt(harness, "compact")} x -->`,
   );
 });
 
@@ -3304,13 +3304,16 @@ test("add timestamp: the message the cursor of a conversation points at", async 
       ["<!-- @agent q| @me a -->", "<!-- @agent%TS q @me a -->"],
       ["<!-- @agent q |@me a -->", "<!-- @agent q @me%TS a -->"],
       ["<!--\n@agent q\n|  @me a\n-->", "<!--\n@agent q\n  @me%TS a\n-->"],
-      // Outside the messages: nothing since step 8.
-      ["|<!-- @agent q @me a -->", NOT_STAMPABLE],
-      ["<!--| @agent q @me a -->", NOT_STAMPABLE],
-      ["<!-- see| @agent q @me a -->", NOT_STAMPABLE],
-      ["<!-- @agent q  | @me a -->", NOT_STAMPABLE],
-      ["<!--\n@agent q\n@me a\n--|>", NOT_STAMPABLE],
-      ["<!-- @agent q @me a -->|", NOT_STAMPABLE],
+      // Before the first message, that one; elsewhere outside a message,
+      // the one before (nothing between steps 8 and 11).
+      ["|<!-- @agent q @me a -->", "<!-- @agent%TS q @me a -->"],
+      ["<!--| @agent q @me a -->", "<!-- @agent%TS q @me a -->"],
+      ["<!-- see| @agent q @me a -->", "<!-- see @agent%TS q @me a -->"],
+      ["<!-- @agent q  | @me a -->", "<!-- @agent%TS q   @me a -->"],
+      ["<!--\n@agent q\n@me a\n--|>", "<!--\n@agent q\n@me%TS a\n-->"],
+      ["<!-- @agent q @me a -->|", "<!-- @agent q @me%TS a -->"],
+      // The message pointed at has its timestamp: nothing.
+      ["<!-- @agent q @me%1VB66I0Y a| -->", NOT_STAMPABLE],
     ]
   ) {
     assert.equal(await stamped(marked), expected, marked);
@@ -3318,12 +3321,13 @@ test("add timestamp: the message the cursor of a conversation points at", async 
 });
 
 test("add timestamp: the blanks after the marker", async () => {
-  // The marker is rewritten up to the body, a blank after it.
+  // Kept (before step 11: the marker was rewritten up to the body, with one
+  // blank after it).
   for (
     const [marked, expected] of [
-      ["<!-- @agent|\t  q -->", "<!-- @agent%TS q -->"],
-      ["<!-- @agent|\\\n  q -->", "<!-- @agent%TS q -->"],
-      ["<!--\n@me|\n-->", "<!--\n@me%TS \n-->"],
+      ["<!-- @agent|\t  q -->", "<!-- @agent%TS\t  q -->"],
+      ["<!-- @agent|\\\n  q -->", "<!-- @agent%TS\\\n  q -->"],
+      ["<!--\n@me|\n-->", "<!--\n@me%TS\n-->"],
     ]
   ) {
     assert.equal(await stamped(marked), expected, marked);
@@ -3331,14 +3335,12 @@ test("add timestamp: the blanks after the marker", async () => {
 });
 
 test("add timestamp: annotations the core does not list", async () => {
-  // Found by a regex: quoted in a conversation or in Markdown code.
+  // Quoted in a conversation or in Markdown code: no item (before step 11,
+  // a regex found them).
   for (
     const [marked, expected] of [
-      [
-        "<!-- @agent%1VB66I0Y see {>> x| <<} -->",
-        "<!-- @agent%1VB66I0Y see {>>%TS| x <<} -->",
-      ],
-      ["`{++a|++}`", "`{++%TS|a++}`"],
+      ["<!-- @agent%1VB66I0Y see {>> x| <<} -->", NOT_STAMPABLE],
+      ["`{++a|++}`", NOT_STAMPABLE],
       ["{?? plain| ??}", NOT_STAMPABLE],
     ]
   ) {
@@ -3347,10 +3349,12 @@ test("add timestamp: annotations the core does not list", async () => {
 });
 
 test("add timestamp: between two glued items", async () => {
+  // The one starting at the cursor, as for apply and cancel (before step
+  // 11: an annotation before a conversation, else the shortest annotation).
   for (
     const [marked, expected] of [
-      ["{==a==}|<!-- @me b -->", "{==%TS|a==}<!-- @me b -->"],
-      ["{++a++}|{>>bcd<<}", "{++%TS|a++}{>>bcd<<}"],
+      ["{==a==}|<!-- @me b -->", "{==a==}<!-- @me%TS b -->"],
+      ["{++a++}|{>>bcd<<}", "{++a++}{>>%TS|bcd<<}"],
       ["{++abc++}|{>>d<<}", "{++abc++}{>>%TS|d<<}"],
       ["<!-- @me b -->|{++a++}", "<!-- @me b -->{++%TS|a++}"],
     ]
