@@ -1,0 +1,24 @@
+
+────────────────────────────────────────────────
+1/2 wip conversation LmWjho doc.md:3-3
+ 1 │ # Ok
+ 2 │ 
+>3 │ Filled. {?? @agent Shall I? @  ??}
+{??
+@agent Shall I?
+@
+??}
+Action [n]ext [d]elete [o]k [r]eply next-[f]ile [q]uit [?]: 
+────────────────────────────────────────────────
+2/2 resolved conversation Gfdwmi doc.md:8-11
+  6 │ 
+  7 │ - a
+> 8 │   <!--
+> 9 │   @agent Done.
+>10 │   @me ok
+>11 │ -->
+<!--
+@agent Done.
+@me ok
+-->
+Action [n]ext [d]elete [o]k [r]eply next-[f]ile [q]uit [?]: 

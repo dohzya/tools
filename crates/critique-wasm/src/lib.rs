@@ -766,6 +766,14 @@ enum EditRequest {
         marker: MarkerRequest,
         stamp: Option<StampRequest>,
     },
+    AddOk {
+        at: usize,
+        marker: MarkerRequest,
+        stamp: Option<StampRequest>,
+    },
+    RemoveOk {
+        at: usize,
+    },
 }
 
 /// Byte range of the UTF-16 selection `[start, end)`.
@@ -876,6 +884,12 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
             let stamp = stamp_value(stamp)?;
             actions::new_line(text, at, (marker.as_str(), stamp.as_deref()))
         }
+        EditRequest::AddOk { at, marker, stamp } => {
+            let at = byte_offset(text, at)?;
+            let stamp = stamp_value(stamp)?;
+            actions::add_ok(text, at, (marker.as_str(), stamp.as_deref()))
+        }
+        EditRequest::RemoveOk { at } => actions::remove_ok(text, byte_offset(text, at)?),
     };
     let Some(edit) = edit else {
         return Ok(None);
@@ -903,8 +917,9 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
 /// at, stamp }` (the message or annotation at `at`), `reply { at, body,
 /// marker, stamp }` (no cursor; `null` for a blank body), `humanLine { at,
 /// marker, stamp }` (a message to type, a trailing empty one reused: no
-/// edit, the cursor at its body) and `newLine { at, marker, stamp }` (`null`
-/// where the editor breaks the line itself), a stamp being
+/// edit, the cursor at its body), `newLine { at, marker, stamp }` (`null`
+/// where the editor breaks the line itself), `addOk { at, marker, stamp }`
+/// (no edit when resolved already) and `removeOk { at }`, a stamp being
 /// `{ unixSeconds, offsetMinutes, format }` or, except for `stamp`, `null`)
 /// on `text`, as JSON: `{ edits: [{ start, end, text }], cursor? }` with
 /// UTF-16 offsets (edits in document order, offsets of `text`; the cursor in
@@ -1958,6 +1973,36 @@ mod edit_tests {
         }
         let bad = serde_json::json!({ "op": "reply", "at": 3, "marker": "@", "stamp": null });
         assert!(request(text, bad)["error"].is_string());
+    }
+
+    #[test]
+    fn add_ok_and_remove_ok_resolve_and_reopen() {
+        let ok = |text: &str, at: usize| {
+            request(
+                text,
+                serde_json::json!({ "op": "addOk", "at": at, "marker": "@me", "stamp": null }),
+            )
+        };
+        let text = "😀 <!--\r\n@agent é\r\n-->";
+        assert_eq!(
+            applied(text, &ok(text, 3)),
+            "😀 <!--\r\n@agent é\r\n@me ok\r\n-->"
+        );
+        // D6: the empty message is filled, the cursor after it.
+        let text = "😀 {?? @agent é @  ??}";
+        let out = ok(text, 3);
+        assert_eq!(applied(text, &out), "😀 {?? @agent é @ ok ??}");
+        assert_eq!(
+            out["cursor"],
+            "😀 {?? @agent é @ ok ".encode_utf16().count()
+        );
+        // D5: resolved already, an edit without edits.
+        let text = "😀 {?? @agent é @me ok ??}";
+        assert_eq!(ok(text, 3)["edits"], serde_json::json!([]));
+        assert_eq!(ok("😀 x", 3), serde_json::Value::Null);
+        let remove = |text: &str| request(text, serde_json::json!({ "op": "removeOk", "at": 3 }));
+        assert_eq!(applied(text, &remove(text)), "😀 {?? @agent é ??}");
+        assert_eq!(remove("😀 {?? @agent é ??}"), serde_json::Value::Null);
     }
 
     #[test]

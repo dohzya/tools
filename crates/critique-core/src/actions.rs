@@ -68,7 +68,8 @@ pub fn replacement(raw: &str, action: &Action) -> String {
     let kind = scan::annotation_kind(raw);
     if kind == Some(Kind::Conversation) {
         return match action {
-            Action::ToggleOk => toggle_human_ok(raw),
+            Action::ToggleOk => toggle_ok(raw, 0, ("@me", None))
+                .map_or_else(|| raw.to_string(), |e| apply_edits(raw, &e.edits)),
             Action::Reply(body) => append_human_reply(raw, body),
             _ => String::new(),
         };
@@ -427,28 +428,94 @@ pub fn new_line(text: &str, at: usize, message: NewMessage) -> Option<Edit> {
         .then(|| append_to(text, &c, message, ""))
 }
 
-fn toggle_human_ok(raw: &str) -> String {
-    let lines = scan::review_lines(raw);
-    if scan::conversation_status(raw) == scan::Status::Resolved
-        && let Some(last) = lines.last()
-    {
-        return remove_trailing_human_ok(raw, last.marker_start);
+/// Resolves the conversation holding `at` with a human `ok`: a trailing
+/// empty human message is filled, its marker kept (D6), the cursor after
+/// it; otherwise `message` is appended with `ok` as [`reply`] does, no
+/// cursor. An already resolved conversation gives an edit without edits
+/// (D5), so that only `None` means no conversation.
+pub fn add_ok(text: &str, at: usize, message: NewMessage) -> Option<Edit> {
+    let c = layout::conversation_at(text, at)?;
+    if c.status == scan::Status::Resolved {
+        return Some(Edit {
+            edits: Vec::new(),
+            cursor: None,
+        });
     }
-    append_human_reply(raw, "ok")
+    let empty = c
+        .messages
+        .last()
+        .filter(|m| m.role != Marker::Agent && m.spans.body.start == m.spans.body.end);
+    if let Some(m) = empty {
+        let gap = m.spans.gap;
+        // The blanks up to a closer on the same line are replaced: keep one.
+        let tail = if gap.end == c.close.start { " " } else { "" };
+        let fill = format!(" ok{tail}");
+        return Some(Edit {
+            cursor: Some(gap.start + fill.len()),
+            edits: vec![TextEdit {
+                start: gap.start,
+                end: gap.end,
+                text: fill,
+            }],
+        });
+    }
+    Some(Edit {
+        cursor: None,
+        ..append_to(text, &c, message, "ok")
+    })
 }
 
-fn remove_trailing_human_ok(raw: &str, marker_start: usize) -> String {
-    let close = scan::conversation_close_start(raw);
-    if scan::is_inline(raw) {
-        let remove_start =
-            if marker_start > 0 && matches!(raw.as_bytes()[marker_start - 1], b' ' | b'\t') {
-                marker_start - 1
-            } else {
-                marker_start
-            };
-        return format!("{} {}", &raw[..remove_start], &raw[close..]);
+/// Removes the `ok` resolving the conversation holding `at`: its whole
+/// line when it is alone on it, else from the blanks before its marker (a
+/// blank is kept before a closer glued to it). `None` when the conversation
+/// is not resolved, or away from one.
+pub fn remove_ok(text: &str, at: usize) -> Option<Edit> {
+    let c = layout::conversation_at(text, at)?;
+    if c.status != scan::Status::Resolved {
+        return None;
     }
-    format!("{}{}", &raw[..marker_start], &raw[close..])
+    let s = c.messages.last()?.spans;
+    let b = text.as_bytes();
+    let mut end = s.body.end;
+    while end < c.close.start && matches!(b[end], b' ' | b'\t') {
+        end += 1;
+    }
+    let eol = match (b.get(end), b.get(end + 1)) {
+        (Some(b'\r'), Some(b'\n')) => 2,
+        (Some(b'\n' | b'\r'), _) => 1,
+        _ => 0,
+    };
+    let own_line = line_start_before(text, s.marker.start) == s.indent.start;
+    let (start, end) = if own_line && eol > 0 && end < c.close.start {
+        (s.indent.start, end + eol)
+    } else {
+        let mut start = s.marker.start;
+        while start > c.open.end && scan::is_ws(b[start - 1]) {
+            start -= 1;
+            // A continuation is a blank: left alone, its backslash would
+            // read as text.
+            let line_end = start - usize::from(b[start] == b'\n' && b[start - 1] == b'\r');
+            if line_end > c.open.end && scan::continuation_at(text, line_end - 1).is_some() {
+                start = line_end - 1;
+            }
+        }
+        let glued = s.body.end == c.close.start && start < s.marker.start;
+        (start + usize::from(glued), s.body.end)
+    };
+    Some(Edit {
+        edits: vec![TextEdit {
+            start,
+            end,
+            text: String::new(),
+        }],
+        cursor: None,
+    })
+}
+
+/// [`remove_ok`] on a resolved conversation, else [`add_ok`] (the CLI
+/// `review` key `o`).
+pub fn toggle_ok(text: &str, at: usize, message: NewMessage) -> Option<Edit> {
+    remove_ok(text, at).or_else(|| add_ok(text, at, message))
 }
 
 /// Removes `[start, end)` and the whitespace that would be left behind.
@@ -536,6 +603,101 @@ mod tests {
         assert_eq!(
             append_agent_reply("{?? @me q ??}", "a", "2026-01-01T00:00:00+00:00"),
             "{?? @me q @agent%2026-01-01T00:00:00+00:00 a ??}"
+        );
+    }
+
+    /// `|` marks the cursor of `marked`, which is also `at`.
+    fn at_cursor(marked: &str, f: impl Fn(&str, usize) -> Option<Edit>) -> Option<String> {
+        let at = marked.find('|').unwrap();
+        let text = marked.replace('|', "");
+        f(&text, at).map(|e| edited(&text, &e))
+    }
+
+    #[test]
+    fn add_ok_resolves_the_conversation() {
+        let ok = |marked: &str, m: NewMessage| at_cursor(marked, |t, at| add_ok(t, at, m));
+        let me = ("@me", Some("T"));
+        // Appended as a reply is (D4: a block spanning lines gets a line).
+        assert_eq!(
+            ok("<!-- @agent| q -->", me).as_deref(),
+            Some("<!-- @agent q @me%T ok -->")
+        );
+        assert_eq!(
+            ok("<!-- @agent q\n@me a| -->", ("@", None)).as_deref(),
+            Some("<!-- @agent q\n@me a\n@ ok\n-->")
+        );
+        assert_eq!(
+            ok("- a\n  <!--\n  @agent| q\n  -->", me).as_deref(),
+            Some("- a\n  <!--\n  @agent q\n  @me%T ok\n  -->")
+        );
+        // D6: a trailing empty human message is filled, its marker kept.
+        for (marked, expected) in [
+            ("{?? @agent x @|  ??}", "{?? @agent x @ ok |??}"),
+            (
+                "<!--\n@agent x\n@me%1VB66I0Y|\n-->",
+                "<!--\n@agent x\n@me%1VB66I0Y ok|\n-->",
+            ),
+            ("<!-- @agent x @me|-->", "<!-- @agent x @me ok |-->"),
+            ("<!-- @agent q\n@me| -->", "<!-- @agent q\n@me ok |-->"),
+        ] {
+            assert_eq!(ok(marked, me).as_deref(), Some(expected), "{marked:?}");
+        }
+        // D5: already resolved, nothing to do; no conversation, no edit.
+        let done = add_ok("<!-- @agent q @me OK -->", 2, me).unwrap();
+        assert_eq!(done.edits, []);
+        assert_eq!(add_ok("x {++a++}", 2, me), None);
+    }
+
+    #[test]
+    fn remove_ok_removes_the_resolving_ok() {
+        let rm = |text: &str| {
+            let at = text.find("<!--").or_else(|| text.find("{??")).unwrap_or(0);
+            remove_ok(text, at).map(|e| apply_edits(text, &e.edits))
+        };
+        for e in ["\n", "\r\n"] {
+            for (marked, expected) in [
+                // Alone on its line: the whole line goes.
+                ("<!--|@agent q|@me ok|-->", "<!--|@agent q|-->"),
+                (
+                    "- a|  <!--|  @agent q|  @me%1VB66I0Y ok  |-->",
+                    "- a|  <!--|  @agent q|-->",
+                ),
+                // Sharing a line: from the blanks before it.
+                ("<!-- @agent q @me ok -->", "<!-- @agent q -->"),
+                ("<!--|@agent q|@me ok -->", "<!--|@agent q -->"),
+                ("{?? @agent q @ ok??}", "{?? @agent q ??}"),
+                // A continuation before it goes too: its backslash would be text.
+                ("<!-- @agent q \\|  @me ok -->", "<!-- @agent q -->"),
+            ] {
+                let (text, expected) = (marked.replace('|', e), expected.replace('|', e));
+                assert_eq!(rm(&text).as_deref(), Some(expected.as_str()), "{text:?}");
+            }
+        }
+        for text in ["<!-- @agent q @me ok then -->", "<!-- @agent ok -->", "x"] {
+            assert_eq!(rm(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn toggle_ok_adds_or_removes() {
+        let toggle =
+            |text: &str| toggle_ok(text, 0, ("@me", None)).map(|e| apply_edits(text, &e.edits));
+        assert_eq!(
+            toggle("<!-- @agent q -->").as_deref(),
+            Some("<!-- @agent q @me ok -->")
+        );
+        assert_eq!(
+            toggle("<!-- @agent q @me ok -->").as_deref(),
+            Some("<!-- @agent q -->")
+        );
+        assert_eq!(
+            toggle("<!-- @agent q @ -->").as_deref(),
+            Some("<!-- @agent q @ ok -->")
+        );
+        // The CLI `review` key `o`.
+        assert_eq!(
+            replacement("{?? @agent q @me  ??}", &Action::ToggleOk),
+            "{?? @agent q @me ok ??}"
         );
     }
 

@@ -1,0 +1,16 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-ok",
+  "args": [
+    "review",
+    "doc.md"
+  ],
+  "files": [
+    "doc.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/reference-map.json"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (plan step 13, D5/D6, 2026-12-15): the review key o is the core toggle_ok. On a conversation ending with an empty human message it fills that message (@  becomes @ ok, its marker kept) instead of appending @me ok; on a resolved one it removes the ok line whole (the closer keeps its own indent; before, the closer took the indent of the removed ok line)."
+}
