@@ -2,7 +2,9 @@
 // Compares what the extension gets from critique-wasm (the bundled
 // out/extension.js) with what the `critique` CLI prints, over a corpus of
 // Markdown files: review items (ids, short ids, kind, state, lines,
-// messages), the reference map, references, timestamp conversion, and the
+// messages), the reference map, references (targets, their resolved file and
+// excerpt, also from a Git subfolder, and limited snapshots), timestamp
+// conversion, and the
 // layout (items and conversations: kind, state, lines), the decorations
 // (the layout regrouped), the diagnostics (`check --json`) and the edits:
 // `editText` resolve and reply against `critique review` driven on stdin,
@@ -51,6 +53,8 @@ const REPLY_BODIES = ["Thanks", "x --> y ??} z C:\\"];
 const MIN_OKS = 150;
 // CLI `review` deletions compared with `editText` (per conversation).
 const MIN_DELETES = 100;
+// Ref targets resolved from the Git fixture (see compareRefResolution).
+const MIN_RESOLVED = 40;
 
 // The repo's Markdown has almost no CR-only, CRLF or astral text around
 // items: the cases where the wasm facade converts offsets and lines.
@@ -130,7 +134,7 @@ function markdownFiles(entry) {
     .flatMap((name) => markdownFiles(path.join(entry, name)));
 }
 
-function run(cwd, args, input) {
+function run(cwd, args, input, ceiling = path.dirname(cwd)) {
   const result = childProcess.spawnSync(BIN, args, {
     cwd,
     input,
@@ -141,7 +145,7 @@ function run(cwd, args, input) {
       CRITIQUE_COMPAT_DZ_REVIEW: "",
       CRITIQUE_STATE_DIR: "",
       CRITIQUE_IGNORE_FILE: "",
-      GIT_CEILING_DIRECTORIES: path.dirname(cwd),
+      GIT_CEILING_DIRECTORIES: ceiling,
       TZ: "UTC",
       NO_COLOR: "1",
       CRITIQUE_NOW: String(NOW),
@@ -362,6 +366,138 @@ function compareRefs(report, rel, cwd, file, text, critique) {
   }));
   same(report, rel, "references", cli, wasm);
   report.refs += wasm.length;
+}
+
+// The Git root the extension passes (`git rev-parse` from the workspace),
+// under the same ceiling as the CLI run.
+function gitRoot(cwd, ceiling) {
+  const result = childProcess.spawnSync(
+    "git",
+    ["rev-parse", "--show-toplevel"],
+    {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: ceiling },
+    },
+  );
+  const root = result.status === 0 ? result.stdout.trim() : "";
+  return root.length > 0 ? root : undefined;
+}
+
+// `<doc>` in `sub/` of a tree whose targets differ by folder (a bare path
+// must find the root's x.md in Git and sub/x.md outside), with CRLF,
+// lone-CR and missing targets and ranges past the end.
+const REF_TREE = {
+  "x.md": Array.from({ length: 14 }, (_, i) => `root ${i + 1}`).join("\n") +
+    "\n",
+  "sub/x.md": "sub 1\nsub 2\nsub 3\n",
+  "sub/crlf.md": "a\r\nb\r\nc\r\n",
+  "sub/cr.md": "a\rb\rc\n",
+  "sub/doc.md": [
+    "<!-- ref: x.md:1-12; ./x.md:2; ../x.md:3-4; sub/../x.md:1 -->",
+    "<!-- ref: ./crlf.md:1-3; ./cr.md:1-2; crlf.md:2; x.md:13-40 -->",
+    "<!-- ref: missing.md:1; C:/x.md:1; ./doc.md:1; !rvw_x -->",
+    "<!-- ref: <ABS>/x.md:2-3; ../sub/./cr.md:2 -->",
+    "",
+  ].join("\n"),
+};
+
+// `ref list` and `ref snapshots` against the wasm resolution and excerpts,
+// in a Git repo (run from the root and from sub/) and outside Git.
+function compareRefResolution(report, tmp, critique) {
+  for (const git of [true, false]) {
+    const base = fs.mkdtempSync(path.join(tmp, git ? "git-" : "plain-"));
+    for (const [name, content] of Object.entries(REF_TREE)) {
+      fs.mkdirSync(path.dirname(path.join(base, name)), { recursive: true });
+      fs.writeFileSync(path.join(base, name), content.replace("<ABS>", base));
+    }
+    if (git) {
+      childProcess.spawnSync("git", ["init", "--quiet"], { cwd: base });
+    }
+    // A failed `git init` would leave both sides without a root, agreeing.
+    if (gitRoot(base, tmp) !== (git ? fs.realpathSync(base) : undefined)) {
+      report.divergences.push(`ref tree: Git root of ${base} not as set up`);
+    }
+    for (
+      const [cwd, file] of [[base, "sub/doc.md"], [
+        path.join(base, "sub"),
+        "doc.md",
+      ]]
+    ) {
+      const rel = `ref tree (${git ? "Git" : "no Git"}, ${file})`;
+      const root = gitRoot(cwd, tmp);
+      const source = path.join(cwd, file);
+      const list = run(
+        cwd,
+        ["ref", "list", file, "--json", "--no-pager"],
+        undefined,
+        tmp,
+      );
+      if (list.status !== 0) {
+        report.divergences.push(`${rel}: ref list exited ${list.status}`);
+        continue;
+      }
+      for (const r of JSON.parse(list.stdout).refs) {
+        const targetFile = critique.referenceTargetFile(
+          cwd,
+          source,
+          r.target.path,
+          root,
+        );
+        same(
+          report,
+          rel,
+          `targetFile of ${r.target.raw}`,
+          r.targetFile,
+          targetFile,
+        );
+        const excerpt = r.target.lineRange && fs.existsSync(targetFile)
+          ? critique.referenceExcerpt(
+            fs.readFileSync(targetFile, "utf8"),
+            r.target.lineRange,
+            0,
+          ).join("\n")
+          : undefined;
+        same(report, rel, `excerpt of ${r.target.raw}`, r.excerpt, excerpt);
+        report.resolved += 1;
+      }
+      for (const max of [0, 1, 2, 10]) {
+        const out = run(
+          cwd,
+          ["ref", "snapshots", file, "--json", "--snapshot-lines", String(max)],
+          undefined,
+          tmp,
+        );
+        if (out.status !== 0) {
+          report.divergences.push(`${rel}: ref snapshots exited ${out.status}`);
+          continue;
+        }
+        for (const item of JSON.parse(out.stdout).snapshots) {
+          const range = item.target.lineRange;
+          const targetFile = critique.referenceTargetFile(
+            cwd,
+            source,
+            item.target.path,
+            root,
+          );
+          if (!range || !fs.existsSync(targetFile)) continue;
+          const lines = critique.referenceExcerpt(
+            fs.readFileSync(targetFile, "utf8"),
+            range,
+            max,
+          );
+          same(
+            report,
+            rel,
+            `snapshot of ${item.target.raw} (${max} lines)`,
+            item.snapshot,
+            `{&&${item.label}\n${lines.join("\n")}\n${item.label}&&}`,
+          );
+          report.snapshots += 1;
+        }
+      }
+    }
+  }
 }
 
 // The CLI `timestamp` also stamps untimestamped items, which the wasm
@@ -732,6 +868,8 @@ function main() {
     replies: 0,
     oks: 0,
     deletes: 0,
+    resolved: 0,
+    snapshots: 0,
     quoted: 0,
     codes: new Set(),
     skipped: [],
@@ -739,6 +877,7 @@ function main() {
   };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "critique-parity-"));
   try {
+    compareRefResolution(report, tmp, critique);
     for (const { rel, read } of sources) {
       let text;
       try {
@@ -807,7 +946,7 @@ function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   console.log(
-    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits, ${report.stamps} stamped items (${report.quoted} left out: quoted syntax), ${report.replies} review replies, ${report.oks} ok toggles, ${report.deletes} deletions compared`,
+    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits, ${report.stamps} stamped items (${report.quoted} left out: quoted syntax), ${report.replies} review replies, ${report.oks} ok toggles, ${report.deletes} deletions, ${report.resolved} resolved ref targets, ${report.snapshots} ref snapshots compared`,
   );
   for (const s of report.skipped) console.log(`skipped: ${s}`);
   for (const d of report.divergences) console.log(`DIVERGENCE ${d}`);
@@ -817,10 +956,11 @@ function main() {
       report.conversations < MIN_CONVERSATIONS ||
       report.codes.size < MIN_DIAGNOSTIC_CODES || report.edits < MIN_EDITS ||
       report.stamps < MIN_STAMPS || report.replies < MIN_REPLIES ||
-      report.oks < MIN_OKS || report.deletes < MIN_DELETES
+      report.oks < MIN_OKS || report.deletes < MIN_DELETES ||
+      report.resolved < MIN_RESOLVED
     ) {
       console.log(
-        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits, ${MIN_STAMPS} stamped items, ${MIN_REPLIES} review replies, ${MIN_OKS} ok toggles, ${MIN_DELETES} deletions)`,
+        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits, ${MIN_STAMPS} stamped items, ${MIN_REPLIES} review replies, ${MIN_OKS} ok toggles, ${MIN_DELETES} deletions, ${MIN_RESOLVED} resolved ref targets)`,
       );
       process.exitCode = 1;
     }
