@@ -518,6 +518,60 @@ test("critique wasm editText toggles the shape of a conversation", () => {
   assert.equal(critique.editText("x", { op: "toggleShape", at: 0 }), null);
 });
 
+test("critique wasm editText writes replies and messages to type", () => {
+  const critique = loadCritique();
+  const text = "😀 <!-- @agent q -->";
+  const reply = critique.editText(text, {
+    op: "reply",
+    at: 3,
+    body: "a --> b",
+    marker: "@me",
+    stamp: null,
+  });
+  assert.deepEqual(Array.from(reply.edits, (e) => ({ ...e })), [
+    { start: 17, end: 17, text: "@me a --\\> b " },
+  ]);
+  assert.equal(reply.cursor, undefined);
+  assert.equal(
+    critique.editText(text, {
+      op: "reply",
+      at: 3,
+      body: " ",
+      marker: "@me",
+      stamp: null,
+    }),
+    null,
+  );
+
+  const line = critique.editText(text, {
+    op: "humanLine",
+    at: 3,
+    marker: "@",
+    stamp: null,
+  });
+  assert.equal(line.edits[0].text, "@  ");
+  assert.equal(line.cursor, "😀 <!-- @agent q @ ".length);
+
+  const multiline = "😀 <!--\n@agent q\n-->";
+  const enter = critique.editText(multiline, {
+    op: "newLine",
+    at: multiline.length,
+    marker: "@me",
+    stamp: null,
+  });
+  assert.equal(enter.edits[0].text, "@me \n");
+  assert.equal(enter.cursor, "😀 <!--\n@agent q\n@me ".length);
+  assert.equal(
+    critique.editText(multiline, {
+      op: "newLine",
+      at: 0,
+      marker: "@me",
+      stamp: null,
+    }),
+    null,
+  );
+});
+
 test("critique wasm editText stamps the element at the cursor", () => {
   const critique = loadCritique();
   const stamp = { unixSeconds: 1767259800, offsetMinutes: 60, format: "iso" };

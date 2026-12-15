@@ -765,13 +765,21 @@ async function replyToReviewPanelConversation(
     return;
   }
 
-  const insertion = buildHumanCommentInsertion(conversation, body);
-  const insertOffset = conversation.start + insertion.offset;
-  const insertPosition = editor.document.positionAt(insertOffset);
-
-  await editor.edit((edit) => {
-    edit.insert(insertPosition, insertion.text);
+  const result = requestEdit(editor.document.getText(), {
+    op: "reply",
+    at: conversation.start,
+    body,
+    marker: "@me",
+    stamp: getStamp("configured"),
   });
+  if (
+    result &&
+    result.edits.every((edit) =>
+      conversation.start <= edit.start && edit.end <= conversation.end
+    )
+  ) {
+    await applyEdit(editor, result, false);
+  }
 }
 
 async function markReviewPanelConversationOk(
@@ -1280,39 +1288,12 @@ async function approveAgentMessage(): Promise<void> {
     return;
   }
 
-  const trailingEmptyReply = quickReply
-    ? getTrailingQuickHumanReply(conversation)
-    : getTrailingEmptyHumanReply(conversation);
-  if (trailingEmptyReply) {
-    const position = editor.document.positionAt(
-      conversation.start + trailingEmptyReply.bodyStart,
-    );
-    editor.selection = new vscode.Selection(position, position);
-    if (leaveBatchAfterFreeText) {
-      await setReviewMode("edit");
-    }
-    return;
-  }
-
-  if (isInlineConversation(conversation.raw)) {
-    if (quickReply) {
-      await appendInlineQuickHumanReply(editor, conversation);
-    } else {
-      await appendInlineHumanReply(editor, conversation, {
-        timestamp: "explicit",
-      });
-    }
-    if (leaveBatchAfterFreeText) {
-      await setReviewMode("edit");
-    }
-    return;
-  }
-
-  if (quickReply) {
-    await insertQuickHumanComment();
-  } else {
-    await insertHumanComment("", { timestamp: "explicit" });
-  }
+  await runEdit(editor, {
+    op: "humanLine",
+    at: offset,
+    marker: quickReply ? "@" : "@me",
+    stamp: quickReply ? null : getStamp("explicit"),
+  });
   if (leaveBatchAfterFreeText) {
     await setReviewMode("edit");
   }
@@ -1403,35 +1384,17 @@ async function addHumanComment(): Promise<void> {
     return;
   }
 
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(
-    editor.document.getText(),
-    offset,
-  );
-
-  if (conversation && isInlineConversation(conversation.raw)) {
-    await runEdit(editor, {
-      op: "expand",
-      at: offset,
-      marker: "@me",
-      stamp: getStamp("configured"),
-    });
-    return;
-  }
-
-  if (
-    !conversation ||
-    !isAtConversationReplyTarget(
-      editor.document,
-      conversation,
-      editor.selection.active,
-    )
-  ) {
+  const result = requestEdit(editor.document.getText(), {
+    op: "newLine",
+    at: editor.document.offsetAt(editor.selection.active),
+    marker: "@me",
+    stamp: getStamp("configured"),
+  });
+  if (result === null) {
     await vscode.commands.executeCommand("editor.action.insertLineAfter");
-    return;
+  } else if (result) {
+    await applyEdit(editor, result, true);
   }
-
-  await insertHumanComment("");
 }
 
 async function createCompactReviewNote(): Promise<void> {
@@ -1615,11 +1578,13 @@ async function applyEdit(
       document.positionAt(edit.end),
     )
   );
-  await editor.edit((builder) => {
-    result.edits.forEach((edit, index) => {
-      builder.replace(ranges[index], edit.text);
+  if (ranges.length > 0) {
+    await editor.edit((builder) => {
+      result.edits.forEach((edit, index) => {
+        builder.replace(ranges[index], edit.text);
+      });
     });
-  });
+  }
 
   if (moveCursor && result.cursor !== undefined) {
     const cursor = editor.document.positionAt(result.cursor);
@@ -1695,36 +1660,6 @@ async function insertHumanComment(
     );
     editor.selection = new vscode.Selection(position, position);
   }
-}
-
-async function insertQuickHumanComment(): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor) {
-    return;
-  }
-
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(
-    editor.document.getText(),
-    offset,
-  );
-
-  if (!conversation) {
-    return;
-  }
-
-  const insertion = buildQuickHumanCommentInsertion(conversation);
-  const insertOffset = conversation.start + insertion.offset;
-  const insertPosition = editor.document.positionAt(insertOffset);
-
-  await editor.edit((edit) => {
-    edit.insert(insertPosition, insertion.text);
-  });
-
-  const position = editor.document.positionAt(
-    insertOffset + insertion.cursorOffset,
-  );
-  editor.selection = new vscode.Selection(position, position);
 }
 
 async function deleteConversation(): Promise<void> {
@@ -1868,35 +1803,6 @@ function buildHumanCommentInsertion(
   };
 }
 
-function buildQuickHumanCommentInsertion(
-  conversation: Conversation,
-): { offset: number; text: string; cursorOffset: number } {
-  const closeMarker = getConversationCloseMarker(conversation.raw);
-  const closeIndex = conversation.raw.lastIndexOf(closeMarker);
-  const beforeClose = conversation.raw.slice(0, closeIndex);
-  const indent = lastReviewLine(conversation)?.indent ?? "";
-  const closeLineStart = beforeClose.lastIndexOf("\n") + 1;
-  const beforeCloseLine = conversation.raw.slice(closeLineStart, closeIndex);
-  const message = buildReviewMessage("@", "", { timestamp: "none" });
-  const line = `${indent}${message.text}\n`;
-  const cursorInLine = indent.length + message.cursorOffset;
-
-  if (/^[ \t]*$/.test(beforeCloseLine)) {
-    return {
-      offset: closeLineStart,
-      text: line,
-      cursorOffset: cursorInLine,
-    };
-  }
-
-  const prefix = beforeClose.endsWith("\n") ? "" : "\n";
-  return {
-    offset: closeIndex,
-    text: `${prefix}${line}`,
-    cursorOffset: prefix.length + cursorInLine,
-  };
-}
-
 async function appendInlineHumanOk(
   editor: vscode.TextEditor,
   conversation: Conversation,
@@ -1959,27 +1865,6 @@ async function fillTrailingEmptyHumanReply(
   });
 
   const cursor = editor.document.positionAt(cursorOffset);
-  editor.selection = new vscode.Selection(cursor, cursor);
-}
-
-async function appendInlineQuickHumanReply(
-  editor: vscode.TextEditor,
-  conversation: Conversation,
-): Promise<void> {
-  const closeStart = getConversationCloseStart(conversation.raw);
-  const beforeClose = conversation.raw.slice(0, closeStart);
-  const prefix = /[ \t\r\n]$/.test(beforeClose) ? "" : " ";
-  const insertOffset = conversation.start + closeStart;
-  const message = buildReviewMessage("@", "", { timestamp: "none" });
-  const insertion = `${prefix}${message.text} `;
-
-  await editor.edit((edit) => {
-    edit.insert(editor.document.positionAt(insertOffset), insertion);
-  });
-
-  const cursor = editor.document.positionAt(
-    insertOffset + prefix.length + message.cursorOffset,
-  );
   editor.selection = new vscode.Selection(cursor, cursor);
 }
 
@@ -2369,44 +2254,6 @@ function findCurrentConversation(
   };
 }
 
-function isAtConversationReplyTarget(
-  document: vscode.TextDocument,
-  conversation: Conversation,
-  position: vscode.Position,
-): boolean {
-  const closeStart = getConversationCloseStart(conversation.raw);
-  if (closeStart < 0) {
-    return false;
-  }
-
-  const closeLine = document.positionAt(conversation.start + closeStart).line;
-  if (position.line === closeLine) {
-    return true;
-  }
-
-  const lastLine = lastReviewLine(conversation);
-  if (!lastLine) {
-    return false;
-  }
-
-  const lastReviewLineNumber =
-    document.positionAt(conversation.start + lastLine.start).line;
-  if (position.line === lastReviewLineNumber) {
-    return true;
-  }
-
-  const lastContentLineStart = getLastNonBlankContentLineStart(
-    conversation.raw,
-  );
-  if (lastContentLineStart === undefined) {
-    return false;
-  }
-
-  const lastContentLineNumber =
-    document.positionAt(conversation.start + lastContentLineStart).line;
-  return position.line === lastContentLineNumber;
-}
-
 function trimTrailingBlankLine(text: string, offset: number): number {
   const trailingBlankLine = text.slice(offset).match(/^(?:[ \t]*\r?\n){1,2}/);
   return trailingBlankLine ? offset + trailingBlankLine[0].length : offset;
@@ -2422,24 +2269,6 @@ function getConversationCloseStart(raw: string): number {
 
 function getReviewLineMarkerStart(line: ReviewLine): number {
   return line.start + line.indent.length;
-}
-
-function getLastNonBlankContentLineStart(raw: string): number | undefined {
-  const closeStart = getConversationCloseStart(raw);
-  if (closeStart < 0) {
-    return undefined;
-  }
-
-  let end = closeStart;
-  while (end > 0 && /[ \t\r\n]/.test(raw[end - 1])) {
-    end -= 1;
-  }
-
-  if (end <= getConversationMarkers(raw).open.length) {
-    return undefined;
-  }
-
-  return raw.lastIndexOf("\n", end - 1) + 1;
 }
 
 function getTrailingHumanOkRemoval(
@@ -2473,15 +2302,6 @@ function getTrailingHumanOkRemoval(
   }
 
   return { start, end };
-}
-
-function getTrailingQuickHumanReply(
-  conversation: Conversation,
-): ReviewLine | undefined {
-  const lastLine = lastReviewLine(conversation);
-  return lastLine?.marker === "@" && lastLine.body.trim() === ""
-    ? lastLine
-    : undefined;
 }
 
 function getTrailingEmptyHumanReply(

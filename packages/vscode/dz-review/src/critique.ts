@@ -414,8 +414,15 @@ export type EditRequest =
   }
   | { readonly op: "toggleShape"; readonly at: number }
   | {
-    readonly op: "expand";
+    readonly op: "expand" | "humanLine" | "newLine";
     readonly at: number;
+    readonly marker: Note["marker"];
+    readonly stamp: Stamp | null;
+  }
+  | {
+    readonly op: "reply";
+    readonly at: number;
+    readonly body: string;
     readonly marker: Note["marker"];
     readonly stamp: Stamp | null;
   }

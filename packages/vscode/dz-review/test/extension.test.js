@@ -1004,12 +1004,11 @@ test("review panel webview can reply to a conversation", async () => {
   assert.match(view.webview.html, /Handled conversation/);
 });
 
-test("D3: a panel reply does not take the blank after the opener as indent", async () => {
-  // The core reads no indent before a marker on the opener's line (step 8).
-  // Step 12 appends to an inline block inline: `<!-- @agent q @me yes -->`.
+test("D3: a panel reply to an inline block stays inline", async () => {
+  // Before step 12 the panel split it: `<!-- @agent q \n@me yes\n-->`.
   for (
     const [text, expected] of [
-      ["<!-- @agent q -->", "<!-- @agent q \n@me yes\n-->"],
+      ["<!-- @agent q -->", "<!-- @agent q @me yes -->"],
       ["<!-- @agent q\n-->", "<!-- @agent q\n@me yes\n-->"],
     ]
   ) {
@@ -3041,9 +3040,9 @@ test("D7: the panel delete eats up to two line breaks after the block", async ()
   }
 });
 
-test("D2: a panel reply takes the indent of the last message line", async () => {
-  // Step 12: the close line's indent when the last marker is not alone on
-  // its line (the second case then gets `  @me yes`).
+test("D2: a reply line indents like the last message alone on its line", async () => {
+  // Else like the close line (step 12; before, the second case and
+  // cmd+enter wrote the reply unindented).
   for (
     const [text, expected] of [
       [
@@ -3052,7 +3051,7 @@ test("D2: a panel reply takes the indent of the last message line", async () => 
       ],
       [
         "- a <!-- @agent q\n  -->",
-        "- a <!-- @agent q\n@me yes\n  -->",
+        "- a <!-- @agent q\n  @me yes\n  -->",
       ],
     ]
   ) {
@@ -3074,7 +3073,7 @@ test("D2: a panel reply takes the indent of the last message line", async () => 
   await harness.api.addHumanComment();
   assert.equal(
     editor.document.text,
-    "- a\n  <!--\n  see @agent q\n@me \n  -->",
+    "- a\n  <!--\n  see @agent q\n  @me \n  -->",
   );
 });
 
@@ -3172,9 +3171,10 @@ test("expanding drops a continuation right after a marker", async () => {
   assert.equal(editor.document.text, "<!--\n@agent q\n@me body\n-->");
 });
 
-test("D4: a block whose opener is followed by a message is inline for ok and replies", async () => {
-  // The core calls a block spanning lines multiline (step 13 for ok, 12 for
-  // replies): the `ok` would get its own line.
+test("D4: a block spanning lines gets a reply line, still inline for ok", async () => {
+  // The core calls a block spanning lines multiline. Replies since step 12
+  // (before: `<!-- @agent q\n@me a @  -->`); the `ok` gets its own line at
+  // step 13.
   const text = "<!-- @agent q\n@me a -->";
   const panel = createHarness();
   const panelEditor = panel.createEditor(text, { line: 0, character: 0 });
@@ -3191,12 +3191,13 @@ test("D4: a block whose opener is followed by a message is inline for ok and rep
   const replyEditor = reply.createEditor(text, { line: 1, character: 2 });
   await reply.api.enterLiveMode();
   await reply.api.approveAgentMessage();
-  assert.equal(replyEditor.document.text, "<!-- @agent q\n@me a @  -->");
-  assert.deepEqual(replyEditor.selection.active, { line: 1, character: 8 });
+  assert.equal(replyEditor.document.text, "<!-- @agent q\n@me a\n@ \n-->");
+  assert.deepEqual(replyEditor.selection.active, { line: 2, character: 2 });
 });
 
-test("D8: a panel reply is written as typed, delimiters included", async () => {
-  // Step 12 escapes it (`x --\> y`), as `agent respond` does.
+test("D8: a panel reply escapes the delimiters of its block", async () => {
+  // As `agent respond` does; before step 12 it was written raw, `x --> y`
+  // closing the block early.
   const harness = createHarness();
   const editor = harness.createEditor("<!--\n@agent q\n-->", {
     line: 0,
@@ -3205,7 +3206,7 @@ test("D8: a panel reply is written as typed, delimiters included", async () => {
 
   await panelAction(harness, editor, { type: "reply", body: "x --> y" });
 
-  assert.equal(editor.document.text, "<!--\n@agent q\n@me x --> y\n-->");
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me x --\\> y\n-->");
 });
 
 test("D8: a note anchor and a wrap escape only what would end them", async () => {
@@ -3276,21 +3277,23 @@ test("a wrap and a note anchor keep a selection starting with a timestamp prefix
   assert.equal(editor.document.text, "{==\\%1VB66I1A|x==}<!-- @  -->");
 });
 
-test("D10: an empty panel reply adds an empty @me message", async () => {
-  // Step 12: an empty panel reply does nothing.
+test("D10: an empty panel reply does nothing", async () => {
+  // Before step 12 it added an empty `@me` message (the conversation became
+  // WIP).
   const harness = createHarness();
   const editor = harness.createEditor("<!--\n@agent q\n-->", {
     line: 0,
     character: 0,
   });
 
-  await panelAction(harness, editor, { type: "reply", body: "" });
-
-  assert.equal(editor.document.text, "<!--\n@agent q\n@me \n-->");
+  for (const body of ["", " \n "]) {
+    await panelAction(harness, editor, { type: "reply", body });
+    assert.equal(editor.document.text, "<!--\n@agent q\n-->", body);
+  }
 });
 
-test("replies keep the blanks before the line break they insert", async () => {
-  // Step 12 (D4): the blanks before the inserted line break are dropped.
+test("replies drop the blanks before the line break they insert", async () => {
+  // D4, since step 12 (before: `<!--\n@agent q \n@me yes\n-->`).
   const harness = createHarness();
   const editor = harness.createEditor("<!--\n@agent q -->", {
     line: 0,
@@ -3299,11 +3302,12 @@ test("replies keep the blanks before the line break they insert", async () => {
 
   await panelAction(harness, editor, { type: "reply", body: "yes" });
 
-  assert.equal(editor.document.text, "<!--\n@agent q \n@me yes\n-->");
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me yes\n-->");
 });
 
-test("D15: a reply in a CRLF document is written with LF", async () => {
-  // Step 12: the block's line ending (CRLF here).
+test("D15: a reply in a CRLF document takes the block's line ending", async () => {
+  // Before step 12, LF. VS Code itself normalizes inserted line endings to
+  // the document's (TextEditorEdit), so only this harness sees the LF.
   for (const run of ["panel", "cmd+enter"]) {
     const harness = createHarness();
     const editor = harness.createEditor("<!--\r\n@agent q\r\n-->", {
@@ -3320,14 +3324,14 @@ test("D15: a reply in a CRLF document is written with LF", async () => {
     assert.equal(
       editor.document.text,
       run === "panel"
-        ? "<!--\r\n@agent q\r\n@me yes\n-->"
-        : "<!--\r\n@agent q\r\n@me \n-->",
+        ? "<!--\r\n@agent q\r\n@me yes\r\n-->"
+        : "<!--\r\n@agent q\r\n@me \r\n-->",
       run,
     );
   }
 });
 
-test("a trailing backslash becomes a continuation once a line end follows", async () => {
+test("a trailing backslash gets one more before a written line end", async () => {
   // Step 12 adds a backslash, so `C:\` stays text: `C:\\` (the core reads
   // both). Expanding, before step 12: `<!--\n@agent C:\\\n-->`, read `C:`.
   for (
@@ -3349,12 +3353,13 @@ test("a trailing backslash becomes a continuation once a line end follows", asyn
     line: 0,
     character: 0,
   });
+  // The panel reply too (before step 12: `@me C:\\\n-->`).
   await panelAction(harness, editor, { type: "reply", body: "C:\\" });
-  assert.equal(editor.document.text, "<!--\n@agent q\n@me C:\\\n-->");
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me C:\\\\\n-->");
 });
 
-test("a panel reply is written untrimmed", async () => {
-  // Step 12 trims it, as the CLI `review` reply.
+test("a panel reply is trimmed", async () => {
+  // As the CLI `review` reply (step 12; before: `@me   yes \n\n-->`).
   const harness = createHarness();
   const editor = harness.createEditor("<!--\n@agent q\n-->", {
     line: 0,
@@ -3363,7 +3368,35 @@ test("a panel reply is written untrimmed", async () => {
 
   await panelAction(harness, editor, { type: "reply", body: "  yes \n" });
 
-  assert.equal(editor.document.text, "<!--\n@agent q\n@me   yes \n\n-->");
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me yes\n-->");
+});
+
+test("D1: a panel reply is stamped with the configured format", async () => {
+  const harness = createHarness({ now: NOW });
+  harness.setTimestampFormat("compact");
+  const editor = harness.createEditor("<!--\n@agent q\n-->", {
+    line: 0,
+    character: 0,
+  });
+
+  await panelAction(harness, editor, { type: "reply", body: "yes" });
+
+  const ts = stampAt(harness, "compact");
+  assert.equal(editor.document.text, `<!--\n@agent q\n@me%${ts} yes\n-->`);
+});
+
+test("a multi-line panel reply to an inline block is written in place", async () => {
+  // As `agent respond -m` (shared core rule, open with Etienne): the block
+  // then spans lines. Before step 12: `<!-- @agent q \n@me a\nb\n-->`.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!-- @agent q -->", {
+    line: 0,
+    character: 0,
+  });
+
+  await panelAction(harness, editor, { type: "reply", body: "a\nb" });
+
+  assert.equal(editor.document.text, "<!-- @agent q @me a\nb -->");
 });
 
 test("a marker glued to the closer becomes a message on a reply", async () => {

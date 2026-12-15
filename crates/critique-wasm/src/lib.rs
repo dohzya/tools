@@ -750,6 +750,22 @@ enum EditRequest {
         at: usize,
         stamp: StampRequest,
     },
+    Reply {
+        at: usize,
+        body: String,
+        marker: MarkerRequest,
+        stamp: Option<StampRequest>,
+    },
+    HumanLine {
+        at: usize,
+        marker: MarkerRequest,
+        stamp: Option<StampRequest>,
+    },
+    NewLine {
+        at: usize,
+        marker: MarkerRequest,
+        stamp: Option<StampRequest>,
+    },
 }
 
 /// Byte range of the UTF-16 selection `[start, end)`.
@@ -840,6 +856,26 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
         EditRequest::Stamp { at, stamp } => {
             actions::stamp(text, byte_offset(text, at)?, &stamp.value()?)
         }
+        EditRequest::Reply {
+            at,
+            body,
+            marker,
+            stamp,
+        } => {
+            let at = byte_offset(text, at)?;
+            let stamp = stamp_value(stamp)?;
+            actions::reply(text, at, (marker.as_str(), stamp.as_deref()), &body)
+        }
+        EditRequest::HumanLine { at, marker, stamp } => {
+            let at = byte_offset(text, at)?;
+            let stamp = stamp_value(stamp)?;
+            actions::human_line(text, at, (marker.as_str(), stamp.as_deref()))
+        }
+        EditRequest::NewLine { at, marker, stamp } => {
+            let at = byte_offset(text, at)?;
+            let stamp = stamp_value(stamp)?;
+            actions::new_line(text, at, (marker.as_str(), stamp.as_deref()))
+        }
     };
     let Some(edit) = edit else {
         return Ok(None);
@@ -864,7 +900,11 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
 /// resolution }`, `create { start, end, syntax, shape, marker, body, stamp
 /// }`, `wrap { start, end, kind, stamp }`, `toggleShape { at }`, `expand {
 /// at, marker, stamp }` (one message per line, plus one to type), `stamp {
-/// at, stamp }` (the message or annotation at `at`), a stamp being
+/// at, stamp }` (the message or annotation at `at`), `reply { at, body,
+/// marker, stamp }` (no cursor; `null` for a blank body), `humanLine { at,
+/// marker, stamp }` (a message to type, a trailing empty one reused: no
+/// edit, the cursor at its body) and `newLine { at, marker, stamp }` (`null`
+/// where the editor breaks the line itself), a stamp being
 /// `{ unixSeconds, offsetMinutes, format }` or, except for `stamp`, `null`)
 /// on `text`, as JSON: `{ edits: [{ start, end, text }], cursor? }` with
 /// UTF-16 offsets (edits in document order, offsets of `text`; the cursor in
@@ -1895,6 +1935,55 @@ mod edit_tests {
         ] {
             assert!(request(text, bad.clone())["error"].is_string(), "{bad}");
         }
+    }
+
+    #[test]
+    fn reply_writes_a_message_without_moving_the_cursor() {
+        let text = "😀 <!--\r\n  @agent é𝄞\r\n-->";
+        let stamp =
+            serde_json::json!({ "unixSeconds": STAMP, "offsetMinutes": 60, "format": "compact" });
+        let out = request(
+            text,
+            serde_json::json!({ "op": "reply", "at": 3, "body": " x --> y\n", "marker": "@me", "stamp": stamp }),
+        );
+        let ts = compact_stamp();
+        assert_eq!(
+            applied(text, &out),
+            format!("😀 <!--\r\n  @agent é𝄞\r\n  @me%{ts} x --\\> y\r\n-->")
+        );
+        assert!(out.get("cursor").is_none(), "{out}");
+        for body in ["", " \n "] {
+            let blank = serde_json::json!({ "op": "reply", "at": 3, "body": body, "marker": "@", "stamp": null });
+            assert_eq!(request(text, blank), serde_json::Value::Null);
+        }
+        let bad = serde_json::json!({ "op": "reply", "at": 3, "marker": "@", "stamp": null });
+        assert!(request(text, bad)["error"].is_string());
+    }
+
+    #[test]
+    fn human_line_and_new_line_give_a_message_to_type() {
+        let units = |s: &str| s.encode_utf16().count();
+        let line = |text: &str, op: &str, at: usize| {
+            request(
+                text,
+                serde_json::json!({ "op": op, "at": at, "marker": "@", "stamp": null }),
+            )
+        };
+        let text = "😀 {?? @agent é ??}";
+        let out = line(text, "humanLine", 3);
+        assert_eq!(applied(text, &out), "😀 {?? @agent é @  ??}");
+        assert_eq!(out["cursor"], units("😀 {?? @agent é @ "));
+        // A trailing empty `@` is reused: no edit, the cursor at its body.
+        let text = "😀 {?? @agent é @  ??}";
+        let out = line(text, "humanLine", 3);
+        assert_eq!(out["edits"], serde_json::json!([]));
+        assert_eq!(out["cursor"], units("😀 {?? @agent é @  "));
+        let text = "😀 <!--\n@agent é\n-->";
+        let out = line(text, "newLine", units("😀 <!--\n@agent é\n"));
+        assert_eq!(applied(text, &out), "😀 <!--\n@agent é\n@ \n-->");
+        assert_eq!(out["cursor"], units("😀 <!--\n@agent é\n@ "));
+        assert_eq!(line(text, "newLine", 3), serde_json::Value::Null);
+        assert_eq!(line("😀 x", "humanLine", 3), serde_json::Value::Null);
     }
 
     #[test]
