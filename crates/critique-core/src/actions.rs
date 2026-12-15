@@ -7,7 +7,7 @@
 use crate::compose::{self, NewMessage};
 use crate::escape;
 use crate::layout::{self, ConversationLayout};
-use crate::scan::{self, Annotation, Kind, Marker, Syntax};
+use crate::scan::{self, Annotation, Kind, Marker};
 
 /// What to do with an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,24 +313,30 @@ fn append_message(raw: &str, head: &str, body: &str) -> (TextEdit, usize) {
     (edit, body_start)
 }
 
-/// `body` escaped for the block `raw` (see [`escape::escape_body`]).
-fn escaped(raw: &str, body: &str) -> String {
-    let own = Syntax::of_block(raw).unwrap_or(Syntax::Html);
-    escape::escape_body(body, own)
-}
-
 /// Appends a human `@me body` reply (`body` as read, escaped here).
 pub fn append_human_reply(raw: &str, body: &str) -> String {
-    let (edit, _) = append_message(raw, "@me", &escaped(raw, body));
-    apply_edits(raw, &[edit])
+    append_in(raw, ("@me", None), body)
 }
 
 /// Appends an `@agent%<timestamp> body` reply. `timestamp` is the ISO value;
 /// `body` is the text as read, escaped here.
 pub fn append_agent_reply(raw: &str, body: &str, timestamp: &str) -> String {
-    let head = format!("@agent%{timestamp}");
-    let (edit, _) = append_message(raw, &head, &escaped(raw, body));
-    apply_edits(raw, &[edit])
+    append_in(raw, ("@agent", Some(timestamp)), body)
+}
+
+/// [`append_to`] on the conversation block `raw` alone.
+fn append_in(raw: &str, message: NewMessage, body: &str) -> String {
+    match layout::conversation_at(raw, 0) {
+        Some(c) => apply_edits(raw, &append_to(raw, &c, message, body).edits),
+        None => raw.to_string(),
+    }
+}
+
+/// `s` with each of its line endings written `eol`.
+fn with_line_ends(s: &str, eol: &str) -> String {
+    s.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', eol)
 }
 
 /// `marker%stamp`.
@@ -342,7 +348,13 @@ fn head((marker, stamp): NewMessage) -> String {
 /// [`append_message`] on the conversation `c` of `text`, the body as read.
 fn append_to(text: &str, c: &ConversationLayout, message: NewMessage, body: &str) -> Edit {
     let raw = &text[c.span.start..c.span.end];
-    let body = escape::escape_body(body, c.syntax);
+    let eol = compose::block_eol(text, c);
+    let body = with_line_ends(&escape::escape_body(body, c.syntax), eol);
+    if c.inline && body.contains(eol) {
+        // A body on several lines gives the block the line shape.
+        let line = escape::before_line_end(&format!("{} {body}", head(message)));
+        return compose::expanded(text, c, Some(&line));
+    }
     let (edit, body_start) = append_message(raw, &head(message), &body);
     Edit {
         cursor: Some(c.span.start + body_start),
@@ -772,6 +784,32 @@ mod tests {
             Some(c) => format!("{}|{}", &out[..c], &out[c..]),
             None => out,
         }
+    }
+
+    #[test]
+    fn a_reply_body_on_several_lines_takes_the_line_shape() {
+        let me = ("@me", None);
+        let reply_at =
+            |text: &str, body: &str| reply(text, 2, me, body).map(|e| apply_edits(text, &e.edits));
+        // An inline block is expanded, with the document's line ending.
+        for e in ["\n", "\r\n"] {
+            assert_eq!(
+                reply_at(&format!("x <!-- @agent q --> y{e}"), "a\nb").as_deref(),
+                Some(format!("x <!--{e}@agent q{e}@me a{e}b{e}--> y{e}").as_str()),
+                "eol {e:?}"
+            );
+            // A block spanning lines writes the body's with its own.
+            assert_eq!(
+                reply_at(&format!("x <!--{e}@agent q{e}-->"), "a\r\nb\nc C:\\").as_deref(),
+                Some(format!("x <!--{e}@agent q{e}@me a{e}b{e}c C:\\\\{e}-->").as_str()),
+                "eol {e:?}"
+            );
+        }
+        // So does an agent reply.
+        assert_eq!(
+            append_agent_reply("{?? @me q ??}", "a\nb", "T"),
+            "{??\n@me q\n@agent%T a\nb\n??}"
+        );
     }
 
     #[test]

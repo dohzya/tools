@@ -14,5 +14,6 @@
   "normalize": [
     "iso-ts"
   ],
-  "behavior": "parity"
+  "behavior": "new-spec",
+  "note": "New spec (2026-12-15, Etienne to confirm): a message holding a line break gives an inline conversation the line shape (one message per line, as expand) instead of being written inline with a raw line break, and its line breaks are written with the line ending of the block, else of the document. Before, the multi-line message was appended inline."
 }

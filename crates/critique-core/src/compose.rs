@@ -229,34 +229,48 @@ fn written_parts(text: &str, c: &ConversationLayout) -> Vec<String> {
 /// away from a conversation.
 pub fn expand(text: &str, at: usize, message: Option<NewMessage>) -> Option<Edit> {
     let c = layout::conversation_at(text, at)?;
+    let last = message.map(|(marker, stamp)| {
+        let stamp = stamp.map(|v| format!("%{v}")).unwrap_or_default();
+        format!("{marker}{stamp} ")
+    });
+    Some(expanded(text, &c, last.as_deref()))
+}
+
+/// The line ending of `c`, else of the document (D15).
+pub(crate) fn block_eol(text: &str, c: &ConversationLayout) -> &'static str {
     let raw = &text[c.span.start..c.span.end];
-    let (line_start, line_end) = line_at(text, c.span.start);
-    let indent = body_indent(&text[line_start..line_end]);
-    let eol = dominant_eol(if raw.contains(['\n', '\r']) {
+    dominant_eol(if raw.contains(['\n', '\r']) {
         raw
     } else {
         text
-    });
+    })
+}
+
+/// [`expand`] of `c`, `last` (written as given) appended on a line of its
+/// own, the cursor at its end.
+pub(crate) fn expanded(text: &str, c: &ConversationLayout, last: Option<&str>) -> Edit {
+    let (line_start, line_end) = line_at(text, c.span.start);
+    let indent = body_indent(&text[line_start..line_end]);
+    let eol = block_eol(text, c);
     let mut lines = vec![c.syntax.opener().to_string()];
     lines.extend(
-        written_parts(text, &c)
+        written_parts(text, c)
             .into_iter()
             .map(|m| format!("{indent}{}", escape::before_line_end(&m))),
     );
-    if let Some((marker, stamp)) = message {
-        let stamp = stamp.map(|v| format!("%{v}")).unwrap_or_default();
-        lines.push(format!("{indent}{marker}{stamp} "));
+    if let Some(last) = last {
+        lines.push(format!("{indent}{last}"));
     }
     let cursor = c.span.start + lines.join(eol).len();
     lines.push(format!("{indent}{}", c.syntax.closer()));
-    Some(Edit {
+    Edit {
         edits: vec![TextEdit {
             start: c.span.start,
             end: c.span.end,
             text: lines.join(eol),
         }],
         cursor: Some(cursor),
-    })
+    }
 }
 
 /// The opener of `c` shares its line with the content (step 10 (a): the

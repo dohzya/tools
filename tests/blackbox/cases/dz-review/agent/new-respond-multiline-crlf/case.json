@@ -1,0 +1,20 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "agent",
+    "respond",
+    "6SGSLH",
+    "-m",
+    "First line.\nSecond line.",
+    "d.md"
+  ],
+  "files": [
+    "d.md"
+  ],
+  "normalize": [
+    "iso-ts"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (2026-12-15, Etienne to confirm): on a CRLF file, a message on several lines gives an inline conversation the line shape and every line it writes ends with CRLF. Before, it was appended inline with a raw LF."
+}

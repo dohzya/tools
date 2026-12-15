@@ -3385,9 +3385,10 @@ test("D1: a panel reply is stamped with the configured format", async () => {
   assert.equal(editor.document.text, `<!--\n@agent q\n@me%${ts} yes\n-->`);
 });
 
-test("a multi-line panel reply to an inline block is written in place", async () => {
-  // As `agent respond -m` (shared core rule, open with Etienne): the block
-  // then spans lines. Before step 12: `<!-- @agent q \n@me a\nb\n-->`.
+test("a multi-line panel reply expands an inline block", async () => {
+  // As `agent respond -m` (shared core rule, 2026-12-15, Etienne to
+  // confirm). Step 12 wrote it in place (`<!-- @agent q @me a\nb -->`),
+  // before it `<!-- @agent q \n@me a\nb\n-->`.
   const harness = createHarness();
   const editor = harness.createEditor("<!-- @agent q -->", {
     line: 0,
@@ -3396,7 +3397,7 @@ test("a multi-line panel reply to an inline block is written in place", async ()
 
   await panelAction(harness, editor, { type: "reply", body: "a\nb" });
 
-  assert.equal(editor.document.text, "<!-- @agent q @me a\nb -->");
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me a\nb\n-->");
 });
 
 test("a marker glued to the closer is an empty message", async () => {

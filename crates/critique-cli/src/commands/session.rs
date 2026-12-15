@@ -999,14 +999,19 @@ fn respond(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {
         return err("agent respond requires a conversation item id.");
     }
     // The core escapes the delimiters that would break the block (decided
-    // 2026-12-02); `message` stays the text as read.
-    let reply = actions::append_agent_reply(&located.item.ann.raw, &message, &now_iso(ctx)?);
-    let updated = actions::splice(
+    // 2026-12-02); `message` stays the text as read. On the document, so a
+    // message on several lines takes its line ending.
+    let now = now_iso(ctx)?;
+    let reply = actions::reply(
         &located.text,
         located.item.ann.start,
-        located.item.ann.end,
-        &reply,
+        ("@agent", Some(&now)),
+        &message,
     );
+    let updated = match reply {
+        Some(edit) => actions::apply_edits(&located.text, &edit.edits),
+        None => located.text.clone(),
+    };
     ctx.host.write(&located.file, &updated)?;
     let result = ActionResult {
         id: located.id.clone(),

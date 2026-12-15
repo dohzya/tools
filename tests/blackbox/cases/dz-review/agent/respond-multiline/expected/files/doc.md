@@ -1,7 +1,10 @@
 # Title
 
-Question for the agent. {?? @me%<TS> Please say whether sources are stored too. @agent%<TS> Line one.
-Line two. ??}
+Question for the agent. {??
+@me%<TS> Please say whether sources are stored too.
+@agent%<TS> Line one.
+Line two.
+??}
 
 Annotations: {++%<TS>|added++} {--%<TS>|removed--} {~~%<TS>|old~>new~~} {==%<TS>|highlighted==} {>>%<TS>|a note<<}
 

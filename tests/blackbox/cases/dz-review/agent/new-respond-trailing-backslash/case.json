@@ -16,5 +16,5 @@
     "iso-ts"
   ],
   "behavior": "new-spec",
-  "note": "New spec (2026-12-15, plan step 12): a line of the message ending with an odd backslash run before a line end gets one more backslash (C:\\ is written C:\\\\), else the line end would make a continuation and C:\\ would read C:. The last line, followed here by a blank and the closer, stays as given. Reading keeps both backslashes. Before, the line was written as given."
+  "note": "New spec (2026-12-15, plan step 12): a line of the message ending with an odd backslash run before a line end gets one more backslash (C:\\ is written C:\\\\), else the line end would make a continuation and C:\\ would read C:. Reading keeps both backslashes. Before, the line was written as given. Since 2026-12-15 (Etienne to confirm) the message, on several lines, gives the inline block the line shape, so its last line is followed by a line end too and D:\\ is written D:\\\\."
 }
