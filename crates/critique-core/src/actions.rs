@@ -318,12 +318,6 @@ pub fn append_human_reply(raw: &str, body: &str) -> String {
     append_in(raw, ("@me", None), body)
 }
 
-/// Appends an `@agent%<timestamp> body` reply. `timestamp` is the ISO value;
-/// `body` is the text as read, escaped here.
-pub fn append_agent_reply(raw: &str, body: &str, timestamp: &str) -> String {
-    append_in(raw, ("@agent", Some(timestamp)), body)
-}
-
 /// [`append_to`] on the conversation block `raw` alone.
 fn append_in(raw: &str, message: NewMessage, body: &str) -> String {
     match layout::conversation_at(raw, 0) {
@@ -630,6 +624,11 @@ pub fn delete_with_whitespace(text: &str, start: usize, end: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `agent respond` on the conversation block `raw` alone.
+    fn append_agent_reply(raw: &str, body: &str, timestamp: &str) -> String {
+        append_in(raw, ("@agent", Some(timestamp)), body)
+    }
 
     #[test]
     fn a_reply_line_keeps_its_backslashes_before_a_line_end() {

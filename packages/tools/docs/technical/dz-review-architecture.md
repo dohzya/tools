@@ -15,13 +15,13 @@ language: en-US
 
 `dz-review` is being migrated into `dz-tools` from the previous standalone `dz-md-review-syntax` workspace. The target split is:
 
-| Area              | Target path                                      | Responsibility                                                                                                |
-| ----------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Deno engine       | `packages/tools/dz-review/review-core.ts`        | Parse review conversations and annotations, compute statuses, apply text edits, and map Git diff added lines. |
-| Timestamp codec   | `packages/tools/dz-review/timestamp.ts`          | Encode and decode ISO and compact review timestamps.                                                          |
-| Deno CLI          | `packages/tools/dz-review/cli.ts`                | Expose `dz-review` commands, compatibility aliases, completions, and shared agent instructions.               |
-| Agent skill       | `plugins/tools/skills/markdown-review-workflow/` | Tell agents how to write, answer, preserve, and clean Markdown review threads.                                |
-| VS Code extension | `packages/vscode/dz-review/`                     | Provide TextMate injections, commands, keybindings, decorations, and a review panel.                          |
+| Area              | Target path                                      | Responsibility                                                                                                                                                                                    |
+| ----------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deno engine       | `packages/tools/dz-review/review-core.ts`        | Parse review conversations and annotations, compute statuses, apply text edits, and map Git diff added lines.                                                                                     |
+| Timestamp codec   | `packages/tools/dz-review/timestamp.ts`          | Encode and decode ISO and compact review timestamps.                                                                                                                                              |
+| Deno CLI          | `packages/tools/dz-review/cli.ts`                | Expose `dz-review` commands, compatibility aliases, completions, and shared agent instructions.                                                                                                   |
+| Agent skill       | `plugins/tools/skills/markdown-review-workflow/` | Tell agents how to write, answer, preserve, and clean Markdown review threads.                                                                                                                    |
+| VS Code extension | `packages/vscode/dz-review/`                     | Provide TextMate injections, commands, keybindings, decorations, Problems, and a review panel, as glue over the Rust `critique-core` (`crates/critique-wasm`): it parses no review syntax itself. |
 
 ## Deno Port
 
@@ -137,7 +137,7 @@ The map is read once and written once per call (skipped entirely when every item
 
 - The fallback path (pass 2) only recovers an existing id when the stored MRFI resolves to `exact` or `confident` with an overlapping range; a `fuzzy`/`ambiguous`/`not-found` resolution falls through to minting a new id, same as if nothing had been stored.
 - `RankReferenceCandidatesUseCase` ranks by MRFI comparison (see pass 2 above), but this caller has no MRFI-shaped target to rank against — only free witness text — so with more than one plausible candidate entry for a file, the fallback still tries them in stored order, not closest-match-first. Wiring a real target reference through here is unimplemented future work.
-- The VS Code extension (`packages/vscode/dz-review/src/extension.ts`) still imports `stable-review-id.ts` directly and has not been migrated to `reference-map.ts`; that migration is a separate, not-yet-landed piece of work.
+- The VS Code extension (`packages/vscode/dz-review/`) no longer uses this TypeScript engine: its items, ids, reference map and every edit come from the Rust `critique-core` through `crates/critique-wasm` (see `docs/specs/critique.md`), and `test/review-syntax-guard.test.js` keeps review-syntax parsing out of its `src/`.
 
 ## VS Code Extension Packaging
 
