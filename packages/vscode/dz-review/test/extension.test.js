@@ -40,8 +40,18 @@ function positionAt(text, offset) {
 // the workspace (else in the workspace itself). Each harness gets a
 // throwaway repository as its workspace folder, so tests never write into
 // this checkout.
+// They are removed when the process exits: each holds a whole repository and
+// one is made per harness, so leaving them filled /tmp's inodes.
+const isolatedDirs = [];
+process.on("exit", () => {
+  for (const dir of isolatedDirs) {
+    fs.rmSync(dir, { force: true, recursive: true });
+  }
+});
+
 function createIsolatedDzReviewStateDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dz-review-vscode-test-"));
+  isolatedDirs.push(dir);
   childProcess.spawnSync("git", ["init", "--quiet"], { cwd: dir });
   return dir;
 }
