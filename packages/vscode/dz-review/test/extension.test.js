@@ -551,6 +551,9 @@ function createHarness({ now } = {}) {
     setRefSnapshotLines(value) {
       refSnapshotLines = value;
     },
+    setWorkspaceFolder(dir) {
+      mockVscode.workspace.workspaceFolders = [{ uri: { fsPath: dir } }];
+    },
     setStateDir(value) {
       stateDir = value;
     },
@@ -1678,6 +1681,148 @@ test("goes to referenced line from a ref", () => {
   } finally {
     fs.rmSync(dir, { force: true, recursive: true });
   }
+});
+
+// `<root>/x.md` and `<root>/sub/x.md`, with `<root>/sub/doc.md` referring to
+// them; the harness workspace is a Git repository.
+function refFixture(harness) {
+  const root = harness.stateDir;
+  fs.mkdirSync(path.join(root, "sub"));
+  fs.writeFileSync(path.join(root, "x.md"), "root x\n");
+  fs.writeFileSync(path.join(root, "sub", "x.md"), "sub x\n");
+  return root;
+}
+
+function refDefinition(harness, docPath, ref) {
+  const text = `<!-- ref: ${ref} -->\n`;
+  const editor = harness.createEditor(text, { line: 0, character: 11 });
+  editor.document.uri = { fsPath: docPath };
+  editor.document.fileName = docPath;
+  return harness.api.provideReferenceDefinition(editor.document, {
+    line: 0,
+    character: 11,
+  });
+}
+
+async function refHover(harness, docPath, ref) {
+  const text = `<!-- ref: ${ref} -->\n`;
+  const editor = harness.createEditor(text, { line: 0, character: 11 });
+  editor.document.uri = { fsPath: docPath };
+  editor.document.fileName = docPath;
+  const hover = await harness.api.provideReviewHover(editor.document, {
+    line: 0,
+    character: 11,
+  });
+  return hover?.contents.value;
+}
+
+test("resolves ref targets of a document in a Git subfolder", async () => {
+  const harness = createHarness();
+  const root = refFixture(harness);
+  const doc = path.join(root, "sub", "doc.md");
+  const cases = [
+    ["x.md:1", path.join(root, "sub", "x.md")],
+    ["./x.md:1", path.join(root, "sub", "x.md")],
+    ["../x.md:1", path.join(root, "x.md")],
+    ["sub/../x.md:1", path.join(root, "sub", "x.md")],
+    [`${path.join(root, "x.md")}:1`, path.join(root, "x.md")],
+    [".\\x.md:1", path.join(root, "sub", "x.md")],
+    ["..\\x.md:1", path.join(root, "x.md")],
+  ];
+
+  for (const [ref, file] of cases) {
+    assert.equal(refDefinition(harness, doc, ref).uri.fsPath, file, ref);
+  }
+  assert.equal(await refHover(harness, doc, "x.md:1"), "**x.md:1**\n\n> sub x");
+});
+
+test("resolves ref targets of a document outside the workspace", () => {
+  const harness = createHarness();
+  refFixture(harness);
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), "dz-review-other-"));
+
+  try {
+    assert.equal(
+      refDefinition(harness, path.join(other, "doc.md"), "x.md:1").uri.fsPath,
+      path.join(other, "x.md"),
+    );
+    assert.equal(
+      refDefinition(harness, path.join(other, "doc.md"), "./x.md:1").uri
+        .fsPath,
+      path.join(other, "x.md"),
+    );
+  } finally {
+    fs.rmSync(other, { force: true, recursive: true });
+  }
+});
+
+test("resolves a bare ref path against the folder outside Git", () => {
+  const harness = createHarness();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dz-review-no-git-"));
+  harness.setWorkspaceFolder(root);
+  fs.mkdirSync(path.join(root, "sub"));
+
+  try {
+    assert.equal(
+      refDefinition(harness, path.join(root, "sub", "doc.md"), "x.md:1").uri
+        .fsPath,
+      path.join(root, "sub", "x.md"),
+    );
+  } finally {
+    fs.rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("resolves the ref targets of an untitled document", () => {
+  const harness = createHarness();
+  refFixture(harness);
+
+  assert.equal(
+    refDefinition(harness, "Untitled-1", "x.md:1").uri.fsPath,
+    "x.md",
+  );
+});
+
+test("resolves the ref targets of a Windows document path", () => {
+  const harness = createHarness();
+  const doc = "C:\\w\\sub\\doc.md";
+
+  assert.equal(
+    refDefinition(harness, doc, "./x.md:2").uri.fsPath,
+    "C:/w/sub/x.md",
+  );
+  assert.equal(
+    refDefinition(harness, doc, "../x.md:2").uri.fsPath,
+    "C:/w/x.md",
+  );
+  assert.equal(refDefinition(harness, doc, "D:/y.md:2").uri.fsPath, "D:/y.md");
+});
+
+test("shows ref excerpts line by line on hover", async () => {
+  const harness = createHarness();
+  const root = refFixture(harness);
+  const doc = path.join(root, "sub", "doc.md");
+  fs.writeFileSync(path.join(root, "sub", "crlf.md"), "a\r\nb\r\nc\r\n");
+  fs.writeFileSync(path.join(root, "sub", "cr.md"), "a\rb\rc\n");
+
+  assert.equal(
+    await refHover(harness, doc, "./crlf.md:1-2"),
+    "**./crlf.md:1-2**\n\n> a\n> b",
+  );
+  assert.equal(
+    await refHover(harness, doc, "./cr.md:1-2"),
+    "**./cr.md:1-2**\n\n> a\rb\rc\n> ",
+  );
+  assert.equal(
+    await refHover(harness, doc, "./x.md:2-5"),
+    "**./x.md:2-5**\n\n> ",
+  );
+  assert.equal(await refHover(harness, doc, "./missing.md:1"), undefined);
+  harness.setRefSnapshotLines(1);
+  assert.equal(
+    await refHover(harness, doc, "./crlf.md:1-3"),
+    "**./crlf.md:1-3**\n\n> a\n> [ref snapshot truncated: 2 lines omitted]",
+  );
 });
 
 test("cmd+enter expands a compact inline note and adds @me", async () => {
