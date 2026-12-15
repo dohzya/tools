@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { encodeDate, getLocalOffsetMinutes } from "./timestamp";
+import { getLocalOffsetMinutes } from "./timestamp";
 import * as critique from "./critique";
 import { referenceMapFile, referenceMapPath } from "./state-dir";
 
@@ -69,12 +69,6 @@ type ReviewPanelWebviewMessage =
   };
 
 type ReviewMode = "edit" | "batch" | "live";
-type ReviewMessageTimestampMode = "configured" | "explicit" | "none";
-
-interface ReviewMessageOptions {
-  marker?: ReviewLine["marker"];
-  timestamp?: ReviewMessageTimestampMode;
-}
 
 let openConversationDecorationType: vscode.TextEditorDecorationType | undefined;
 let wipConversationDecorationType: vscode.TextEditorDecorationType | undefined;
@@ -97,10 +91,6 @@ let reviewMode: ReviewMode = "edit";
 let reviewModeStatusBarItem: vscode.StatusBarItem | undefined;
 let reviewPanelProvider: ReviewPanelProvider | undefined;
 
-const HTML_REVIEW_OPEN = "<!--";
-const HTML_REVIEW_CLOSE = "-->";
-const CRITICMARKUP_REVIEW_OPEN = "{??";
-const CRITICMARKUP_REVIEW_CLOSE = "??}";
 const DEFAULT_REF_SNAPSHOT_LINES = 10;
 const REVIEW_MODE_CONTEXT = "dzMdReview.mode";
 const REVIEW_BATCH_MODE_CONTEXT = "dzMdReview.inBatchMode";
@@ -754,6 +744,21 @@ async function replyToReviewPanelConversation(
   item: ReviewPanelItem,
   body: string,
 ): Promise<void> {
+  await editReviewPanelConversation(item, (at) => ({
+    op: "reply",
+    at,
+    body,
+    marker: "@me",
+    stamp: getStamp("configured"),
+  }));
+}
+
+/** Applies the edit `request` makes at the conversation of a panel item, if
+ * it stays inside that conversation; the cursor does not move. */
+async function editReviewPanelConversation(
+  item: ReviewPanelItem,
+  request: (at: number) => critique.EditRequest,
+): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   const conversation = editor
     ? await findReviewPanelConversation(editor.document, item)
@@ -765,13 +770,10 @@ async function replyToReviewPanelConversation(
     return;
   }
 
-  const result = requestEdit(editor.document.getText(), {
-    op: "reply",
-    at: conversation.start,
-    body,
-    marker: "@me",
-    stamp: getStamp("configured"),
-  });
+  const result = requestEdit(
+    editor.document.getText(),
+    request(conversation.start),
+  );
   if (
     result &&
     result.edits.every((edit) =>
@@ -785,44 +787,12 @@ async function replyToReviewPanelConversation(
 async function markReviewPanelConversationOk(
   item: ReviewPanelItem,
 ): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  const conversation = editor
-    ? await findReviewPanelConversation(editor.document, item)
-    : undefined;
-  if (!editor || !conversation) {
-    void vscode.window.showInformationMessage(
-      "No Markdown review conversation for this panel item.",
-    );
-    return;
-  }
-
-  if (getTrailingHumanOkRemoval(conversation)) {
-    return;
-  }
-
-  const trailingEmptyHumanReply = getTrailingEmptyHumanReply(conversation);
-  if (trailingEmptyHumanReply) {
-    await fillTrailingEmptyHumanReply(
-      editor,
-      conversation,
-      trailingEmptyHumanReply,
-      "ok",
-    );
-    return;
-  }
-
-  if (isInlineConversation(conversation.raw)) {
-    await appendInlineHumanOk(editor, conversation);
-    return;
-  }
-
-  const insertion = buildHumanCommentInsertion(conversation, "ok");
-  const insertOffset = conversation.start + insertion.offset;
-  const insertPosition = editor.document.positionAt(insertOffset);
-
-  await editor.edit((edit) => {
-    edit.insert(insertPosition, insertion.text);
-  });
+  await editReviewPanelConversation(item, (at) => ({
+    op: "addOk",
+    at,
+    marker: "@me",
+    stamp: getStamp("configured"),
+  }));
 }
 
 async function deleteReviewPanelConversation(
@@ -1306,47 +1276,25 @@ async function addHumanOk(): Promise<void> {
   }
 
   const quickReply = reviewMode === "live";
-  const insertionOptions: ReviewMessageOptions = quickReply
-    ? { marker: "@", timestamp: "none" }
-    : { marker: "@me", timestamp: "explicit" };
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(
-    editor.document.getText(),
-    offset,
-  );
-
-  if (!conversation) {
+  const marker = quickReply ? "@" : "@me";
+  const stamp = quickReply ? null : getStamp("explicit");
+  const result = requestEdit(editor.document.getText(), {
+    op: "addOk",
+    at: editor.document.offsetAt(editor.selection.active),
+    marker,
+    stamp,
+  });
+  if (result === null) {
     await createNote(editor, {
       ...QUICK_NOTE,
       syntax: getPreferredCommentSyntax(),
-      marker: quickReply ? "@" : "@me",
+      marker,
       body: "ok",
-      stamp: quickReply ? null : getStamp("explicit"),
+      stamp,
     });
-    return;
+  } else if (result) {
+    await applyEdit(editor, result, true);
   }
-
-  if (getTrailingHumanOkRemoval(conversation)) {
-    return;
-  }
-
-  const trailingEmptyHumanReply = getTrailingEmptyHumanReply(conversation);
-  if (trailingEmptyHumanReply) {
-    await fillTrailingEmptyHumanReply(
-      editor,
-      conversation,
-      trailingEmptyHumanReply,
-      "ok",
-    );
-    return;
-  }
-
-  if (isInlineConversation(conversation.raw)) {
-    await appendInlineHumanOk(editor, conversation, insertionOptions);
-    return;
-  }
-
-  await insertHumanComment("ok", insertionOptions);
 }
 
 async function removeHumanOk(): Promise<void> {
@@ -1355,26 +1303,9 @@ async function removeHumanOk(): Promise<void> {
     return;
   }
 
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(
-    editor.document.getText(),
-    offset,
-  );
-  const removal = conversation
-    ? getTrailingHumanOkRemoval(conversation)
-    : undefined;
-
-  if (!conversation || !removal) {
-    return;
-  }
-
-  await editor.edit((edit) => {
-    edit.delete(
-      new vscode.Range(
-        editor.document.positionAt(conversation.start + removal.start),
-        editor.document.positionAt(conversation.start + removal.end),
-      ),
-    );
+  await runEdit(editor, {
+    op: "removeOk",
+    at: editor.document.offsetAt(editor.selection.active),
   });
 }
 
@@ -1627,41 +1558,6 @@ async function runEdit(
   }
 }
 
-async function insertHumanComment(
-  body: string,
-  options: ReviewMessageOptions = {},
-): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor) {
-    return;
-  }
-
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(
-    editor.document.getText(),
-    offset,
-  );
-
-  if (!conversation) {
-    return;
-  }
-
-  const insertion = buildHumanCommentInsertion(conversation, body, options);
-  const insertOffset = conversation.start + insertion.offset;
-  const insertPosition = editor.document.positionAt(insertOffset);
-
-  await editor.edit((edit) => {
-    edit.insert(insertPosition, insertion.text);
-  });
-
-  if (body === "") {
-    const position = editor.document.positionAt(
-      insertOffset + insertion.cursorOffset,
-    );
-    editor.selection = new vscode.Selection(position, position);
-  }
-}
-
 async function deleteConversation(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
@@ -1765,107 +1661,6 @@ function reviewItemLayout(
   text: string,
 ): NonNullable<critique.Layout["annotations"]> {
   return critique.layout(text, { conversations: false }).annotations ?? [];
-}
-
-function lastReviewLine(conversation: Conversation): ReviewLine | undefined {
-  return conversation.lines[conversation.lines.length - 1];
-}
-
-function buildHumanCommentInsertion(
-  conversation: Conversation,
-  body: string,
-  options: ReviewMessageOptions = {},
-): { offset: number; text: string; cursorOffset: number } {
-  const closeMarker = getConversationCloseMarker(conversation.raw);
-  const closeIndex = conversation.raw.lastIndexOf(closeMarker);
-  const beforeClose = conversation.raw.slice(0, closeIndex);
-  const indent = lastReviewLine(conversation)?.indent ?? "";
-  const closeLineStart = beforeClose.lastIndexOf("\n") + 1;
-  const beforeCloseLine = conversation.raw.slice(closeLineStart, closeIndex);
-  const marker = options.marker ?? "@me";
-  const message = buildReviewMessage(marker, body, options);
-  const line = `${indent}${message.text}\n`;
-  const cursorInLine = indent.length + message.cursorOffset;
-
-  if (/^[ \t]*$/.test(beforeCloseLine)) {
-    return {
-      offset: closeLineStart,
-      text: line,
-      cursorOffset: cursorInLine,
-    };
-  }
-
-  const prefix = beforeClose.endsWith("\n") ? "" : "\n";
-  return {
-    offset: closeIndex,
-    text: `${prefix}${line}`,
-    cursorOffset: prefix.length + cursorInLine,
-  };
-}
-
-async function appendInlineHumanOk(
-  editor: vscode.TextEditor,
-  conversation: Conversation,
-  options: ReviewMessageOptions = {},
-): Promise<void> {
-  await appendInlineHumanReply(editor, conversation, {
-    ...options,
-    body: "ok",
-  });
-}
-
-async function appendInlineHumanReply(
-  editor: vscode.TextEditor,
-  conversation: Conversation,
-  options: ReviewMessageOptions & { body?: string } = {},
-): Promise<void> {
-  const closeStart = getConversationCloseStart(conversation.raw);
-  const beforeClose = conversation.raw.slice(0, closeStart);
-  const prefix = /[ \t\r\n]$/.test(beforeClose) ? "" : " ";
-  const insertOffset = conversation.start + closeStart;
-  const marker = options.marker ?? "@me";
-  const message = buildReviewMessage(marker, options.body ?? "", options);
-  const insertion = `${prefix}${message.text} `;
-
-  await editor.edit((edit) => {
-    edit.insert(editor.document.positionAt(insertOffset), insertion);
-  });
-
-  if ((options.body ?? "") === "") {
-    const cursor = editor.document.positionAt(
-      insertOffset + prefix.length + message.cursorOffset,
-    );
-    editor.selection = new vscode.Selection(cursor, cursor);
-  }
-}
-
-async function fillTrailingEmptyHumanReply(
-  editor: vscode.TextEditor,
-  conversation: Conversation,
-  line: ReviewLine,
-  body: string,
-): Promise<void> {
-  const markerStart = getReviewLineMarkerStart(line);
-  const lineStart = conversation.start + markerStart;
-  const lineEnd = conversation.start + line.end;
-  const prefix = conversation.raw.slice(markerStart, line.bodyStart).trimEnd();
-  const replacement = isInlineConversation(conversation.raw)
-    ? `${prefix} ${body} `
-    : `${prefix} ${body}`;
-  const cursorOffset = lineStart + replacement.length;
-
-  await editor.edit((edit) => {
-    edit.replace(
-      new vscode.Range(
-        editor.document.positionAt(lineStart),
-        editor.document.positionAt(lineEnd),
-      ),
-      replacement,
-    );
-  });
-
-  const cursor = editor.document.positionAt(cursorOffset);
-  editor.selection = new vscode.Selection(cursor, cursor);
 }
 
 type ConversationDecoration =
@@ -2259,61 +2054,6 @@ function trimTrailingBlankLine(text: string, offset: number): number {
   return trailingBlankLine ? offset + trailingBlankLine[0].length : offset;
 }
 
-function getConversationCloseMarker(raw: string): string {
-  return getConversationMarkers(raw).close;
-}
-
-function getConversationCloseStart(raw: string): number {
-  return raw.lastIndexOf(getConversationCloseMarker(raw));
-}
-
-function getReviewLineMarkerStart(line: ReviewLine): number {
-  return line.start + line.indent.length;
-}
-
-function getTrailingHumanOkRemoval(
-  conversation: Conversation,
-): { start: number; end: number } | undefined {
-  const lastLine = lastReviewLine(conversation);
-  if (
-    !lastLine ||
-    (lastLine.marker !== "@" && lastLine.marker !== "@me") ||
-    lastLine.body.trim().toLowerCase() !== "ok"
-  ) {
-    return undefined;
-  }
-
-  let start = lastLine.start;
-  let end = lastLine.end;
-
-  if (
-    isInlineConversation(conversation.raw) && start > 0 &&
-    /[ \t]/.test(conversation.raw[start - 1])
-  ) {
-    start -= 1;
-  }
-
-  if (conversation.raw[end] === "\r" && conversation.raw[end + 1] === "\n") {
-    end += 2;
-  } else if (conversation.raw[end] === "\n") {
-    end += 1;
-  } else if (start > 0 && conversation.raw[start - 1] === "\n") {
-    start -= conversation.raw[start - 2] === "\r" ? 2 : 1;
-  }
-
-  return { start, end };
-}
-
-function getTrailingEmptyHumanReply(
-  conversation: Conversation,
-): ReviewLine | undefined {
-  const lastLine = lastReviewLine(conversation);
-  return lastLine && (lastLine.marker === "@" || lastLine.marker === "@me") &&
-      lastLine.body.trim() === ""
-    ? lastLine
-    : undefined;
-}
-
 function getPreferredCommentSyntax(): critique.Note["syntax"] {
   const value = vscode.workspace.getConfiguration("dzMdReview").get<string>(
     "commentSyntax",
@@ -2323,26 +2063,6 @@ function getPreferredCommentSyntax(): critique.Note["syntax"] {
     : "html";
 }
 
-function buildReviewMessage(
-  marker: ReviewLine["marker"],
-  body: string,
-  options: ReviewMessageOptions = {},
-): { cursorOffset: number; text: string } {
-  const timestampMode = options.timestamp ?? "configured";
-  const timestamp = timestampMode === "none"
-    ? ""
-    : timestampMode === "explicit"
-    ? getExplicitTimestampSuffix()
-    : getTimestampSuffix();
-  const prefix = `${marker}${timestamp}`;
-  const text = body === "" ? `${prefix} ` : `${prefix} ${body}`;
-
-  return {
-    cursorOffset: `${prefix} `.length,
-    text,
-  };
-}
-
 /**
  * The instant to stamp now: `configured` follows `dzMdReview.timestampFormat`
  * (`none`: no stamp), `explicit` falls back to compact.
@@ -2350,7 +2070,7 @@ function buildReviewMessage(
 function getStamp(mode: "explicit"): critique.Stamp;
 function getStamp(mode: "configured"): critique.Stamp | null;
 function getStamp(
-  mode: Exclude<ReviewMessageTimestampMode, "none">,
+  mode: "configured" | "explicit",
 ): critique.Stamp | null {
   const configured = getTimestampFormat();
   const format = configured !== "none"
@@ -2368,16 +2088,6 @@ function getStamp(
     offsetMinutes: getLocalOffsetMinutes(now),
     format,
   };
-}
-
-function getTimestampSuffix(): string {
-  const format = getTimestampFormat();
-  return format === "none" ? "" : `%${encodeDate(new Date(), format)}`;
-}
-
-function getExplicitTimestampSuffix(): string {
-  const format = getTimestampFormat();
-  return `%${encodeDate(new Date(), format === "none" ? "compact" : format)}`;
 }
 
 function getTimestampFormat(): ExtensionTimestampFormat {
@@ -2418,22 +2128,6 @@ function getReferenceSnapshotLines(): number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0
     ? value
     : DEFAULT_REF_SNAPSHOT_LINES;
-}
-
-function getConversationMarkers(raw: string): { open: string; close: string } {
-  if (raw.startsWith(CRITICMARKUP_REVIEW_OPEN)) {
-    return { open: CRITICMARKUP_REVIEW_OPEN, close: CRITICMARKUP_REVIEW_CLOSE };
-  }
-
-  return { open: HTML_REVIEW_OPEN, close: HTML_REVIEW_CLOSE };
-}
-
-function isInlineConversation(raw: string): boolean {
-  return !isMultilineConversation(raw);
-}
-
-function isMultilineConversation(raw: string): boolean {
-  return /^(?:<!--|\{\?\?)[ \t]*\r?\n/.test(raw);
 }
 
 export const __test = {

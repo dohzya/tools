@@ -3171,21 +3171,21 @@ test("expanding drops a continuation right after a marker", async () => {
   assert.equal(editor.document.text, "<!--\n@agent q\n@me body\n-->");
 });
 
-test("D4: a block spanning lines gets a reply line, still inline for ok", async () => {
+test("D4: a block spanning lines gets a reply line", async () => {
   // The core calls a block spanning lines multiline. Replies since step 12
-  // (before: `<!-- @agent q\n@me a @  -->`); the `ok` gets its own line at
-  // step 13.
+  // (before: `<!-- @agent q\n@me a @  -->`), `ok` since step 13 (before:
+  // `<!-- @agent q\n@me a @me ok -->`, live `<!-- @agent q\n@me a @ ok -->`).
   const text = "<!-- @agent q\n@me a -->";
   const panel = createHarness();
   const panelEditor = panel.createEditor(text, { line: 0, character: 0 });
   await panelAction(panel, panelEditor, { type: "ok" });
-  assert.equal(panelEditor.document.text, "<!-- @agent q\n@me a @me ok -->");
+  assert.equal(panelEditor.document.text, "<!-- @agent q\n@me a\n@me ok\n-->");
 
   const ok = createHarness();
   const okEditor = ok.createEditor(text, { line: 1, character: 2 });
   await ok.api.enterLiveMode();
   await ok.api.addHumanOk();
-  assert.equal(okEditor.document.text, "<!-- @agent q\n@me a @ ok -->");
+  assert.equal(okEditor.document.text, "<!-- @agent q\n@me a\n@ ok\n-->");
 
   const reply = createHarness();
   const replyEditor = reply.createEditor(text, { line: 1, character: 2 });
@@ -3597,7 +3597,8 @@ test("a note on a selection anchors it, in the configured syntax and timestamp f
 });
 
 test("D6: the panel ok fills a trailing empty message", async () => {
-  // Pinned before step 13: the fill moves the cursor, from the panel too.
+  // Since step 13 the panel ok leaves the cursor where it was, as the panel
+  // reply does (before: after the filled `ok `).
   const harness = createHarness();
   const editor = harness.createEditor("x\n{?? @agent note @  ??}", {
     line: 0,
@@ -3607,5 +3608,5 @@ test("D6: the panel ok fills a trailing empty message", async () => {
   await panelAction(harness, editor, { type: "ok" });
 
   assert.equal(editor.document.text, "x\n{?? @agent note @ ok ??}");
-  assert.deepEqual(editor.selection.active, { line: 1, character: 21 });
+  assert.deepEqual(editor.selection.active, { line: 0, character: 0 });
 });

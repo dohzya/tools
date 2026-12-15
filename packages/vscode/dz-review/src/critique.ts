@@ -414,7 +414,7 @@ export type EditRequest =
   }
   | { readonly op: "toggleShape"; readonly at: number }
   | {
-    readonly op: "expand" | "humanLine" | "newLine";
+    readonly op: "expand" | "humanLine" | "newLine" | "addOk";
     readonly at: number;
     readonly marker: Note["marker"];
     readonly stamp: Stamp | null;
@@ -426,7 +426,8 @@ export type EditRequest =
     readonly marker: Note["marker"];
     readonly stamp: Stamp | null;
   }
-  | { readonly op: "stamp"; readonly at: number; readonly stamp: Stamp };
+  | { readonly op: "stamp"; readonly at: number; readonly stamp: Stamp }
+  | { readonly op: "removeOk"; readonly at: number };
 
 const textEditSchema = z.object({
   start: z.number(),

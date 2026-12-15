@@ -572,6 +572,23 @@ test("critique wasm editText writes replies and messages to type", () => {
   );
 });
 
+test("critique wasm editText adds and removes the resolving ok", () => {
+  const critique = loadCritique();
+  const text = "😀 {?? @agent q @  ??}";
+  const ok = (t) =>
+    critique.editText(t, { op: "addOk", at: 3, marker: "@me", stamp: null });
+  const filled = ok(text);
+  assert.equal(filled.edits[0].text, " ok ");
+  assert.equal(filled.cursor, "😀 {?? @agent q @ ok ".length);
+  const resolved = "😀 {?? @agent q @ ok ??}";
+  assert.equal(ok(resolved).edits.length, 0);
+  assert.equal(ok("😀 x"), null);
+  const removed = critique.editText(resolved, { op: "removeOk", at: 3 });
+  assert.deepEqual(Array.from(removed.edits, (e) => ({ ...e })), [
+    { start: 15, end: 20, text: "" },
+  ]);
+});
+
 test("critique wasm editText stamps the element at the cursor", () => {
   const critique = loadCritique();
   const stamp = { unixSeconds: 1767259800, offsetMinutes: 60, format: "iso" };

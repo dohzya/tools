@@ -46,6 +46,8 @@ const MIN_STAMPS = 100;
 const MIN_REPLIES = 150;
 // A plain reply, and one holding what the core escapes in a body.
 const REPLY_BODIES = ["Thanks", "x --> y ??} z C:\\"];
+// CLI `review` ok toggles compared with `editText` (per conversation, twice).
+const MIN_OKS = 150;
 
 // The repo's Markdown has almost no CR-only, CRLF or astral text around
 // items: the cases where the wasm facade converts offsets and lines.
@@ -61,6 +63,10 @@ const SAMPLES = [
   [
     "replies",
     "- a\n  <!--\n  @agent q\n-->\n\n- b\n  <!--\n  see @agent q\n  -->\n\n<!--\n@agent q -->\n\n<!-- @agent q\n@me a -->\n\n<!--\n@agent C:\\ -->\n\n<!-- @agent q @me-->\n\n<!-- @agent a \\\n  b -->\n",
+  ],
+  [
+    "oks",
+    "{?? @agent q @  ??}\n\n<!--\n@agent q\n@me\n-->\n\n<!-- @agent q @me-->\n\n- a\n  <!--\n  @agent q\n  @me%1VB66I0Y ok\n-->\n\n<!--\n@agent q\n@me ok -->\n\n{?? @agent q @ ok??}\n",
   ],
   [
     "astral",
@@ -548,6 +554,42 @@ function compareReplies(
   fs.writeFileSync(path.join(cwd, file), text);
 }
 
+// `ok`: `critique review` answers `n` k times, then `o` (toggle) and `q`,
+// on the text then on its result, so both directions are compared; the
+// extension sends `removeOk`, else `addOk` (`@me` unstamped like the CLI).
+function compareOks(report, rel, cwd, file, stateDir, text, items, critique) {
+  items.forEach((item, k) => {
+    if (item.kind !== "conversation") return;
+    let before = text;
+    for (const pass of [1, 2]) {
+      fs.writeFileSync(path.join(cwd, file), before);
+      const out = run(
+        cwd,
+        ["review", file, "--state-dir", stateDir],
+        `${"n\n".repeat(k)}o\nq\n`,
+      );
+      if (out.status !== 0) {
+        report.divergences.push(`${rel}: review exited ${out.status}`);
+        break;
+      }
+      // The item starts at the same offset in both texts: only it changes.
+      const wasm =
+        editedText(critique, before, { op: "removeOk", at: item.start }) ??
+          editedText(critique, before, {
+            op: "addOk",
+            at: item.start,
+            marker: "@me",
+            stamp: null,
+          });
+      const cli = fs.readFileSync(path.join(cwd, file), "utf8");
+      same(report, rel, `ok toggle ${pass} of item ${k + 1}`, cli, wasm);
+      report.oks += 1;
+      before = cli;
+    }
+  });
+  fs.writeFileSync(path.join(cwd, file), text);
+}
+
 // "Add timestamp" on every message and annotation of an item against
 // `critique timestamp` on the item alone, with the same clock. The CLI also
 // rewrites the existing timestamps in the format, so both are converted, and
@@ -645,6 +687,7 @@ function main() {
     edits: 0,
     stamps: 0,
     replies: 0,
+    oks: 0,
     quoted: 0,
     codes: new Set(),
     skipped: [],
@@ -700,6 +743,7 @@ function main() {
         wasm.items,
         critique,
       );
+      compareOks(report, rel, cwd, file, stateDir, text, wasm.items, critique);
       compareStamps(report, rel, cwd, text, wasm.items, critique);
       report.files += 1;
       report.items += wasm.items.length;
@@ -709,7 +753,7 @@ function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   console.log(
-    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits, ${report.stamps} stamped items (${report.quoted} left out: quoted syntax), ${report.replies} review replies compared`,
+    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits, ${report.stamps} stamped items (${report.quoted} left out: quoted syntax), ${report.replies} review replies, ${report.oks} ok toggles compared`,
   );
   for (const s of report.skipped) console.log(`skipped: ${s}`);
   for (const d of report.divergences) console.log(`DIVERGENCE ${d}`);
@@ -718,10 +762,11 @@ function main() {
       report.files < MIN_FILES || report.items < MIN_ITEMS ||
       report.conversations < MIN_CONVERSATIONS ||
       report.codes.size < MIN_DIAGNOSTIC_CODES || report.edits < MIN_EDITS ||
-      report.stamps < MIN_STAMPS || report.replies < MIN_REPLIES
+      report.stamps < MIN_STAMPS || report.replies < MIN_REPLIES ||
+      report.oks < MIN_OKS
     ) {
       console.log(
-        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits, ${MIN_STAMPS} stamped items, ${MIN_REPLIES} review replies)`,
+        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits, ${MIN_STAMPS} stamped items, ${MIN_REPLIES} review replies, ${MIN_OKS} ok toggles)`,
       );
       process.exitCode = 1;
     }
