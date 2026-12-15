@@ -1,0 +1,15 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-ref-review-id",
+  "args": [
+    "ref",
+    "list",
+    "drive.md",
+    "--json"
+  ],
+  "ignore_changes": [
+    ".dz-review/*"
+  ],
+  "behavior": "new-spec",
+  "note": "A target path starting with a drive letter and a separator (C:/, C:\\) is absolute on every platform, as the VS Code extension reads it (the core resolves paths lexically, wasm included). Until then the Rust CLI joined it to the document's folder on Unix (std::path rules)."
+}
