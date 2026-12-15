@@ -119,6 +119,7 @@ pub fn create(text: &str, start: usize, end: usize, note: &Note) -> Edit {
         Shape::Multiline => {
             let indent = body_indent(&text[line_start..line_end]);
             let eol = dominant_eol(text);
+            let message = escape::before_line_end(&message);
             (
                 format!("{open}{eol}{indent}{message}{eol}{indent}{close}"),
                 open.len() + eol.len() + indent.len() + message.len(),
@@ -240,7 +241,7 @@ pub fn expand(text: &str, at: usize, message: Option<NewMessage>) -> Option<Edit
     lines.extend(
         written_parts(text, &c)
             .into_iter()
-            .map(|m| format!("{indent}{m}")),
+            .map(|m| format!("{indent}{}", escape::before_line_end(&m))),
     );
     if let Some((marker, stamp)) = message {
         let stamp = stamp.map(|v| format!("%{v}")).unwrap_or_default();
@@ -930,14 +931,45 @@ mod tests {
     }
 
     #[test]
-    fn toggling_loses_a_trailing_backslash() {
-        // Kept from the TypeScript expand and compact, to fix with the
-        // replies: a body ending with an odd backslash run gets a line end
-        // after it, which makes it a continuation.
-        assert_eq!(
-            toggled("<!-- @agent C:\\ @me b -->", 0),
-            "<!--\n@agent C:\\\n@me b|\n-->"
-        );
+    fn a_trailing_backslash_stays_text_on_its_own_line() {
+        // An odd run before a written line end would be a continuation: it
+        // gets one more backslash (the TypeScript expand lost it, `C:`).
+        let read = |t: &str| {
+            let c = layout::conversation_at(t, 0).unwrap();
+            let messages: Vec<_> = c.messages.iter().map(|m| m.body.clone()).collect();
+            (
+                t[c.open.end..c.messages[0].spans.marker.start]
+                    .trim()
+                    .to_string(),
+                messages,
+            )
+        };
+        for (text, expanded) in [
+            (
+                "<!-- @agent C:\\ @me b -->",
+                "<!--\n@agent C:\\\\\n@me b|\n-->",
+            ),
+            ("<!-- C:\\ @agent q -->", "<!--\nC:\\\\\n@agent q|\n-->"),
+            ("<!-- @agent C:\\\\ -->", "<!--\n@agent C:\\\\|\n-->"),
+        ] {
+            let once = toggled(text, 0);
+            assert_eq!(once, expanded, "{text:?}");
+            let once = once.replace('|', "");
+            assert_eq!(read(&once).1.len(), read(text).1.len(), "{once:?}");
+            // Compacting keeps the escape, expanding again adds none.
+            let twice = apply_edits(&once, &toggle_shape(&once, 0).unwrap().edits);
+            let thrice = apply_edits(&twice, &toggle_shape(&twice, 0).unwrap().edits);
+            assert_eq!(thrice, once, "{twice:?}");
+        }
+        assert_eq!(read("<!--\n@agent C:\\\\\n-->").1, ["C:\\\\"]);
+    }
+
+    #[test]
+    fn a_multiline_note_keeps_a_trailing_backslash() {
+        let n = note(Syntax::Html, Shape::Multiline, "@me", "C:\\", None);
+        assert_eq!(created("a", 1, 1, &n), "a <!--\n@me C:\\\\|\n-->");
+        let n = note(Syntax::Html, Shape::Compact, "@me", "C:\\", None);
+        assert_eq!(created("a", 1, 1, &n), "a <!-- @me C:\\| -->");
     }
 
     #[test]

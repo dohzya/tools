@@ -267,7 +267,7 @@ fn append_line(raw: &str, close: usize, line: &str) -> String {
         .chars()
         .take_while(|c| *c == ' ' || *c == '\t')
         .collect();
-    let full = format!("{indent}{line}{eol}");
+    let full = format!("{indent}{}{eol}", escape::before_line_end(line));
     if close_line.chars().all(|c| c == ' ' || c == '\t') {
         return format!(
             "{}{full}{}",
@@ -374,6 +374,23 @@ pub fn delete_with_whitespace(text: &str, start: usize, end: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reply_line_keeps_its_backslashes_before_a_line_end() {
+        assert_eq!(
+            append_human_reply("<!--\n@agent q\n-->", "C:\\"),
+            "<!--\n@agent q\n@me C:\\\\\n-->"
+        );
+        assert_eq!(
+            append_agent_reply("<!--\n@agent q\n-->", "a\\\nb", "T"),
+            "<!--\n@agent q\n@agent%T a\\\\\nb\n-->"
+        );
+        // Inline, a blank follows: nothing to add.
+        assert_eq!(
+            append_human_reply("<!-- @agent q -->", "C:\\"),
+            "<!-- @agent q @me C:\\ -->"
+        );
+    }
 
     #[test]
     fn critic_apply_and_cancel() {

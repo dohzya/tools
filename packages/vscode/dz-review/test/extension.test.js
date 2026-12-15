@@ -3328,11 +3328,12 @@ test("D15: a reply in a CRLF document is written with LF", async () => {
 });
 
 test("a trailing backslash becomes a continuation once a line end follows", async () => {
-  // Step 12 adds a backslash, so `C:\` stays text: `C:\\`.
+  // Step 12 adds a backslash, so `C:\` stays text: `C:\\` (the core reads
+  // both). Expanding, before step 12: `<!--\n@agent C:\\\n-->`, read `C:`.
   for (
     const [text, expanded] of [
-      ["<!-- @agent C:\\ -->", "<!--\n@agent C:\\\n-->"],
-      ["<!-- C:\\ @agent q -->", "<!--\nC:\\\n@agent q\n-->"],
+      ["<!-- @agent C:\\ -->", "<!--\n@agent C:\\\\\n-->"],
+      ["<!-- C:\\ @agent q -->", "<!--\nC:\\\\\n@agent q\n-->"],
     ]
   ) {
     const harness = createHarness();

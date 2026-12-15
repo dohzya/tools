@@ -103,8 +103,9 @@ pub(crate) fn insert_at(text: &str, mut points: Vec<usize>) -> String {
 }
 
 /// `body` ready to be written inside a block of syntax `own`: its own
-/// opener and closer, the foreign delimiters left unbalanced, and every
-/// already escaped delimiter get one more backslash. Balanced quoted blocks
+/// opener and closer, the foreign delimiters left unbalanced, every
+/// already escaped delimiter and every odd backslash run before a line end
+/// get one more backslash. Balanced quoted blocks
 /// (`{>> x <<}`) stay as written.
 pub fn escape_body(body: &str, own: Syntax) -> String {
     let unbalanced = unbalanced(body, Some(own));
@@ -112,8 +113,19 @@ pub fn escape_body(body: &str, own: Syntax) -> String {
         .into_iter()
         .filter(|d| d.run > 0 || d.syntax == own || unbalanced.contains(d))
         .map(|d| d.split)
+        // A line of the body ending with an odd backslash run: see
+        // [`before_line_end`].
+        .chain((0..body.len()).filter_map(|i| scan::continuation_at(body, i).map(|_| i + 1)))
         .collect();
     insert_at(body, points)
+}
+
+/// `text` ready to be followed by a written line end: an odd run of
+/// backslashes at its end gets one more, else the line end would make it a
+/// continuation (E8) and its last backslash would read as a blank.
+pub fn before_line_end(text: &str) -> String {
+    let odd = text.ends_with('\\') && !scan::is_escaped_at(text, text.len() - 1);
+    insert_at(text, if odd { vec![text.len()] } else { Vec::new() })
 }
 
 /// `text` as read: one backslash less in every escaped delimiter.
@@ -168,6 +180,24 @@ mod tests {
         assert_eq!(unescape("<\\\\\\!--"), "<\\\\!--");
         // Not a delimiter: kept.
         assert_eq!(unescape("C:\\foo \\@me -\\->"), "C:\\foo \\@me -\\->");
+    }
+
+    #[test]
+    fn an_odd_backslash_run_before_a_line_end_gets_one_more() {
+        // Else the line end would be a continuation (E8).
+        for eol in ["\n", "\r\n", "\r"] {
+            let body = format!("C:\\{eol}x\\\\{eol}y\\\\\\{eol}z\\");
+            let written = escape_body(&body, Syntax::Html);
+            assert_eq!(
+                written,
+                format!("C:\\\\{eol}x\\\\{eol}y\\\\\\\\{eol}z\\"),
+                "{eol:?}"
+            );
+        }
+        assert_eq!(before_line_end("C:\\"), "C:\\\\");
+        assert_eq!(before_line_end("C:\\\\"), "C:\\\\");
+        assert_eq!(before_line_end("C:"), "C:");
+        assert_eq!(before_line_end(""), "");
     }
 
     #[test]

@@ -1,0 +1,20 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-escapes",
+  "args": [
+    "agent",
+    "respond",
+    "Gl6epV",
+    "-m",
+    "Look in C:\\\nthen D:\\",
+    "--json"
+  ],
+  "files": [
+    "escapes.md"
+  ],
+  "normalize": [
+    "iso-ts"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (2026-12-15, plan step 12): a line of the message ending with an odd backslash run before a line end gets one more backslash (C:\\ is written C:\\\\), else the line end would make a continuation and C:\\ would read C:. The last line, followed here by a blank and the closer, stays as given. Reading keeps both backslashes. Before, the line was written as given."
+}
