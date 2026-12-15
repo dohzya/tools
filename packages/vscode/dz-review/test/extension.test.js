@@ -3399,25 +3399,25 @@ test("a multi-line panel reply to an inline block is written in place", async ()
   assert.equal(editor.document.text, "<!-- @agent q @me a\nb -->");
 });
 
-test("a marker glued to the closer becomes a message on a reply", async () => {
-  // Kept by step 12 (to decide with Etienne): the reply writes a blank
-  // after `@me`, which then reads as an empty message.
-  const harness = createHarness();
-  const editor = harness.createEditor("<!-- @agent q @me-->", {
-    line: 0,
-    character: 0,
-  });
+test("a marker glued to the closer is an empty message", async () => {
+  // Decided 2026-12-15 (Etienne): `@me-->` reads as `@me -->`. Before, the
+  // glued `@me` was text (an open conversation) until a reply wrote a blank
+  // after it, and edit-mode cmd+alt+enter appended a second `@me`.
+  const text = "<!-- @agent q @me-->";
+  const harness = createHarness({ now: NOW });
+  harness.setTimestampFormat("compact");
+  const editor = harness.createEditor(text, { line: 0, character: 0 });
+  const conversation = harness.api.findCurrentConversation(text, 0);
+  assert.equal(conversation.status, "wip");
+  assert.equal(
+    conversation.lines.map((line) => line.marker).join(" "),
+    "@agent @me",
+  );
 
-  await harness.api.enterLiveMode();
   await harness.api.approveAgentMessage();
 
-  assert.equal(editor.document.text, "<!-- @agent q @me @  -->");
-  const [, glued, quick] = harness.api.findCurrentConversation(
-    editor.document.text,
-    0,
-  ).lines;
-  assert.equal(glued.marker, "@me");
-  assert.equal(quick.marker, "@");
+  assert.equal(editor.document.text, "<!-- @agent q @me -->");
+  assert.deepEqual(editor.selection.active, { line: 0, character: 18 });
 });
 
 test("D14: add timestamp stamps a bare @ marker as @me%ts", async () => {

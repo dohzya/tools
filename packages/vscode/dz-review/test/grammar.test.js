@@ -28,15 +28,43 @@ test("global list fallback starts HTML and custom conversations", () => {
   ]);
   assert.equal(
     grammar.repository["md-review-conversation"].begin,
-    `<!--(?=(?:(?!-->)[\\s\\S])*\\s*@(agent|me)?(?:%(?:${GRAMMAR_TIMESTAMP_PATTERN}))?(?=\\s|$))`,
+    `<!--(?=(?:(?!-->)[\\s\\S])*\\s*@(agent|me)?(?:%(?:${GRAMMAR_TIMESTAMP_PATTERN}))?(?=\\s|$|-->))`,
   );
   assert.equal(
     grammar.repository["md-review-custom-conversation"].begin,
-    `\\{\\?\\?(?=(?:(?!\\?\\?\\})[\\s\\S])*\\s*@(agent|me)?(?:%(?:${GRAMMAR_TIMESTAMP_PATTERN}))?(?=\\s|$))`,
+    `\\{\\?\\?(?=(?:(?!\\?\\?\\})[\\s\\S])*\\s*@(agent|me)?(?:%(?:${GRAMMAR_TIMESTAMP_PATTERN}))?(?=\\s|$|\\?\\?\\}))`,
   );
   assert.equal(
     grammar.repository["md-review-custom-conversation"].end,
     "\\?\\?\\}",
+  );
+});
+
+test("a role glued to the closer is a role", () => {
+  // Decided 2026-12-15 (Etienne), as the core reads it: `q @me-->` is
+  // `q @me -->`. The role patterns are shared by both block syntaxes, so
+  // they accept either closer.
+  const grammar = readGrammar("md-review-injection.tmLanguage.json");
+  const begin = new RegExp(grammar.repository["md-review-conversation"].begin);
+  assert.match("<!-- q @me-->", begin);
+  const custom = new RegExp(
+    grammar.repository["md-review-custom-conversation"].begin,
+  );
+  assert.match("{?? q @me%1VB66I0Y??}", custom);
+  for (
+    const [key, text] of [
+      ["md-review-human-inline", "@me-->"],
+      ["md-review-agent-inline", "@agent??}"],
+      ["md-review-human-quick-inline", "@-->"],
+    ]
+  ) {
+    const match = grammar.repository[key]?.match;
+    assert.ok(match, key);
+    assert.match(text, new RegExp(match), key);
+  }
+  assert.doesNotMatch(
+    "@mention-->",
+    new RegExp(grammar.repository["md-review-human-inline"].match),
   );
 });
 
