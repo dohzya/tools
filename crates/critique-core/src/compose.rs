@@ -1005,15 +1005,13 @@ mod tests {
                         .into_iter()
                         .map(|m| (m.marker, m.body, m.timestamp))
                         .collect();
-                    // Not the raw targets: the last one of a leading block
-                    // reference runs into the messages, whatever the shape.
                     let refs: Vec<_> = crate::refs::collect_references(t)
                         .into_iter()
                         .map(|r| {
                             let targets: Vec<_> = r
                                 .targets
                                 .into_iter()
-                                .map(|t| (t.path, t.line_range))
+                                .map(|t| (t.raw, t.line_range, t.unparsed))
                                 .collect();
                             (r.timestamp, targets)
                         })

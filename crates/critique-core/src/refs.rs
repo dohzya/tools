@@ -620,41 +620,29 @@ fn block_prefix(content: &str) -> Option<(Option<String>, usize)> {
     after(0).map(|e| (None, 3 + e))
 }
 
-/// Start of the next `(^|[ \t\r\n])@(agent|me)?(%ts)?(?=[ \t]|$)` at or after `from`.
+/// A block reference heading `content` (the inside of a comment): its
+/// `ref%ts:` timestamp and the range of its statement, which ends at the
+/// first message marker (the rest of the block is a conversation).
+fn block_statement(content: &str) -> Option<(Option<String>, usize, usize)> {
+    let head = content.len() - content.trim_start_matches(is_js_whitespace).len();
+    let (timestamp, len) = block_prefix(&content[head..])?;
+    let st = head + len;
+    // From the byte before the statement: a marker needs a blank before it,
+    // and `ref @agent` ends the prefix with that blank.
+    let en = next_review_marker(content, st - 1).unwrap_or(content.len());
+    Some((timestamp, st, en.max(st)))
+}
+
+/// Start of the next message marker at or after `from`, by the scan's own
+/// marker rule, so a statement ends where the scan starts a message.
 fn next_review_marker(content: &str, from: usize) -> Option<usize> {
     let b = content.as_bytes();
-    let tail_ok = |pos: usize| {
-        pos == b.len()
-            || matches!(b[pos], b' ' | b'\t')
-            || scan::continuation_at(content, pos).is_some()
-    };
-    let at_marker = |p: usize| -> bool {
-        if b.get(p) != Some(&b'@') {
-            return false;
-        }
-        let names = [("agent", 5), ("me", 2), ("", 0)];
-        names.iter().any(|(name, len)| {
-            if !content[p + 1..].starts_with(name) {
-                return false;
-            }
-            let after = p + 1 + len;
-            if b.get(after) == Some(&b'%')
-                && let Some(e) = timestamp_value(content, after + 1, |_| true)
-                && tail_ok(e)
-            {
-                return true;
-            }
-            tail_ok(after)
-        })
-    };
     (from..b.len()).find_map(|i| {
-        if !content.is_char_boundary(i) {
-            return None;
-        }
-        if i == 0 && at_marker(0) {
+        if i == 0 && scan::marker_at(content, 0).is_some() {
             return Some(0);
         }
-        (is_ws(b[i]) && at_marker(i + 1)).then_some(i + 1)
+        (is_ws(b[i]) && b.get(i + 1) == Some(&b'@') && scan::marker_at(content, i + 1).is_some())
+            .then_some(i + 1)
     })
 }
 
@@ -695,9 +683,9 @@ pub(crate) fn collect_references_in(text: &str, masked: &str) -> Vec<Reference> 
     for (start, end) in html_comments_in(masked) {
         let raw = &text[start..end];
         let content = &raw[4..raw.len() - 3];
-        let trimmed = content.trim_start_matches(is_js_whitespace);
-        if let Some((timestamp, len)) = block_prefix(trimmed) {
-            let targets = parse_targets(&trimmed[len..]);
+        let mut from = 0;
+        if let Some((timestamp, st, en)) = block_statement(content) {
+            let targets = parse_targets(&content[st..en]);
             refs.push(make(
                 refs.len() + 1,
                 raw,
@@ -707,10 +695,9 @@ pub(crate) fn collect_references_in(text: &str, masked: &str) -> Vec<Reference> 
                 timestamp,
                 targets,
             ));
-            continue;
+            from = en;
         }
         let cb = content.as_bytes();
-        let mut from = 0;
         while let Some(k) = content[from..].find("ref:") {
             let at = from + k;
             from = at + 4;
@@ -781,14 +768,14 @@ pub(crate) fn reference_timestamp_spans_in(text: &str, masked: &str) -> Vec<(usi
         .into_iter()
         .filter_map(|(start, end)| {
             let content = &text[start + 4..end - 3];
-            let trimmed = content.trim_start_matches(is_js_whitespace);
-            let (timestamp, len) = block_prefix(trimmed)?;
+            let (timestamp, st, en) = block_statement(content)?;
             let timestamp = timestamp?;
-            if parse_targets(&trimmed[len..]).is_empty() {
+            if parse_targets(&content[st..en]).is_empty() {
                 return None;
             }
             // After `<!--`, the leading whitespace and `ref%`.
-            let at = end - 3 - trimmed.len() + 4;
+            let head = content.len() - content.trim_start_matches(is_js_whitespace).len();
+            let at = start + 4 + head + 4;
             Some((at, at + timestamp.len()))
         })
         .collect()
@@ -863,6 +850,70 @@ mod tests {
             assert_eq!(refs[0].raw, "a.md:3", "{text:?}");
             assert_eq!(refs[0].targets[0].unparsed, None, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_block_reference_ends_at_the_first_message() {
+        // The block keeps its whole span and its `ref%ts:`; its statement
+        // stops at the marker, in both shapes, and may span lines before it.
+        for (text, block) in [
+            (
+                "<!--\nref: a.md:1\n@agent q\n-->",
+                "<!--\nref: a.md:1\n@agent q\n-->",
+            ),
+            (
+                "x <!-- ref: a.md:1 @agent q -->",
+                "<!-- ref: a.md:1 @agent q -->",
+            ),
+            (
+                "<!--\nref: a.md:1;\nb.md:2\n@me x\n-->",
+                "<!--\nref: a.md:1;\nb.md:2\n@me x\n-->",
+            ),
+            (
+                "<!-- ref%1VB66I0Y: a.md:1 @agent%1VB66I0Y q -->",
+                "<!-- ref%1VB66I0Y: a.md:1 @agent%1VB66I0Y q -->",
+            ),
+        ] {
+            let refs = collect_references(text);
+            assert_eq!(refs.len(), 1, "{text:?}");
+            assert_eq!(refs[0].raw, block, "{text:?}");
+            for target in &refs[0].targets {
+                assert_eq!(target.unparsed, None, "{text:?}");
+                assert!(target.line_range.is_some(), "{text:?}");
+            }
+        }
+        // The scan's marker rule: a line end after the marker counts.
+        for text in [
+            "<!--\nref: a.md:1\n@agent\nq\n-->",
+            "<!--\r\nref: a.md:1\r\n@me\r\n-->",
+            "<!-- @agent q\n@me see ref: a.md:1 @me\nx -->",
+        ] {
+            let refs = collect_references(text);
+            assert_eq!(refs[0].targets[0].raw, "a.md:1", "{text:?}");
+            assert_eq!(refs[0].targets[0].unparsed, None, "{text:?}");
+        }
+        // A snapshot holding a marker is cut there, as the scan reads a
+        // message from it: the snapshot is reported unclosed.
+        let refs = collect_references("<!--\nref: a.md:1 {&&s\nmeet @ noon\ns&&}\n-->");
+        assert_eq!(refs[0].targets[0].raw, "a.md:1 {&&s\nmeet");
+        let refs = collect_references("<!-- ref: a.md:1 @agent see ref: b.md:2 -->");
+        let targets: Vec<_> = refs.iter().map(|r| r.targets[0].raw.as_str()).collect();
+        assert_eq!(targets, ["a.md:1", "b.md:2"]);
+        // An escaped marker is statement text; no target before the marker
+        // is no reference, like `<!-- ref: -->`.
+        assert_eq!(
+            collect_references(r"<!-- ref: a.md:1 \@agent q -->")[0].targets[0]
+                .unparsed
+                .as_deref(),
+            Some(r"\@agent q")
+        );
+        assert!(collect_references("<!-- ref%1VB66I0Y: @agent q -->").is_empty());
+        assert!(collect_references("<!-- ref @agent q -->").is_empty());
+        assert_eq!(
+            collect_references("<!-- ref:@agent q -->")[0].targets[0].raw,
+            "@agent q"
+        );
+        assert!(reference_timestamp_spans("<!-- ref%1VB66I0Y: @agent q -->").is_empty());
     }
 
     #[test]

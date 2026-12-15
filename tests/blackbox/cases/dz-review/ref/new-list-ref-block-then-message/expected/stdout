@@ -1,0 +1,12 @@
+doc.md:4 -> source.md:1
+  line one
+doc.md:9 -> source.md:2
+  line two
+doc.md:12 -> source.md:1
+  line one
+doc.md:12 -> source.md:3
+  line three
+doc.md:16 -> source.md:2
+  line two
+doc.md:21 -> source.md:3
+  line three

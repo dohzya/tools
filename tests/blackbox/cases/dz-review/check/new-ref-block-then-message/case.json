@@ -1,0 +1,13 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-ref-messages",
+  "args": [
+    "check",
+    "doc.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/*"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (2026-12-15): a block reference (<!-- ref: ... -->) followed by a message, expanded or inline, ends at the first message marker; the rest of the block is a conversation, whose messages may hold inline references. Before, the last target ran into the messages and was invalid (Deno did the same)."
+}

@@ -240,7 +240,7 @@ impl MarkerMatch {
 /// Marker, byte range of its `%timestamp` value, end of the match.
 type MarkerParts = (Marker, Option<(usize, usize)>, usize);
 
-fn marker_at(s: &str, p: usize) -> Option<MarkerParts> {
+pub(crate) fn marker_at(s: &str, p: usize) -> Option<MarkerParts> {
     let b = s.as_bytes();
     for (name, marker) in [
         ("@agent", Marker::Agent),
