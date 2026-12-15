@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "entries": {
+    "rvw_K2jQOgrcX0k": {
+      "file": "doc.md",
+      "range": {
+        "startLine": 4,
+        "endLine": 6
+      },
+      "mrfi": "~{v0;r=4:1-6:4;p=h1[1];fh=xxh64:IJXm22a4;hh=smh64:c9ffda313b64c9b4;ctx=pre:Q81QGdvl,suf:cfmVBF9Q;doc=smh64:c9ffda313b64c9b4}"
+    },
+    "rvw_2PaYZfeydUh": {
+      "file": "doc.md",
+      "range": {
+        "startLine": 9,
+        "endLine": 10
+      },
+      "mrfi": "~{v0;r=9:1-10:29;p=h1[1];fh=xxh64:HH5Wo41f;hh=smh64:c9ffda313b64c9b4;ctx=pre:Y0ucFQmW,suf:rzWtdMwJ;doc=smh64:c9ffda313b64c9b4}"
+    }
+  }
+}

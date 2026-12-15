@@ -1,0 +1,22 @@
+
+────────────────────────────────────────────────
+1/2 open conversation K2jQOg doc.md:4-6
+ 2 │ 
+ 3 │ - Item
+>4 │   <!--
+>5 │   @agent Indented question?
+>6 │ -->
+<!--
+@agent Indented question?
+-->
+Action [n]ext [d]elete [o]k [r]eply next-[f]ile [q]uit [?]: Reply: 
+────────────────────────────────────────────────
+2/2 open conversation 2PaYZf doc.md:9-10
+  7 │ -->
+  8 │ 
+> 9 │ Closer after text.
+>10 │ <!--
+<!--
+@agent Same line closer?
+-->
+Action [n]ext [d]elete [o]k [r]eply next-[f]ile [q]uit [?]: Reply: 

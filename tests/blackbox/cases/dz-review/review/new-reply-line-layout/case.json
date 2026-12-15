@@ -1,0 +1,17 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-reply-layout",
+  "args": [
+    "review",
+    "doc.md"
+  ],
+  "files": [
+    "doc.md",
+    ".dz-review/reference-map.json"
+  ],
+  "normalize": [
+    "iso-ts"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (2026-12-15, plan step 12, D2 and D4): a reply line of a block spanning lines indents like the last message when only blanks precede its marker, else like the closer line (it took the closer line indent), and the blanks before a line break the reply inserts are dropped (Same line closer? used to keep its trailing blank). The VS Code extension writes its replies with the same core."
+}

@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- **critique:** A reply written on its own line (`agent respond`, the `review` reply and `ok`) is indented like the last message when that one starts its line (it took the indent of the closer's line), and a reply inserted where the closer shares its line with text no longer leaves the blanks of that text at the end of the line it breaks.
 - **vscode:** The review panel lists items through the same core as the `critique` CLI. Newly assigned item ids now match the CLI's and no longer depend on the panel filter; ids already stored in the reference map are kept.
 - **vscode:** A `{?? ??}` block without `@agent`/`@me` markers is shown as a discussion, as in the CLI, instead of a conversation.
 - **vscode:** Short item ids are unique across every file of the project's reference map, not only within the open file.

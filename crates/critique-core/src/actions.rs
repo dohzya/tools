@@ -4,7 +4,9 @@
 //! applies without replacing the whole document. Both are id-free: they never read
 //! or write the reference map.
 
+use crate::compose::{self, NewMessage};
 use crate::escape;
+use crate::layout::{self, ConversationLayout};
 use crate::scan::{self, Annotation, Kind, Marker, Syntax};
 
 /// What to do with an item.
@@ -253,34 +255,61 @@ fn line_start_before(text: &str, pos: usize) -> usize {
     text[..pos].rfind(['\n', '\r']).map_or(0, |i| i + 1)
 }
 
-/// Appends `line` (a message without trailing newline) before the closing marker.
-fn append_line(raw: &str, close: usize, line: &str) -> String {
-    if scan::is_inline(raw) {
-        let before = &raw[..close];
-        let prefix = if ends_with_ws(before) { "" } else { " " };
-        return format!("{before}{prefix}{line} {}", &raw[close..]);
-    }
-    let eol = dominant_eol(raw);
-    let close_line_start = line_start_before(raw, close);
-    let close_line = &raw[close_line_start..close];
-    let indent: String = close_line
-        .chars()
-        .take_while(|c| *c == ' ' || *c == '\t')
-        .collect();
-    let full = format!("{indent}{}{eol}", escape::before_line_end(line));
-    if close_line.chars().all(|c| c == ' ' || c == '\t') {
-        return format!(
-            "{}{full}{}",
-            &raw[..close_line_start],
-            &raw[close_line_start..]
-        );
-    }
-    let prefix = if raw[..close].ends_with(['\n', '\r']) {
-        ""
-    } else {
-        eol
+/// Appends the message `head body` (`head`: the marker with its stamp;
+/// `body` escaped) to the conversation block `raw`: on its last line when
+/// the block is inline, else on a line of its own before the closer,
+/// indented like the last message when only blanks precede its marker, else
+/// like the closer's line (D2), and without the blanks that would end the
+/// line it breaks (D4). Returns the edit of `raw` and where the body starts
+/// in the edited block.
+fn append_message(raw: &str, head: &str, body: &str) -> (TextEdit, usize) {
+    let close = scan::conversation_close_start(raw);
+    let insert = |at: usize, text: String| TextEdit {
+        start: at,
+        end: at,
+        text,
     };
-    format!("{}{prefix}{full}{}", &raw[..close], &raw[close..])
+    if scan::is_inline(raw) {
+        let prefix = if ends_with_ws(&raw[..close]) { "" } else { " " };
+        let text = format!("{prefix}{head} {body} ");
+        return (insert(close, text), close + prefix.len() + head.len() + 1);
+    }
+    let blanks = [' ', '\t'];
+    let close_line = line_start_before(raw, close);
+    let indent = match scan::review_lines(raw).last() {
+        Some(l)
+            if raw[..l.marker_start]
+                .trim_end_matches(blanks)
+                .ends_with(['\n', '\r']) =>
+        {
+            &raw[l.spans.indent.start..l.spans.indent.end]
+        }
+        _ => {
+            let line = &raw[close_line..close];
+            &line[..line.len() - line.trim_start_matches(blanks).len()]
+        }
+    };
+    let eol = dominant_eol(raw);
+    let line = format!(
+        "{indent}{}{eol}",
+        escape::before_line_end(&format!("{head} {body}"))
+    );
+    let body_in_line = indent.len() + head.len() + 1;
+    if raw[close_line..close].trim_start_matches(blanks).is_empty() {
+        return (insert(close_line, line), close_line + body_in_line);
+    }
+    let kept = raw[..close].trim_end_matches(blanks).len();
+    let ended = format!(
+        "{}{eol}",
+        escape::before_line_end(&raw[..kept]).split_at(kept).1
+    );
+    let body_start = kept + ended.len() + body_in_line;
+    let edit = TextEdit {
+        start: kept,
+        end: close,
+        text: format!("{ended}{line}"),
+    };
+    (edit, body_start)
 }
 
 /// `body` escaped for the block `raw` (see [`escape::escape_body`]).
@@ -291,26 +320,103 @@ fn escaped(raw: &str, body: &str) -> String {
 
 /// Appends a human `@me body` reply (`body` as read, escaped here).
 pub fn append_human_reply(raw: &str, body: &str) -> String {
-    append_line(
-        raw,
-        scan::conversation_close_start(raw),
-        &format!("@me {}", escaped(raw, body)),
-    )
+    let (edit, _) = append_message(raw, "@me", &escaped(raw, body));
+    apply_edits(raw, &[edit])
 }
 
 /// Appends an `@agent%<timestamp> body` reply. `timestamp` is the ISO value;
 /// `body` is the text as read, escaped here.
 pub fn append_agent_reply(raw: &str, body: &str, timestamp: &str) -> String {
-    let close = if raw.ends_with("-->") {
-        raw.rfind("-->").unwrap_or(0)
-    } else {
-        raw.rfind("??}").unwrap_or(raw.len().saturating_sub(1))
+    let head = format!("@agent%{timestamp}");
+    let (edit, _) = append_message(raw, &head, &escaped(raw, body));
+    apply_edits(raw, &[edit])
+}
+
+/// `marker%stamp`.
+fn head((marker, stamp): NewMessage) -> String {
+    let stamp = stamp.map(|v| format!("%{v}")).unwrap_or_default();
+    format!("{marker}{stamp}")
+}
+
+/// [`append_message`] on the conversation `c` of `text`, the body as read.
+fn append_to(text: &str, c: &ConversationLayout, message: NewMessage, body: &str) -> Edit {
+    let raw = &text[c.span.start..c.span.end];
+    let body = escape::escape_body(body, c.syntax);
+    let (edit, body_start) = append_message(raw, &head(message), &body);
+    Edit {
+        cursor: Some(c.span.start + body_start),
+        edits: vec![TextEdit {
+            start: c.span.start + edit.start,
+            end: c.span.start + edit.end,
+            text: edit.text,
+        }],
+    }
+}
+
+/// Appends the reply `body` (as read: trimmed and escaped here) to the
+/// conversation holding `at` (see [`layout::conversation_at`]), as the CLI
+/// `review` reply does, with `message` as its marker and stamp. An inline
+/// block stays inline (D3). `None` for a blank body (D10) and away from a
+/// conversation. No cursor: the review panel replies without moving it.
+pub fn reply(text: &str, at: usize, message: NewMessage, body: &str) -> Option<Edit> {
+    let body = md_manipulator::mrfi::js_trim(body);
+    if body.is_empty() {
+        return None;
+    }
+    let c = layout::conversation_at(text, at)?;
+    Some(Edit {
+        cursor: None,
+        ..append_to(text, &c, message, body)
+    })
+}
+
+/// An empty message to type into at the end of the conversation holding
+/// `at`, the cursor at its body: the trailing empty human message when
+/// `message` could stand for it (an `@` one, or an `@me` one when `message`
+/// is `@me`), else a new one, appended as by [`reply`]. `None` away from a
+/// conversation.
+pub fn human_line(text: &str, at: usize, message: NewMessage) -> Option<Edit> {
+    let c = layout::conversation_at(text, at)?;
+    let last = c.messages.last()?;
+    let reusable = match last.role {
+        Marker::Quick => true,
+        Marker::Me => message.0 == Marker::Me.as_str(),
+        Marker::Agent => false,
     };
-    append_line(
-        raw,
-        close,
-        &format!("@agent%{timestamp} {}", escaped(raw, body)),
-    )
+    if reusable && last.spans.body.start == last.spans.body.end {
+        return Some(Edit {
+            edits: Vec::new(),
+            cursor: Some(last.spans.gap.end),
+        });
+    }
+    Some(append_to(text, &c, message, ""))
+}
+
+/// The new message of a line break typed in the conversation holding `at`:
+/// a compact conversation is expanded with it (see [`compose::expand`]);
+/// otherwise it is appended when `at` is on the closer's line, the last
+/// message's or the last line holding text. `None` elsewhere, where the
+/// editor breaks the line itself.
+pub fn new_line(text: &str, at: usize, message: NewMessage) -> Option<Edit> {
+    let c = layout::conversation_at(text, at)?;
+    if compose::is_compact(text, &c) {
+        return compose::expand(text, at, Some(message));
+    }
+    let b = text.as_bytes();
+    let mut end = c.close.start;
+    while end > c.open.end && scan::is_ws(b[end - 1]) {
+        end -= 1;
+    }
+    let last = c.messages.last()?;
+    let line = line_start_before(text, at);
+    let targets = [c.close.start, last.spans.indent.start]
+        .into_iter()
+        // `end` follows a non-blank byte, so it is on that byte's line.
+        .chain((end > c.open.end).then_some(end));
+    targets
+        .map(|t| line_start_before(text, t))
+        .any(|t| t == line)
+        .then(|| append_to(text, &c, message, ""))
 }
 
 fn toggle_human_ok(raw: &str) -> String {
@@ -449,6 +555,155 @@ mod tests {
         );
         // Document text: a trailing backslash is a hard line break, kept.
         assert_eq!(replacement("{++a\\\nb++}", &Action::Apply), "a\\\nb");
+    }
+
+    #[test]
+    fn a_reply_line_indents_like_the_last_message_alone_on_its_line() {
+        // D2: else like the closer's line.
+        for (raw, expected) in [
+            ("<!--\n  @agent q\n-->", "<!--\n  @agent q\n  @me yes\n-->"),
+            (
+                "<!--\n  see @agent q\n    -->",
+                "<!--\n  see @agent q\n    @me yes\n    -->",
+            ),
+            ("<!-- @agent q\n  -->", "<!-- @agent q\n  @me yes\n  -->"),
+            (
+                "<!--\n\t@agent q\n  -->",
+                "<!--\n\t@agent q\n\t@me yes\n  -->",
+            ),
+        ] {
+            assert_eq!(append_human_reply(raw, "yes"), expected, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn a_reply_line_drops_the_blanks_before_its_line_break() {
+        // D4: a block spanning lines gets a new line, without the blanks
+        // left before it; a trailing backslash stays text.
+        for (raw, expected) in [
+            ("<!--\n@agent q -->", "<!--\n@agent q\n@me yes\n-->"),
+            (
+                "<!-- @agent q\n@me a \t-->",
+                "<!-- @agent q\n@me a\n@me yes\n-->",
+            ),
+            ("<!--\n@agent C:\\ -->", "<!--\n@agent C:\\\\\n@me yes\n-->"),
+            (
+                "<!--\n@agent C:\\\\ -->",
+                "<!--\n@agent C:\\\\\n@me yes\n-->",
+            ),
+        ] {
+            assert_eq!(append_human_reply(raw, "yes"), expected, "{raw:?}");
+        }
+    }
+
+    fn edited(text: &str, edit: &Edit) -> String {
+        let out = apply_edits(text, &edit.edits);
+        match edit.cursor {
+            Some(c) => format!("{}|{}", &out[..c], &out[c..]),
+            None => out,
+        }
+    }
+
+    #[test]
+    fn a_reply_request_writes_the_body_where_the_block_takes_it() {
+        let me = ("@me", None);
+        let reply_at = |text: &str, body: &str| reply(text, 2, me, body).map(|e| edited(text, &e));
+        // D3: an inline block stays inline.
+        assert_eq!(
+            reply_at("x <!-- @agent q --> y", "yes").as_deref(),
+            Some("x <!-- @agent q @me yes --> y")
+        );
+        assert_eq!(
+            reply_at("x <!--\n@agent q\n--> y", "  a --> b \n").as_deref(),
+            Some("x <!--\n@agent q\n@me a --\\> b\n--> y")
+        );
+        // D10: nothing to write.
+        assert_eq!(reply_at("x <!-- @agent q --> y", " \n "), None);
+        assert_eq!(reply("x {++a++}", 2, me, "yes"), None);
+        let stamped = reply("x <!-- @agent q -->", 2, ("@me", Some("T")), "ok").unwrap();
+        assert_eq!(
+            edited("x <!-- @agent q -->", &stamped),
+            "x <!-- @agent q @me%T ok -->"
+        );
+    }
+
+    #[test]
+    fn a_human_line_reuses_a_trailing_empty_message_it_could_be() {
+        let line = |text: &str, at: usize, m: NewMessage| {
+            human_line(text, at, m).map(|e| edited(text, &e))
+        };
+        let quick = ("@", None);
+        let me = ("@me", Some("T"));
+        assert_eq!(
+            line("{?? @agent note @  ??}", 5, quick).as_deref(),
+            Some("{?? @agent note @  |??}")
+        );
+        assert_eq!(
+            line("{?? @agent note @me  ??}", 5, me).as_deref(),
+            Some("{?? @agent note @me  |??}")
+        );
+        assert_eq!(
+            line("<!--\n@agent q\n@ \n-->", 0, me).as_deref(),
+            Some("<!--\n@agent q\n@ |\n-->")
+        );
+        // Live mode writes `@`: an empty `@me` is not reused.
+        assert_eq!(
+            line("{?? @agent note @me  ??}", 5, quick).as_deref(),
+            Some("{?? @agent note @me  @ | ??}")
+        );
+        assert_eq!(
+            line("{?? @agent note ??}", 5, quick).as_deref(),
+            Some("{?? @agent note @ | ??}")
+        );
+        assert_eq!(
+            line("{?? @agent note ??}", 5, me).as_deref(),
+            Some("{?? @agent note @me%T | ??}")
+        );
+        assert_eq!(
+            line("<!--\n@agent note\n@me ok\n-->", 20, quick).as_deref(),
+            Some("<!--\n@agent note\n@me ok\n@ |\n-->")
+        );
+        // D4: a block spanning lines gets a line.
+        assert_eq!(
+            line("<!-- @agent q\n@me a -->", 15, quick).as_deref(),
+            Some("<!-- @agent q\n@me a\n@ |\n-->")
+        );
+        assert_eq!(line("a {++b++}", 3, quick), None);
+    }
+
+    #[test]
+    fn a_new_line_expands_a_compact_block_or_appends_at_its_end() {
+        let new =
+            |text: &str, at: usize| new_line(text, at, ("@me", None)).map(|e| edited(text, &e));
+        assert_eq!(
+            new("foo <!-- @agent note --> baz", 9).as_deref(),
+            Some("foo <!--\n@agent note\n@me |\n--> baz")
+        );
+        let text = "<!--\n@agent note\nmore\n-->\nafter";
+        let at_line = |n: usize| {
+            text.split_inclusive('\n')
+                .take(n)
+                .map(str::len)
+                .sum::<usize>()
+        };
+        // The last message's line, the last content line, the closer's.
+        for at in [at_line(1), at_line(2) + 4, at_line(3)] {
+            assert_eq!(
+                new(text, at).as_deref(),
+                Some("<!--\n@agent note\nmore\n@me |\n-->\nafter"),
+                "{at}"
+            );
+        }
+        // Elsewhere the editor inserts its own line break.
+        assert_eq!(new(text, 2), None);
+        // Away from the end, past a non-ASCII last character.
+        assert_eq!(new("<!--\n@agent é\n-->", 0), None);
+        assert_eq!(new("<!--\n@agent q\n@me a\n-->", 5), None);
+        assert_eq!(new(text, at_line(4) + 1), None);
+        assert_eq!(
+            new("<!--\r\n@agent q\r\n-->", 17).as_deref(),
+            Some("<!--\r\n@agent q\r\n@me |\r\n-->")
+        );
     }
 
     const EOLS: [&str; 3] = ["\n", "\r\n", "\r"];

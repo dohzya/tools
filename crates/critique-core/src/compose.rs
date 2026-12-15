@@ -259,6 +259,14 @@ pub fn expand(text: &str, at: usize, message: Option<NewMessage>) -> Option<Edit
     })
 }
 
+/// The opener of `c` shares its line with the content (step 10 (a): the
+/// shape the editor toggles, not [`scan::is_inline`]).
+pub(crate) fn is_compact(text: &str, c: &ConversationLayout) -> bool {
+    !text[c.open.end..]
+        .trim_start_matches([' ', '\t'])
+        .starts_with(['\n', '\r'])
+}
+
 /// Expands the conversation holding `at` (see [`expand`]) when its opener
 /// shares its line with the content, else compacts it on one line, the text
 /// before its first message and its messages separated by a blank (what is
@@ -266,8 +274,7 @@ pub fn expand(text: &str, at: usize, message: Option<NewMessage>) -> Option<Edit
 /// a conversation.
 pub fn toggle_shape(text: &str, at: usize) -> Option<Edit> {
     let c = layout::conversation_at(text, at)?;
-    let after_open = text[c.open.end..].trim_start_matches([' ', '\t']);
-    if !after_open.starts_with(['\n', '\r']) {
+    if is_compact(text, &c) {
         return expand(text, at, None);
     }
     let (open, close) = (c.syntax.opener(), c.syntax.closer());
