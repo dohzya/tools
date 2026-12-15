@@ -738,11 +738,6 @@ enum EditRequest {
     ToggleShape {
         at: usize,
     },
-    Expand {
-        at: usize,
-        marker: MarkerRequest,
-        stamp: Option<StampRequest>,
-    },
     Stamp {
         at: usize,
         stamp: StampRequest,
@@ -856,11 +851,6 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
             Some(compose::wrap(text, start, end, kind, stamp.as_deref()))
         }
         EditRequest::ToggleShape { at } => compose::toggle_shape(text, byte_offset(text, at)?),
-        EditRequest::Expand { at, marker, stamp } => {
-            let at = byte_offset(text, at)?;
-            let stamp = stamp_value(stamp)?;
-            compose::expand(text, at, Some((marker.as_str(), stamp.as_deref())))
-        }
         EditRequest::Stamp { at, stamp } => {
             actions::stamp(text, byte_offset(text, at)?, &stamp.value()?)
         }
@@ -913,15 +903,15 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
 
 /// Result of the edit `request` (JSON, a tagged `op`: `resolve { at,
 /// resolution }`, `create { start, end, syntax, shape, marker, body, stamp
-/// }`, `wrap { start, end, kind, stamp }`, `toggleShape { at }`, `expand {
-/// at, marker, stamp }` (one message per line, plus one to type), `stamp {
+/// }`, `wrap { start, end, kind, stamp }`, `toggleShape { at }`, `stamp {
 /// at, stamp }` (the message or annotation at `at`), `reply { at, body,
 /// marker, stamp }` (no cursor; `null` for a blank body), `humanLine { at,
 /// marker, stamp }` (a message to type, a trailing empty one reused: no
 /// edit, the cursor at its body), `newLine { at, marker, stamp }` (`null`
 /// where the editor breaks the line itself), `addOk { at, marker, stamp }`
-/// (no edit when resolved already) and `removeOk { at }`, a stamp being
-/// `{ unixSeconds, offsetMinutes, format }` or, except for `stamp`, `null`)
+/// (no edit when resolved already), `removeOk { at }` and `delete { at }`, a
+/// stamp being `{ unixSeconds, offsetMinutes, format }` or, except for
+/// `stamp`, `null`)
 /// on `text`, as JSON: `{ edits: [{ start, end, text }], cursor? }` with
 /// UTF-16 offsets (edits in document order, offsets of `text`; the cursor in
 /// the edited text), `null` when there is nothing to do at `at`, or
@@ -1917,34 +1907,12 @@ mod edit_tests {
     }
 
     #[test]
-    fn expand_adds_a_stamped_message_to_type() {
+    fn expand_is_no_request_since_new_line_expands() {
         let text = "- 😀 {?? @agent q ??}";
-        let out = request(
-            text,
-            serde_json::json!({
-                "op": "expand", "at": 5, "marker": "@me",
-                "stamp": { "unixSeconds": STAMP, "offsetMinutes": 60, "format": "compact" },
-            }),
-        );
-        let ts = compact_stamp();
-        let head = format!("- 😀 {{??\n  @agent q\n  @me%{ts} ");
-        assert_eq!(applied(text, &out), format!("{head}\n  ??}}"));
-        assert_eq!(out["cursor"], head.encode_utf16().count());
-        let out = request(
-            text,
-            serde_json::json!({ "op": "expand", "at": 5, "marker": "@", "stamp": null }),
-        );
-        assert_eq!(applied(text, &out), "- 😀 {??\n  @agent q\n  @ \n  ??}");
-        assert_eq!(
-            request(
-                "x",
-                serde_json::json!({ "op": "expand", "at": 0, "marker": "@", "stamp": null })
-            ),
-            serde_json::Value::Null
-        );
         for bad in [
-            serde_json::json!({ "op": "expand", "at": 5, "marker": "@agent", "stamp": null }),
-            serde_json::json!({ "op": "expand", "at": 3, "marker": "@", "stamp": null }),
+            serde_json::json!({ "op": "expand", "at": 5, "marker": "@me", "stamp": null }),
+            serde_json::json!({ "op": "newLine", "at": 5, "marker": "@agent", "stamp": null }),
+            serde_json::json!({ "op": "newLine", "at": 3, "marker": "@", "stamp": null }),
             serde_json::json!({ "op": "toggleShape", "at": 3 }),
             serde_json::json!({ "op": "toggleShape", "at": 5, "extra": 1 }),
         ] {

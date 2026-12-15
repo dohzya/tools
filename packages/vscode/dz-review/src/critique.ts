@@ -408,7 +408,7 @@ export type EditRequest =
   }
   | { readonly op: "toggleShape"; readonly at: number }
   | {
-    readonly op: "expand" | "humanLine" | "newLine" | "addOk";
+    readonly op: "humanLine" | "newLine" | "addOk";
     readonly at: number;
     readonly marker: Note["marker"];
     readonly stamp: Stamp | null;
