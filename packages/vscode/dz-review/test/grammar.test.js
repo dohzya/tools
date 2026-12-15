@@ -28,11 +28,11 @@ test("global list fallback starts HTML and custom conversations", () => {
   ]);
   assert.equal(
     grammar.repository["md-review-conversation"].begin,
-    `<!--(?=(?:(?!-->)[\\s\\S])*\\s*@(agent|me)?(?:%(?:${GRAMMAR_TIMESTAMP_PATTERN}))?(?=\\s|$|-->))`,
+    `<!--(?=(?:(?:(?!-->)[\\s\\S])*\\s)?@(agent|me)?(?:%(?:${GRAMMAR_TIMESTAMP_PATTERN}))?(?=\\s|$|-->))`,
   );
   assert.equal(
     grammar.repository["md-review-custom-conversation"].begin,
-    `\\{\\?\\?(?=(?:(?!\\?\\?\\})[\\s\\S])*\\s*@(agent|me)?(?:%(?:${GRAMMAR_TIMESTAMP_PATTERN}))?(?=\\s|$|\\?\\?\\}))`,
+    `\\{\\?\\?(?=(?:(?:(?!\\?\\?\\})[\\s\\S])*\\s)?@(agent|me)?(?:%(?:${GRAMMAR_TIMESTAMP_PATTERN}))?(?=\\s|$|\\?\\?\\}))`,
   );
   assert.equal(
     grammar.repository["md-review-custom-conversation"].end,
@@ -40,32 +40,80 @@ test("global list fallback starts HTML and custom conversations", () => {
   );
 });
 
-test("a role glued to the closer is a role", () => {
-  // Decided 2026-12-15 (Etienne), as the core reads it: `q @me-->` is
-  // `q @me -->`. The role patterns are shared by both block syntaxes, so
-  // they accept either closer.
-  const grammar = readGrammar("md-review-injection.tmLanguage.json");
-  const begin = new RegExp(grammar.repository["md-review-conversation"].begin);
-  assert.match("<!-- q @me-->", begin);
-  const custom = new RegExp(
-    grammar.repository["md-review-custom-conversation"].begin,
-  );
-  assert.match("{?? q @me%1VB66I0Y??}", custom);
+// The role patterns a block (or a grammar's top level) includes.
+function rolePatterns(grammar, patterns) {
+  return patterns
+    .map(({ include }) => grammar.repository[include.slice(1)])
+    .filter((entry) => entry.name?.startsWith("comment.line.md-review."))
+    .map((entry) => new RegExp(entry.match));
+}
+
+const HTML_ROLES = {
+  // A role may end at its block's own closer (decided 2026-12-15, Etienne:
+  // `q @me-->` is `q @me -->`) and start right after its own opener
+  // (`<!--@me x` is `<!-- @me x`), as the core reads them.
+  roles: ["@me-->", "<!--@me x", "q @agent%1VB66I0Y-->", "<!--@-->", "@ x"],
+  text: ["@me??}", "{??@me x", "x@me y", "\\@me y", "@mention-->"],
+};
+const CUSTOM_ROLES = {
+  roles: ["@me??}", "{??@me x", "q @agent%1VB66I0Y??}", "{??@??}", "@ x"],
+  text: ["@me-->", "<!--@me x", "x@me y", "\\@me y", "@mention??}"],
+};
+
+function assertRoles(patterns, { roles, text }, label) {
+  for (const sample of roles) {
+    assert.ok(patterns.some((p) => p.test(sample)), `${label}: ${sample}`);
+  }
+  for (const sample of text) {
+    assert.ok(!patterns.some((p) => p.test(sample)), `${label}: ${sample}`);
+  }
+}
+
+test("a block's roles follow its own delimiters", () => {
   for (
-    const [key, text] of [
-      ["md-review-human-inline", "@me-->"],
-      ["md-review-agent-inline", "@agent??}"],
-      ["md-review-human-quick-inline", "@-->"],
+    const filename of [
+      "md-review-injection.tmLanguage.json",
+      "md-review-list-injection.tmLanguage.json",
     ]
   ) {
-    const match = grammar.repository[key]?.match;
-    assert.ok(match, key);
-    assert.match(text, new RegExp(match), key);
+    const grammar = readGrammar(filename);
+    const repo = grammar.repository;
+    assertRoles(
+      rolePatterns(grammar, repo["md-review-conversation"].patterns),
+      HTML_ROLES,
+      `${filename} <!--`,
+    );
+    assertRoles(
+      rolePatterns(grammar, repo["md-review-custom-conversation"].patterns),
+      CUSTOM_ROLES,
+      `${filename} {??`,
+    );
+    const begin = new RegExp(repo["md-review-conversation"].begin);
+    const custom = new RegExp(repo["md-review-custom-conversation"].begin);
+    for (const sample of ["<!-- q @me-->", "<!--@me x -->", "<!--@-->"]) {
+      assert.match(sample, begin);
+    }
+    for (const sample of ["{?? q @me%1VB66I0Y??}", "{??@me x ??}"]) {
+      assert.match(sample, custom);
+    }
+    for (const sample of ["<!-- mail me@me -->", "<!-- q @me??} -->"]) {
+      assert.doesNotMatch(sample, begin);
+    }
+    assert.doesNotMatch("{?? q @me--> ??}", custom);
   }
-  assert.doesNotMatch(
-    "@mention-->",
-    new RegExp(grammar.repository["md-review-human-inline"].match),
+  // The top-level role lines of the paragraph injection: a line of a `{??`
+  // block spanning lines (its begin only sees its own line); an HTML
+  // comment spanning lines is `comment.block.html`, for the next grammar.
+  const grammar = readGrammar("md-review-injection.tmLanguage.json");
+  const lines = rolePatterns(grammar, grammar.patterns);
+  assert.equal(lines.length, 3);
+  assertRoles(
+    lines,
+    { roles: ["@me??}", "  @agent q"], text: ["@me-->", "x @me y"] },
+    "top level",
   );
+  const html = readGrammar("md-review-html-comment-injection.tmLanguage.json");
+  assertRoles(rolePatterns(html, html.patterns), HTML_ROLES, "HTML comment");
 });
 
 test("all conversation grammars include inline role scopes", () => {
@@ -78,22 +126,25 @@ test("all conversation grammars include inline role scopes", () => {
     const grammar = readGrammar(filename);
 
     for (
-      const key of ["md-review-conversation", "md-review-custom-conversation"]
+      const [key, prefix] of [
+        ["md-review-conversation", "md-review-"],
+        ["md-review-custom-conversation", "md-review-custom-"],
+      ]
     ) {
       const includes = grammar.repository[key].patterns.map((pattern) =>
         pattern.include
       );
 
       assert(
-        includes.includes("#md-review-agent-inline"),
+        includes.includes(`#${prefix}agent-inline`),
         `${filename}:${key} lacks @agent inline`,
       );
       assert(
-        includes.includes("#md-review-human-inline"),
+        includes.includes(`#${prefix}human-inline`),
         `${filename}:${key} lacks @me inline`,
       );
       assert(
-        includes.includes("#md-review-human-quick-inline"),
+        includes.includes(`#${prefix}human-quick-inline`),
         `${filename}:${key} lacks @ inline`,
       );
     }
