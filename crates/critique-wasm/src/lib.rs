@@ -774,6 +774,9 @@ enum EditRequest {
     RemoveOk {
         at: usize,
     },
+    Delete {
+        at: usize,
+    },
 }
 
 /// Byte range of the UTF-16 selection `[start, end)`.
@@ -890,6 +893,7 @@ fn edit_text(text: &str, request: &str) -> Result<Option<EditView>, String> {
             actions::add_ok(text, at, (marker.as_str(), stamp.as_deref()))
         }
         EditRequest::RemoveOk { at } => actions::remove_ok(text, byte_offset(text, at)?),
+        EditRequest::Delete { at } => actions::delete(text, byte_offset(text, at)?),
     };
     let Some(edit) = edit else {
         return Ok(None);
@@ -2003,6 +2007,17 @@ mod edit_tests {
         let remove = |text: &str| request(text, serde_json::json!({ "op": "removeOk", "at": 3 }));
         assert_eq!(applied(text, &remove(text)), "😀 {?? @agent é ??}");
         assert_eq!(remove("😀 {?? @agent é ??}"), serde_json::Value::Null);
+    }
+
+    #[test]
+    fn delete_removes_the_conversation_and_its_whitespace() {
+        let delete =
+            |text: &str, at: usize| request(text, serde_json::json!({ "op": "delete", "at": at }));
+        let text = "😀\r\n\r\n<!-- @agent é -->\r\n\r\nb";
+        let out = delete(text, 6);
+        assert_eq!(applied(text, &out), "😀\r\n\r\nb");
+        assert!(out.get("cursor").is_none());
+        assert_eq!(delete("😀 {++a++}", 4), serde_json::Value::Null);
     }
 
     #[test]

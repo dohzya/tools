@@ -809,16 +809,19 @@ async function deleteReviewPanelConversation(
     return;
   }
 
-  await editor.edit((edit) => {
-    edit.delete(
-      new vscode.Range(
-        editor.document.positionAt(conversation.start),
-        editor.document.positionAt(
-          trimTrailingBlankLine(editor.document.getText(), conversation.end),
-        ),
-      ),
-    );
+  const result = requestEdit(editor.document.getText(), {
+    op: "delete",
+    at: conversation.start,
   });
+  // The deletion reaches the blanks around the item: it must cover it.
+  if (
+    result &&
+    result.edits.every((edit) =>
+      edit.start <= conversation.start && conversation.end <= edit.end
+    )
+  ) {
+    await applyEdit(editor, result, false);
+  }
 }
 
 async function resolveReviewPanelAnnotation(
@@ -1564,29 +1567,17 @@ async function deleteConversation(): Promise<void> {
     return;
   }
 
-  const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(
-    editor.document.getText(),
-    offset,
-  );
-
-  if (!conversation) {
+  const result = requestEdit(editor.document.getText(), {
+    op: "delete",
+    at: editor.document.offsetAt(editor.selection.active),
+  });
+  if (result === null) {
     void vscode.window.showInformationMessage(
       "No Markdown review conversation at cursor.",
     );
-    return;
+  } else if (result) {
+    await applyEdit(editor, result, true);
   }
-
-  await editor.edit((edit) => {
-    edit.delete(
-      new vscode.Range(
-        editor.document.positionAt(conversation.start),
-        editor.document.positionAt(
-          trimTrailingBlankLine(editor.document.getText(), conversation.end),
-        ),
-      ),
-    );
-  });
 }
 
 function moveToConversation(
@@ -2047,11 +2038,6 @@ function findCurrentConversation(
       ...(timestamp ? { timestamp } : {}),
     })),
   };
-}
-
-function trimTrailingBlankLine(text: string, offset: number): number {
-  const trailingBlankLine = text.slice(offset).match(/^(?:[ \t]*\r?\n){1,2}/);
-  return trailingBlankLine ? offset + trailingBlankLine[0].length : offset;
 }
 
 function getPreferredCommentSyntax(): critique.Note["syntax"] {

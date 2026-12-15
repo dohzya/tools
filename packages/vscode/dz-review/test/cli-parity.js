@@ -49,6 +49,8 @@ const MIN_REPLIES = 150;
 const REPLY_BODIES = ["Thanks", "x --> y ??} z C:\\"];
 // CLI `review` ok toggles compared with `editText` (per conversation, twice).
 const MIN_OKS = 150;
+// CLI `review` deletions compared with `editText` (per conversation).
+const MIN_DELETES = 100;
 
 // The repo's Markdown has almost no CR-only, CRLF or astral text around
 // items: the cases where the wasm facade converts offsets and lines.
@@ -591,6 +593,46 @@ function compareOks(report, rel, cwd, file, stateDir, text, items, critique) {
   fs.writeFileSync(path.join(cwd, file), text);
 }
 
+// Delete: `critique review` answers `n` k times, then `d` and `q`; the
+// extension sends `delete` at the item's start (conversations only, as its
+// command and panel; the CLI deletes any item the same way).
+function compareDeletes(
+  report,
+  rel,
+  cwd,
+  file,
+  stateDir,
+  text,
+  items,
+  critique,
+) {
+  items.forEach((item, k) => {
+    if (item.kind !== "conversation") return;
+    fs.writeFileSync(path.join(cwd, file), text);
+    const out = run(
+      cwd,
+      ["review", file, "--state-dir", stateDir],
+      `${"n\n".repeat(k)}d\nq\n`,
+    );
+    if (out.status !== 0) {
+      report.divergences.push(`${rel}: review exited ${out.status}`);
+      return;
+    }
+    same(
+      report,
+      rel,
+      `review item ${k + 1}`,
+      [k + 1, items.length, item.shortId],
+      reviewHeader(out.stdout, k),
+    );
+    const wasm = editedText(critique, text, { op: "delete", at: item.start });
+    const cli = fs.readFileSync(path.join(cwd, file), "utf8");
+    same(report, rel, `delete item ${k + 1}`, cli, wasm);
+    report.deletes += 1;
+  });
+  fs.writeFileSync(path.join(cwd, file), text);
+}
+
 // "Add timestamp" on every message and annotation of an item against
 // `critique timestamp` on the item alone, with the same clock. The CLI also
 // rewrites the existing timestamps in the format, so both are converted, and
@@ -689,6 +731,7 @@ function main() {
     stamps: 0,
     replies: 0,
     oks: 0,
+    deletes: 0,
     quoted: 0,
     codes: new Set(),
     skipped: [],
@@ -745,6 +788,16 @@ function main() {
         critique,
       );
       compareOks(report, rel, cwd, file, stateDir, text, wasm.items, critique);
+      compareDeletes(
+        report,
+        rel,
+        cwd,
+        file,
+        stateDir,
+        text,
+        wasm.items,
+        critique,
+      );
       compareStamps(report, rel, cwd, text, wasm.items, critique);
       report.files += 1;
       report.items += wasm.items.length;
@@ -754,7 +807,7 @@ function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   console.log(
-    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits, ${report.stamps} stamped items (${report.quoted} left out: quoted syntax), ${report.replies} review replies, ${report.oks} ok toggles compared`,
+    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits, ${report.stamps} stamped items (${report.quoted} left out: quoted syntax), ${report.replies} review replies, ${report.oks} ok toggles, ${report.deletes} deletions compared`,
   );
   for (const s of report.skipped) console.log(`skipped: ${s}`);
   for (const d of report.divergences) console.log(`DIVERGENCE ${d}`);
@@ -764,10 +817,10 @@ function main() {
       report.conversations < MIN_CONVERSATIONS ||
       report.codes.size < MIN_DIAGNOSTIC_CODES || report.edits < MIN_EDITS ||
       report.stamps < MIN_STAMPS || report.replies < MIN_REPLIES ||
-      report.oks < MIN_OKS
+      report.oks < MIN_OKS || report.deletes < MIN_DELETES
     ) {
       console.log(
-        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits, ${MIN_STAMPS} stamped items, ${MIN_REPLIES} review replies, ${MIN_OKS} ok toggles)`,
+        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits, ${MIN_STAMPS} stamped items, ${MIN_REPLIES} review replies, ${MIN_OKS} ok toggles, ${MIN_DELETES} deletions)`,
       );
       process.exitCode = 1;
     }

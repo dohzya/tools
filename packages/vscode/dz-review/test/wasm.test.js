@@ -589,6 +589,17 @@ test("critique wasm editText adds and removes the resolving ok", () => {
   ]);
 });
 
+test("critique wasm editText deletes the conversation at the cursor", () => {
+  const critique = loadCritique();
+  const text = "😀\n\n<!-- @agent q -->\n\nb";
+  const deleted = critique.editText(text, { op: "delete", at: 5 });
+  assert.deepEqual(Array.from(deleted.edits, (e) => ({ ...e })), [
+    { start: 4, end: 23, text: "" },
+  ]);
+  assert.equal(deleted.cursor, undefined);
+  assert.equal(critique.editText("😀 {++a++}", { op: "delete", at: 4 }), null);
+});
+
 test("critique wasm editText stamps the element at the cursor", () => {
   const critique = loadCritique();
   const stamp = { unixSeconds: 1767259800, offsetMinutes: 60, format: "iso" };

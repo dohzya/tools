@@ -427,7 +427,8 @@ export type EditRequest =
     readonly stamp: Stamp | null;
   }
   | { readonly op: "stamp"; readonly at: number; readonly stamp: Stamp }
-  | { readonly op: "removeOk"; readonly at: number };
+  | { readonly op: "removeOk"; readonly at: number }
+  | { readonly op: "delete"; readonly at: number };
 
 const textEditSchema = z.object({
   start: z.number(),

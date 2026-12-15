@@ -3034,17 +3034,18 @@ test("deleteConversation says so when no conversation holds the cursor", async (
   ]);
 });
 
-// D7: the command and the panel eat up to two line breaks after the block
-// (a trailing inline block joins its line with the next one); step 14 moves
-// both to the core's delete_with_whitespace.
+// D7: the command and the panel delete through the core (step 14), with
+// the whitespace the block leaves: they ate up to two line breaks after it
+// (`- item next`, `a `).
 const D7_DELETIONS = [
-  ["- item <!-- @agent x -->\nnext", "- item next"],
+  ["- item <!-- @agent x -->\nnext", "- item\nnext"],
   ["a\n\n<!-- @agent x -->\n\nb", "a\n\nb"],
   ["a\n<!-- @agent x -->\nb", "a\nb"],
-  ["a <!-- @agent x -->", "a "],
+  ["a <!-- @agent x -->", "a"],
+  ["a\r\n  <!-- @agent x -->  \r\nb", "a\r\nb"],
 ];
 
-test("D7: deleteConversation eats up to two line breaks after the block", async () => {
+test("D7: deleteConversation removes the block with its whitespace", async () => {
   for (const [text, expected] of D7_DELETIONS) {
     const harness = createHarness();
     const start = text.indexOf("<!--");
@@ -3056,7 +3057,7 @@ test("D7: deleteConversation eats up to two line breaks after the block", async 
   }
 });
 
-test("D7: the panel delete eats up to two line breaks after the block", async () => {
+test("D7: the panel delete removes the block with its whitespace", async () => {
   for (const [text, expected] of D7_DELETIONS) {
     const harness = createHarness();
     const editor = harness.createEditor(text, { line: 0, character: 0 });
