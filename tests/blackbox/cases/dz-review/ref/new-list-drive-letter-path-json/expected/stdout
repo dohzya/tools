@@ -37,7 +37,7 @@
         "path": "C:/x.md",
         "raw": "C:/x.md:1"
       },
-      "targetFile": "<WORK>/C:/x.md"
+      "targetFile": "C:/x.md"
     },
     {
       "reference": {

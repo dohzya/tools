@@ -1,0 +1,12 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-refs",
+  "args": [
+    "ref",
+    "list",
+    "sub/backslash-paths.md",
+    "--json"
+  ],
+  "behavior": "new-spec",
+  "note": "Inside a Git repo, from a document in sub/: .\\ and ..\\ are relative to the document's folder like ./ and ../ (decided by Etienne 2026-12-16). Until then they were bare paths, relative to the Git root (.\\inner.md pointed at inner.md at the root)."
+}

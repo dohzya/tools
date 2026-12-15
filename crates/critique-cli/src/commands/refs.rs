@@ -5,7 +5,6 @@ use crate::commands::list::{emit_paged, slash};
 use crate::config;
 use crate::ctx::Ctx;
 use crate::files;
-use crate::paths;
 use crate::subargs::{self, Parsed, Spec};
 use critique_core::refs::{self, Reference, Target};
 use critique_core::{ids, review, scan};
@@ -113,38 +112,20 @@ fn versioned(key: &str, value: &Value) -> String {
     format!("{{\n  \"version\": 1,\n  \"{key}\": {body}\n}}\n")
 }
 
-/// `./x` and `../x` are file-relative; other relative paths are relative to
-/// the git root (else to the file). No path (`!id`): the file itself.
 fn target_file(ctx: &Ctx<'_>, source: &str, path: &str, git_root: Option<&Path>) -> String {
-    let cwd = ctx.host.cwd();
-    let abs = |p: &Path| paths::slashes(&paths::normalize(&cwd.join(p)));
-    if path.is_empty() {
-        return abs(Path::new(source));
-    }
-    if Path::new(path).is_absolute() {
-        return path.to_string();
-    }
-    let source_dir = Path::new(source).parent().unwrap_or_else(|| Path::new(""));
-    if path.starts_with("./") || path.starts_with("../") {
-        return abs(&source_dir.join(path));
-    }
-    match git_root {
-        Some(root) => paths::slashes(&paths::normalize(&root.join(path))),
-        None => abs(&source_dir.join(path)),
-    }
-}
-
-fn excerpt(text: &str, range: refs::LineRange) -> String {
-    let lines = critique_core::scan::lines(text);
-    let start = (range.start as usize - 1).min(lines.len());
-    let end = (range.end as usize).min(lines.len());
-    lines[start..end].join("\n")
+    let root = git_root.map(|r| r.to_string_lossy());
+    refs::target_file(
+        &ctx.host.cwd().to_string_lossy(),
+        source,
+        path,
+        root.as_deref(),
+    )
 }
 
 fn excerpt_of(ctx: &Ctx<'_>, target_path: &str, target: &Target) -> Result<Option<String>> {
     match target.line_range {
         Some(range) if ctx.host.exists(target_path) => {
-            Ok(Some(excerpt(&ctx.read_file(target_path)?, range)))
+            Ok(Some(refs::excerpt(&ctx.read_file(target_path)?, range)))
         }
         _ => Ok(None),
     }
@@ -382,7 +363,7 @@ fn collect_issues<'a>(ctx: &Ctx<'_>, located: &'a [Located]) -> Result<Vec<Issue
                 ));
             }
             if let (Some(snapshot), Some(range)) = (&target.snapshot, target.line_range)
-                && !snapshot_matches_excerpt(&snapshot.content, &excerpt(&text, range))
+                && !snapshot_matches_excerpt(&snapshot.content, &refs::excerpt(&text, range))
             {
                 issues.push(issue("stale-snapshot", "stale snapshot".into()));
             }
@@ -529,26 +510,6 @@ fn label(reference: &Reference, target_index: usize) -> String {
     )
 }
 
-fn limit_excerpt(excerpt: &str, max: usize) -> String {
-    if max == 0 || excerpt.is_empty() {
-        return excerpt.to_string();
-    }
-    let lines: Vec<&str> = excerpt
-        .split('\n')
-        .map(|l| l.strip_suffix('\r').unwrap_or(l))
-        .collect();
-    if lines.len() <= max {
-        return excerpt.to_string();
-    }
-    let omitted = lines.len() - max;
-    let mut out: Vec<String> = lines[..max].iter().map(|l| l.to_string()).collect();
-    out.push(format!(
-        "[ref snapshot truncated: {omitted} {} omitted]",
-        if omitted == 1 { "line" } else { "lines" }
-    ));
-    out.join("\n")
-}
-
 fn generated_snapshot(
     reference: &Reference,
     target_index: usize,
@@ -556,7 +517,10 @@ fn generated_snapshot(
     max: usize,
 ) -> String {
     let label = label(reference, target_index);
-    format!("{{&&{label}\n{}\n{label}&&}}", limit_excerpt(excerpt, max))
+    format!(
+        "{{&&{label}\n{}\n{label}&&}}",
+        refs::limit_excerpt(excerpt, max).join("\n")
+    )
 }
 
 fn show(ctx: &mut Ctx<'_>, parsed: &Parsed) -> Result<()> {

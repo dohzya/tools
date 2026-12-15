@@ -797,6 +797,116 @@ pub fn collect_reference_ids(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// File a target `path` of a reference in `source` designates, as the CLI
+/// run from `cwd` reads it: `./x` and `../x` are relative to `source`, other
+/// relative paths to `git_root` (else to `source`); no path (`!id`) is
+/// `source` itself. An absolute `path` is kept as written. Lexical and
+/// `/`-separated, for wasm too: `\` separates as well, and `X:/` or `X:\`
+/// starts an absolute path whatever the platform.
+pub fn target_file(cwd: &str, source: &str, path: &str, git_root: Option<&str>) -> String {
+    if path.is_empty() {
+        return normalize_path(&join_path(cwd, source));
+    }
+    if is_absolute_path(path) {
+        return path.to_string();
+    }
+    let source_dir = join_path(cwd, parent_path(source));
+    if ["./", "../", ".\\", "..\\"]
+        .iter()
+        .any(|p| path.starts_with(p))
+    {
+        return normalize_path(&join_path(&source_dir, path));
+    }
+    normalize_path(&join_path(git_root.unwrap_or(&source_dir), path))
+}
+
+fn is_absolute_path(path: &str) -> bool {
+    let b = path.as_bytes();
+    path.starts_with(['/', '\\'])
+        || (b.len() > 2
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && matches!(b[2], b'/' | b'\\'))
+}
+
+fn join_path(base: &str, path: &str) -> String {
+    if base.is_empty() || is_absolute_path(path) {
+        path.to_string()
+    } else {
+        format!("{base}/{path}")
+    }
+}
+
+fn parent_path(path: &str) -> &str {
+    match path.rfind(['/', '\\']) {
+        // A root (`/`, `X:/`) keeps its separator.
+        Some(i) if i == 0 || (i == 2 && is_absolute_path(path)) => &path[..=i],
+        Some(i) => &path[..i],
+        None => "",
+    }
+}
+
+/// `.` and `..` resolved, `/` separators; `..` never climbs above the root.
+fn normalize_path(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    let (root, rest) = if let Some(rest) = path.strip_prefix('/') {
+        ("/", rest)
+    } else if is_absolute_path(&path) {
+        (&path[..3], &path[3..])
+    } else {
+        ("", path.as_str())
+    };
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in rest.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." if segments.last().is_some_and(|s| *s != "..") => {
+                segments.pop();
+            }
+            ".." if !root.is_empty() => {}
+            other => segments.push(other),
+        }
+    }
+    let joined = format!("{root}{}", segments.join("/"));
+    if joined.is_empty() {
+        ".".to_string()
+    } else {
+        joined
+    }
+}
+
+/// Lines `range` of `text` (any EOL), clamped to the text, `\n`-joined.
+pub fn excerpt(text: &str, range: LineRange) -> String {
+    let lines = scan::lines(text);
+    let index = |line: u64| usize::try_from(line).unwrap_or(usize::MAX).min(lines.len());
+    let start = index(range.start.saturating_sub(1));
+    let end = index(range.end).max(start);
+    lines[start..end].join("\n")
+}
+
+/// Lines of `excerpt`, the first `max` then a truncation notice when it has
+/// more (`0`: no limit); none for an empty excerpt.
+pub fn limit_excerpt(excerpt: &str, max: usize) -> Vec<String> {
+    if excerpt.is_empty() {
+        return Vec::new();
+    }
+    let lines: Vec<String> = excerpt
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l).to_string())
+        .collect();
+    if max == 0 || lines.len() <= max {
+        return lines;
+    }
+    let omitted = lines.len() - max;
+    let mut out = lines;
+    out.truncate(max);
+    out.push(format!(
+        "[ref snapshot truncated: {omitted} {} omitted]",
+        if omitted == 1 { "line" } else { "lines" }
+    ));
+    out
+}
+
 /// Number of UTF-16 units before byte offset `byte`.
 pub fn utf16_offset(text: &str, byte: usize) -> usize {
     text[..byte.min(text.len())].encode_utf16().count()
@@ -805,6 +915,71 @@ pub fn utf16_offset(text: &str, byte: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn target_files_resolve_like_the_cli() {
+        let root = Some("/w");
+        let t = |source, path, git_root| target_file("/w", source, path, git_root);
+        assert_eq!(t("sub/doc.md", "x.md", root), "/w/x.md");
+        assert_eq!(t("sub/doc.md", "x.md", None), "/w/sub/x.md");
+        assert_eq!(t("sub/doc.md", "./x.md", root), "/w/sub/x.md");
+        assert_eq!(t("sub/doc.md", "../x.md", root), "/w/x.md");
+        assert_eq!(t("sub/doc.md", "a/../../x.md", root), "/x.md");
+        assert_eq!(t("sub/doc.md", "../../../x.md", root), "/x.md");
+        assert_eq!(t("sub/doc.md", "", root), "/w/sub/doc.md");
+        assert_eq!(t("/v/doc.md", "./x.md", root), "/v/x.md");
+        assert_eq!(t("doc.md", "./x.md", None), "/w/x.md");
+        assert_eq!(t("/doc.md", "./x.md", None), "/x.md");
+        assert_eq!(t("sub/doc.md", "/a/./b.md", root), "/a/./b.md");
+        assert_eq!(t("sub/doc.md", "D:/y.md", root), "D:/y.md");
+        assert_eq!(t("sub/doc.md", "D:\\y.md", root), "D:\\y.md");
+        assert_eq!(t("sub/doc.md", ".\\x.md", root), "/w/sub/x.md");
+        assert_eq!(t("sub/doc.md", "..\\x.md", root), "/w/x.md");
+    }
+
+    #[test]
+    fn target_files_of_windows_paths() {
+        let t = |source, path, git_root| target_file("C:\\w", source, path, git_root);
+        assert_eq!(t("C:\\w\\sub\\doc.md", "./x.md", None), "C:/w/sub/x.md");
+        assert_eq!(t("C:\\w\\sub\\doc.md", "../../../x.md", None), "C:/x.md");
+        assert_eq!(t("sub\\doc.md", "x.md", None), "C:/w/sub/x.md");
+        assert_eq!(t("sub\\doc.md", "x.md", Some("C:\\w")), "C:/w/x.md");
+        assert_eq!(t("C:/doc.md", "./x.md", None), "C:/x.md");
+        assert_eq!(
+            t("sub\\doc.md", "\\\\srv\\share\\x.md", None),
+            "\\\\srv\\share\\x.md"
+        );
+        assert_eq!(t("sub\\doc.md", "\\x.md", Some("C:\\w")), "\\x.md");
+    }
+
+    #[test]
+    fn excerpts_are_clamped_lines() {
+        let range = |start, end| LineRange { start, end };
+        assert_eq!(excerpt("a\r\nb\r\nc\r\n", range(1, 2)), "a\nb");
+        assert_eq!(excerpt("a\rb\rc\n", range(1, 2)), "a\nb");
+        assert_eq!(excerpt("a\n", range(2, 5)), "");
+        assert_eq!(excerpt("a\n", range(3, 5)), "");
+        assert_eq!(excerpt("a\nb", range(0, 1)), "a");
+    }
+
+    #[test]
+    fn limited_excerpts_end_with_the_omitted_count() {
+        assert_eq!(limit_excerpt("a\nb\nc", 0), ["a", "b", "c"]);
+        assert_eq!(limit_excerpt("a\nb\nc", 3), ["a", "b", "c"]);
+        assert_eq!(
+            limit_excerpt("a\nb\nc", 1),
+            ["a", "[ref snapshot truncated: 2 lines omitted]"]
+        );
+        assert_eq!(
+            limit_excerpt("a\r\nb\r\nc", 2),
+            ["a", "b", "[ref snapshot truncated: 1 line omitted]"]
+        );
+        assert_eq!(limit_excerpt("", 1), Vec::<String>::new());
+        assert_eq!(
+            limit_excerpt("\n", 1),
+            ["", "[ref snapshot truncated: 1 line omitted]"]
+        );
+    }
 
     #[test]
     fn references_in_code_are_text() {
