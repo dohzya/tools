@@ -530,38 +530,101 @@ pub fn toggle_ok(text: &str, at: usize, message: NewMessage) -> Option<Edit> {
     remove_ok(text, at).or_else(|| add_ok(text, at, message))
 }
 
-/// Removes `[start, end)` and the whitespace that would be left behind.
-pub fn delete_with_whitespace(text: &str, start: usize, end: usize) -> String {
-    let (mut start, mut end) = (start, end);
-    let b = text.as_bytes();
-    let line_start = line_start_before(text, start);
-    let own_line = text[line_start..start]
-        .chars()
-        .all(|c| c == ' ' || c == '\t');
-    if own_line {
-        // Alone on its line: eat one adjacent newline so no blank line remains.
-        if start > 0 && matches!(b[start - 1], b'\n' | b'\r') {
-            // Eat the whole previous terminator (`\r\n` is one).
-            start -= if b[start - 1] == b'\n' && start > 1 && b[start - 2] == b'\r' {
-                2
-            } else {
-                1
-            };
-        } else if end < text.len() && matches!(b[end], b'\n' | b'\r') {
-            end += if b[end] == b'\r' && b.get(end + 1) == Some(&b'\n') {
-                2
-            } else {
-                1
-            };
-        }
-    } else {
-        // Trailing other content (a list item's inline comment): drop only
-        // the separating blanks, never the line's own newline.
-        while start > 0 && matches!(b[start - 1], b' ' | b'\t') {
-            start -= 1;
-        }
+/// Deletes the conversation holding `at` (see [`layout::conversation_at`])
+/// with [`deletion`]; no cursor (the editor keeps its own).
+pub fn delete(text: &str, at: usize) -> Option<Edit> {
+    let c = layout::conversation_at(text, at)?;
+    Some(Edit {
+        edits: vec![deletion(text, c.span.start, c.span.end)],
+        cursor: None,
+    })
+}
+
+/// Length of the line ending at `at` (`\r\n` is one), 0 if none.
+fn eol_len_at(text: &str, at: usize) -> usize {
+    match text.as_bytes().get(at) {
+        Some(b'\r') if text.as_bytes().get(at + 1) == Some(&b'\n') => 2,
+        Some(b'\r' | b'\n') => 1,
+        _ => 0,
     }
-    format!("{}{}", &text[..start], &text[end..])
+}
+
+/// Length of the line ending that ends right before `at`, 0 if none.
+fn eol_len_before(text: &str, at: usize) -> usize {
+    let b = text.as_bytes();
+    match at.checked_sub(1).map(|i| b[i]) {
+        Some(b'\n') if at >= 2 && b[at - 2] == b'\r' => 2,
+        Some(b'\r' | b'\n') => 1,
+        _ => 0,
+    }
+}
+
+/// End of the line holding `at`, before its line ending.
+fn line_end_after(text: &str, at: usize) -> usize {
+    text[at..].find(['\n', '\r']).map_or(text.len(), |i| at + i)
+}
+
+fn blank(s: &str) -> bool {
+    s.bytes().all(|c| c == b' ' || c == b'\t')
+}
+
+/// The edit removing `[start, end)` and the whitespace it would leave.
+/// Alone on its lines (blanks around it), the block goes with its lines,
+/// and one blank line is left where it sat between two (D7), none at a
+/// document edge. Sharing its line with text, it goes with the blanks
+/// separating it from that text, and with those that would end the line.
+pub fn deletion(text: &str, start: usize, end: usize) -> TextEdit {
+    let (ls, le) = (line_start_before(text, start), line_end_after(text, end));
+    let (before, after) = (&text[ls..start], &text[end..le]);
+    let (from, to) = match (blank(before), blank(after)) {
+        (true, true) => {
+            let (mut from, mut to) = (ls, le + eol_len_at(text, le));
+            // Where the content of the line before ends: the last line,
+            // without a line ending, takes the one before it instead.
+            let prev_end = if to == le && from > 0 {
+                from -= eol_len_before(text, from);
+                from
+            } else {
+                from - eol_len_before(text, from)
+            };
+            let prev_start = line_start_before(text, prev_end);
+            let prev_blank = from > 0 && blank(&text[prev_start..prev_end]);
+            let next_end = line_end_after(text, to);
+            let next_blank = to < text.len() && blank(&text[to..next_end]);
+            if next_blank && (from == 0 || prev_blank) {
+                to = next_end + eol_len_at(text, next_end);
+            } else if prev_blank && to == text.len() {
+                // The blank line before goes, its line ending or the one
+                // before it with it, as the block's line went.
+                from = if prev_end == from {
+                    prev_start - eol_len_before(text, prev_start)
+                } else {
+                    prev_start
+                };
+            }
+            (from, to)
+        }
+        (true, false) => (
+            start,
+            end + (after.len() - after.trim_start_matches([' ', '\t']).len()),
+        ),
+        (false, true) => (ls + before.trim_end_matches([' ', '\t']).len(), le),
+        (false, false) if after.starts_with([' ', '\t']) => {
+            (ls + before.trim_end_matches([' ', '\t']).len(), end)
+        }
+        (false, false) => (start, end),
+    };
+    TextEdit {
+        start: from,
+        end: to,
+        text: String::new(),
+    }
+}
+
+/// Removes `[start, end)` and the whitespace that would be left behind
+/// (see [`deletion`]).
+pub fn delete_with_whitespace(text: &str, start: usize, end: usize) -> String {
+    apply_edits(text, &[deletion(text, start, end)])
 }
 
 #[cfg(test)]
@@ -1239,6 +1302,92 @@ mod tests {
             },
         ];
         assert_eq!(apply_edits("abc", &edits), "AAb-c");
+    }
+
+    /// `marked` with the block between `[` and `]` deleted.
+    fn deleted(marked: &str, eol: &str) -> String {
+        let text = marked.replace('|', eol);
+        let (start, end) = (text.find('[').unwrap(), text.find(']').unwrap() - 1);
+        let text = text.replace(['[', ']'], "");
+        delete_with_whitespace(&text, start, end)
+    }
+
+    #[test]
+    fn deleting_a_block_alone_on_its_lines_leaves_one_blank_line() {
+        // D7: one blank line between paragraphs, none at the document edges.
+        for eol in EOLS {
+            for (marked, expected) in [
+                ("a||[<!-- x -->]||b", "a||b"),
+                ("a|[<!-- x -->]|b", "a|b"),
+                ("a||[<!--|@agent x|-->]||b|", "a||b|"),
+                ("[<!-- x -->]||b", "b"),
+                ("[<!-- x -->]|b", "b"),
+                ("a||[<!-- x -->]|", "a|"),
+                ("a||[<!-- x -->]", "a"),
+                ("a|[<!-- x -->]", "a"),
+                ("[<!-- x -->]", ""),
+                ("[<!-- x -->]|", ""),
+                // Only the blank line next to it goes with it.
+                ("a|||[<!-- x -->]|||b", "a||||b"),
+            ] {
+                let want = expected.replace('|', eol);
+                assert_eq!(deleted(marked, eol), want, "{marked:?} {eol:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn deleting_a_block_takes_the_blanks_of_its_line() {
+        for eol in EOLS {
+            for (marked, expected) in [
+                // Indented, or followed by blanks: the whole line goes.
+                ("a|  [<!-- x -->]|b", "a|b"),
+                ("- a|  [<!-- x -->]  |  b", "- a|  b"),
+                // Text after it on its line keeps its line and indent.
+                ("a|[<!-- x -->] b", "a|b"),
+                ("a|  [<!-- x -->]  b", "a|  b"),
+                // After text: the blanks between them go, and those that
+                // would end the line.
+                ("- item [<!-- x -->]|next", "- item|next"),
+                ("a [<!-- x -->]", "a"),
+                ("a [<!-- x -->]  |b", "a|b"),
+                ("a [<!-- x -->] b", "a b"),
+                ("a[<!-- x -->]b", "ab"),
+                // Glued to the text after it: the blanks before stay.
+                ("a [<!-- x -->]{++b++}", "a {++b++}"),
+            ] {
+                let want = expected.replace('|', eol);
+                assert_eq!(deleted(marked, eol), want, "{marked:?} {eol:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn delete_removes_the_conversation_at_an_offset() {
+        let removed = |text: &str, at: usize| delete(text, at).map(|e| apply_edits(text, &e.edits));
+        let text = "a\n\n<!-- @agent q -->\n\nb";
+        for at in [3, 10, 20] {
+            assert_eq!(removed(text, at).as_deref(), Some("a\n\nb"), "{at}");
+        }
+        assert_eq!(removed(text, 0), None);
+        // Only conversations: annotations, plain comments and code stay.
+        for (text, at) in [
+            ("a {++b++} c", 4),
+            ("<!-- plain -->", 4),
+            ("`<!-- @me x -->`", 5),
+        ] {
+            assert_eq!(removed(text, at), None, "{text:?}");
+        }
+        // Between two glued conversations, the one starting at `at`, as the
+        // other conversation edits; a conversation ending at `at` before an
+        // annotation is still found.
+        let glued = "<!-- @agent a --><!-- @agent b -->";
+        assert_eq!(removed(glued, 17).as_deref(), Some("<!-- @agent a -->"));
+        assert_eq!(
+            removed("<!-- @agent a -->{++b++}", 17).as_deref(),
+            Some("{++b++}")
+        );
+        assert_eq!(delete(text, 3).unwrap().cursor, None);
     }
 
     #[test]

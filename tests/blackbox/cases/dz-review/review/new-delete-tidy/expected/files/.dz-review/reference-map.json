@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "entries": {
+    "rvw_3VbyfPIOZRS": {
+      "file": "d.md",
+      "range": {
+        "startLine": 1,
+        "endLine": 1
+      },
+      "mrfi": "~{v0;r=1:1-1:27;p=p[1];fh=xxh64:GDn2Is8J;hh=smh64:aead152ee32a654b;ctx=suf:oyJCRDDo;doc=smh64:4ebadda9ad394e40}"
+    },
+    "rvw_EUYhIIWsyBe": {
+      "file": "d.md",
+      "range": {
+        "startLine": 1,
+        "endLine": 1
+      },
+      "mrfi": "~{v0;r=1:1-1:27;p=p[1];fh=xxh64:GDn2Is8J;hh=smh64:aead152ee32a654b;ctx=suf:oyJCRDDo;doc=smh64:4ebadda9ad394e40}"
+    },
+    "rvw_3VbyylShJMz": {
+      "file": "d.md",
+      "range": {
+        "startLine": 3,
+        "endLine": 5
+      },
+      "mrfi": "~{v0;r=3:1-5:4;fh=xxh64:D2ThihWC;hh=smh64:4daaf99d3f331e74;ctx=pre:FYpcHUyg,suf:VKr12zNn;doc=smh64:4ebadda9ad394e40}"
+    },
+    "rvw_3Vby2gxn5aO": {
+      "file": "d.md",
+      "range": {
+        "startLine": 7,
+        "endLine": 7
+      },
+      "mrfi": "~{v0;r=7:1-7:20;p=p[2];fh=xxh64:L0RdtQL9;hh=smh64:5efac495fc79c602;ctx=pre:kV7XGBvT,suf:rzWtdMwJ;doc=smh64:4ebadda9ad394e40}"
+    }
+  }
+}

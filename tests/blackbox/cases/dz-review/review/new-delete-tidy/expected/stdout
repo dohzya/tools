@@ -1,0 +1,31 @@
+
+────────────────────────────────────────────────
+1/4 open conversation 3VbyfP d.md:1-1
+>1 │ a <!-- @agent x -->{++b++}
+<!--
+@agent x
+-->
+Action [n]ext [d]elete [o]k [r]eply next-[f]ile [q]uit [?]: 
+────────────────────────────────────────────────
+2/4 addition EUYhII d.md:1-1
+>1 │ a {++b++}
+{++b++}
+Action [n]ext [a]pply [x]cancel [d]elete next-[f]ile [q]uit [?]: 
+────────────────────────────────────────────────
+3/4 open conversation 3Vbyyl d.md:3-5
+ 1 │ a
+ 2 │ 
+>3 │ <!--
+>4 │ @agent y
+>5 │ -->
+<!--
+@agent y
+-->
+Action [n]ext [d]elete [o]k [r]eply next-[f]ile [q]uit [?]: 
+────────────────────────────────────────────────
+4/4 open conversation 3Vby2g d.md:7-7
+
+<!--
+@agent z
+-->
+Action [n]ext [d]elete [o]k [r]eply next-[f]ile [q]uit [?]: Reply: 

@@ -1,6 +1,6 @@
 # Title
 
-Question for the agent. 
+Question for the agent.
 
 Annotations: {++%2026-06-16T17:35:35+02:00|added++} {--%2026-06-16T17:35:35+02:00|removed--} {~~%2026-06-16T17:35:35+02:00|old~>new~~} {==%2026-06-16T17:35:35+02:00|highlighted==} {>>%2026-06-16T17:35:35+02:00|a note<<}
 

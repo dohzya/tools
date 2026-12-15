@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "empty",
+  "args": [
+    "review",
+    "d.md"
+  ],
+  "files": [
+    "d.md",
+    ".dz-review/reference-map.json"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, plan D7, 2026-12-15): review d deletes with the whitespace the item leaves, and the next items are still found at their place: d on an inline conversation glued to an annotation, d on the annotation, d on a conversation alone between blank lines (one blank line left), then r on the last conversation, sharing its line with text."
+}

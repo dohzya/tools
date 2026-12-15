@@ -197,9 +197,14 @@ fn process_file(
                 Action::Reply(body)
             }
         };
-        let replacement = actions::replacement(&item.ann.raw, &action);
         let before = text.len();
-        text = actions::splice(&text, start, end, &replacement);
+        text = if action == Action::Delete {
+            // The blanks and the line it leaves go too (D7).
+            actions::delete_with_whitespace(&text, start, end)
+        } else {
+            let replacement = actions::replacement(&item.ann.raw, &action);
+            actions::splice(&text, start, end, &replacement)
+        };
         delta += text.len() as isize - before as isize;
         changed = true;
         index += 1;

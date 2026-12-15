@@ -9,5 +9,6 @@
     "doc.md",
     ".dz-review/reference-map.json"
   ],
-  "behavior": "parity"
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, plan D7, 2026-12-15): review d deletes like agent apply --remove and agent clean, with the whitespace the item leaves (its separating blanks, its line when alone on it, one blank line left between paragraphs). The Deno tool spliced the item out and left its blanks and empty line."
 }
