@@ -5,8 +5,8 @@
 // messages), the reference map, references, timestamp conversion, and the
 // layout (items and conversations: kind, state, lines), the decorations
 // (the layout regrouped), the diagnostics (`check --json`) and the edits:
-// `editText` resolve against `critique review` driven on stdin, and stamp
-// against `critique timestamp`.
+// `editText` resolve and reply against `critique review` driven on stdin,
+// and stamp against `critique timestamp`.
 //
 // Usage: node test/cli-parity.js [file-or-dir...]
 //   CRITIQUE_BIN  critique binary (default: <repo>/target/debug/critique)
@@ -42,6 +42,10 @@ const MIN_DIAGNOSTIC_CODES = 11;
 const MIN_EDITS = 150;
 // Items whose messages or metadata `editText` stamp and the CLI both stamp.
 const MIN_STAMPS = 100;
+// CLI `review` replies compared with `editText` (per conversation and body).
+const MIN_REPLIES = 150;
+// A plain reply, and one holding what the core escapes in a body.
+const REPLY_BODIES = ["Thanks", "x --> y ??} z C:\\"];
 
 // The repo's Markdown has almost no CR-only, CRLF or astral text around
 // items: the cases where the wasm facade converts offsets and lines.
@@ -53,6 +57,10 @@ const SAMPLES = [
   [
     "crlf",
     "# CRLF\r\n\r\n<!--\r\n@agent%갚뚭씀갼 q\r\n@me a\r\n-->\r\nx {++%2026-01-01T01:00:00+01:00|y++}\r\n",
+  ],
+  [
+    "replies",
+    "- a\n  <!--\n  @agent q\n-->\n\n- b\n  <!--\n  see @agent q\n  -->\n\n<!--\n@agent q -->\n\n<!-- @agent q\n@me a -->\n\n<!--\n@agent C:\\ -->\n\n<!-- @agent q @me-->\n\n<!-- @agent a \\\n  b -->\n",
   ],
   [
     "astral",
@@ -414,21 +422,34 @@ function compareDiagnostics(report, rel, cwd, file, text, critique) {
 // `editText` (at the item start, as the panel, and inside it, as the
 // cursor). The CLI has no apply or cancel for conversations: there the
 // edit must remove the block.
+// `text` with the edits of `request` applied, `null`, or the error.
+function editedText(critique, text, request) {
+  let result;
+  try {
+    result = critique.editText(text, request);
+  } catch (error) {
+    return `error: ${error.message}`;
+  }
+  if (result === null) return null;
+  let out = text;
+  for (const e of [...result.edits].reverse()) {
+    out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  }
+  return out;
+}
+
+// The (k+1)th item header of a `critique review` run, `3/7 addition 5SUMpH
+// doc.md:4-4`, as [index, total, short id] (the next one is shown before
+// the `q`).
+function reviewHeader(stdout, k) {
+  const header = [
+    ...stdout.matchAll(/^(\d+)\/(\d+) .* (\S+) doc\.md:\d+-\d+$/gm),
+  ][k];
+  return header && [Number(header[1]), Number(header[2]), header[3]];
+}
+
 function compareEdits(report, rel, cwd, file, stateDir, text, items, critique) {
-  const edited = (request) => {
-    let result;
-    try {
-      result = critique.editText(text, request);
-    } catch (error) {
-      return `error: ${error.message}`;
-    }
-    if (result === null) return null;
-    let out = text;
-    for (const e of [...result.edits].reverse()) {
-      out = out.slice(0, e.start) + e.text + out.slice(e.end);
-    }
-    return out;
-  };
+  const edited = (request) => editedText(critique, text, request);
   // Inside the item, not between the two units of a surrogate pair.
   const inside = (item) => {
     const at = item.start + Math.floor((item.end - item.start) / 2);
@@ -458,21 +479,70 @@ function compareEdits(report, rel, cwd, file, stateDir, text, items, critique) {
         report.divergences.push(`${rel}: review exited ${out.status}`);
         continue;
       }
-      // The item the CLI acted on: its (k+1)th header, `3/7 addition
-      // 5SUMpH doc.md:4-4` (the next one is shown before the `q`).
-      const header = [
-        ...out.stdout.matchAll(/^(\d+)\/(\d+) .* (\S+) doc\.md:\d+-\d+$/gm),
-      ][k];
       same(
         report,
         rel,
         `review item ${k + 1}`,
         [k + 1, items.length, item.shortId],
-        header && [Number(header[1]), Number(header[2]), header[3]],
+        reviewHeader(out.stdout, k),
       );
       const cli = fs.readFileSync(path.join(cwd, file), "utf8");
       same(report, rel, `${resolution} item ${k + 1}`, [cli, cli], wasm);
       report.edits += 1;
+    }
+  });
+  fs.writeFileSync(path.join(cwd, file), text);
+}
+
+// Replies: `critique review` answers `n` k times, then `r` and the body,
+// then `q`; the extension's panel sends `reply` at the item start, `@me`
+// unstamped like the CLI reply.
+function compareReplies(
+  report,
+  rel,
+  cwd,
+  file,
+  stateDir,
+  text,
+  items,
+  critique,
+) {
+  items.forEach((item, k) => {
+    if (item.kind !== "conversation") return;
+    for (const body of REPLY_BODIES) {
+      fs.writeFileSync(path.join(cwd, file), text);
+      const out = run(
+        cwd,
+        ["review", file, "--state-dir", stateDir],
+        `${"n\n".repeat(k)}r\n${body}\nq\n`,
+      );
+      if (out.status !== 0) {
+        report.divergences.push(`${rel}: review exited ${out.status}`);
+        continue;
+      }
+      same(
+        report,
+        rel,
+        `review item ${k + 1}`,
+        [k + 1, items.length, item.shortId],
+        reviewHeader(out.stdout, k),
+      );
+      const wasm = editedText(critique, text, {
+        op: "reply",
+        at: item.start,
+        body,
+        marker: "@me",
+        stamp: null,
+      });
+      const cli = fs.readFileSync(path.join(cwd, file), "utf8");
+      same(
+        report,
+        rel,
+        `reply ${JSON.stringify(body)} to item ${k + 1}`,
+        cli,
+        wasm,
+      );
+      report.replies += 1;
     }
   });
   fs.writeFileSync(path.join(cwd, file), text);
@@ -574,6 +644,7 @@ function main() {
     diagnostics: 0,
     edits: 0,
     stamps: 0,
+    replies: 0,
     quoted: 0,
     codes: new Set(),
     skipped: [],
@@ -619,6 +690,16 @@ function main() {
         wasm.items,
         critique,
       );
+      compareReplies(
+        report,
+        rel,
+        cwd,
+        file,
+        stateDir,
+        text,
+        wasm.items,
+        critique,
+      );
       compareStamps(report, rel, cwd, text, wasm.items, critique);
       report.files += 1;
       report.items += wasm.items.length;
@@ -628,7 +709,7 @@ function main() {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   console.log(
-    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits, ${report.stamps} stamped items (${report.quoted} left out: quoted syntax) compared`,
+    `${report.files} files, ${report.items} items, ${report.conversations} conversations, ${report.refs} references, ${report.spans} timestamps, ${report.diagnostics} diagnostics (${report.codes.size} codes), ${report.edits} review edits, ${report.stamps} stamped items (${report.quoted} left out: quoted syntax), ${report.replies} review replies compared`,
   );
   for (const s of report.skipped) console.log(`skipped: ${s}`);
   for (const d of report.divergences) console.log(`DIVERGENCE ${d}`);
@@ -637,10 +718,10 @@ function main() {
       report.files < MIN_FILES || report.items < MIN_ITEMS ||
       report.conversations < MIN_CONVERSATIONS ||
       report.codes.size < MIN_DIAGNOSTIC_CODES || report.edits < MIN_EDITS ||
-      report.stamps < MIN_STAMPS
+      report.stamps < MIN_STAMPS || report.replies < MIN_REPLIES
     ) {
       console.log(
-        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits, ${MIN_STAMPS} stamped items)`,
+        `too little compared (minimum ${MIN_FILES} files, ${MIN_ITEMS} items, ${MIN_CONVERSATIONS} conversations, ${MIN_DIAGNOSTIC_CODES} diagnostic codes, ${MIN_EDITS} review edits, ${MIN_STAMPS} stamped items, ${MIN_REPLIES} review replies)`,
       );
       process.exitCode = 1;
     }
