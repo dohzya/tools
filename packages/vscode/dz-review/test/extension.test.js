@@ -3595,3 +3595,17 @@ test("a note on a selection anchors it, in the configured syntax and timestamp f
     });
   }
 });
+
+test("D6: the panel ok fills a trailing empty message", async () => {
+  // Pinned before step 13: the fill moves the cursor, from the panel too.
+  const harness = createHarness();
+  const editor = harness.createEditor("x\n{?? @agent note @  ??}", {
+    line: 0,
+    character: 0,
+  });
+
+  await panelAction(harness, editor, { type: "ok" });
+
+  assert.equal(editor.document.text, "x\n{?? @agent note @ ok ??}");
+  assert.deepEqual(editor.selection.active, { line: 1, character: 21 });
+});
