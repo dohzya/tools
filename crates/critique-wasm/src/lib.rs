@@ -282,6 +282,34 @@ pub fn timestamp_spans(text: &str) -> String {
     serde_json::to_string(&spans).unwrap_or_else(|_| "[]".into())
 }
 
+/// File a target `path` of a reference in `source` designates, absolute and
+/// `/`-separated, as the CLI run from `cwd` (with the Git root `git_root`)
+/// resolves it; see `refs::target_file`.
+#[wasm_bindgen(js_name = referenceTargetFile)]
+pub fn reference_target_file(
+    cwd: &str,
+    source: &str,
+    path: &str,
+    git_root: Option<String>,
+) -> String {
+    refs::target_file(cwd, source, path, git_root.as_deref())
+}
+
+/// Lines `start..=end` (1-based, clamped) of `text` as a JSON array of
+/// strings, the first `max_lines` then a truncation notice when there are
+/// more (`0`: no limit), as `ref snapshots` writes them. Lines are JS numbers
+/// (`f64`): a `usize` would wrap those past 2^32 to the first lines.
+#[wasm_bindgen(js_name = referenceExcerpt)]
+pub fn reference_excerpt(text: &str, start: f64, end: f64, max_lines: usize) -> String {
+    // `as` saturates (NaN gives 0), like the line ranges the parser bounds.
+    let range = refs::LineRange {
+        start: start as u64,
+        end: end as u64,
+    };
+    let lines = refs::limit_excerpt(&refs::excerpt(text, range), max_lines);
+    serde_json::to_string(&lines).unwrap_or_else(|_| "[]".into())
+}
+
 #[derive(Serialize)]
 struct LineRangeView {
     start: u64,
@@ -1460,6 +1488,44 @@ mod spans_tests {
         let targets = parse(&reference_targets("<!-- ref: a.md:3 junk!x -->"));
         assert_eq!(targets[0].get("lineRange"), None);
         assert_eq!(targets[0].get("reviewId"), None);
+    }
+
+    #[test]
+    fn reference_target_files_follow_the_cli() {
+        let root = Some("/w".to_string());
+        assert_eq!(
+            reference_target_file("/w", "/w/sub/d.md", "x.md", root.clone()),
+            "/w/x.md"
+        );
+        assert_eq!(
+            reference_target_file("/w", "/w/sub/d.md", "./x.md", root),
+            "/w/sub/x.md"
+        );
+        assert_eq!(
+            reference_target_file("/w", "/w/sub/d.md", "x.md", None),
+            "/w/sub/x.md"
+        );
+        assert_eq!(
+            reference_target_file("C:\\w", "C:\\w\\d.md", "../x.md", None),
+            "C:/x.md"
+        );
+    }
+
+    #[test]
+    fn reference_excerpts_are_limited_lines() {
+        let text = "a\r\nb\rc\nd\n";
+        assert_eq!(
+            parse(&reference_excerpt(text, 2.0, 3.0, 0)),
+            serde_json::json!(["b", "c"])
+        );
+        assert_eq!(
+            parse(&reference_excerpt(text, 1.0, 4.0, 2)),
+            serde_json::json!(["a", "b", "[ref snapshot truncated: 2 lines omitted]"])
+        );
+        assert_eq!(
+            parse(&reference_excerpt(text, 9.0, 9.0, 2)),
+            serde_json::json!([])
+        );
     }
 
     fn both() -> LayoutOptions {

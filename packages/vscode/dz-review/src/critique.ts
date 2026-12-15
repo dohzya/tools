@@ -9,6 +9,8 @@ import {
   initSync,
   layout as layoutJson,
   parseTimestamp as parseTimestampJson,
+  referenceExcerpt as referenceExcerptJson,
+  referenceTargetFile as referenceTargetFileWasm,
   referenceTargets as referenceTargetsJson,
   reviewItems as reviewItemsJson,
   stateDir as stateDirWasm,
@@ -217,6 +219,36 @@ export type ReferenceTarget = z.infer<typeof referenceTargetsSchema>[number];
 export function referenceTargets(text: string): ReferenceTarget[] {
   ensureInitialized();
   return referenceTargetsSchema.parse(JSON.parse(referenceTargetsJson(text)));
+}
+
+/**
+ * File the target `path` of a ref in `source` designates, as the CLI run
+ * from `cwd` resolves it: `./` and `../` against `source`, other relative
+ * paths against `gitRoot` (else `source`'s folder); absolute, `/`-separated.
+ */
+export function referenceTargetFile(
+  cwd: string,
+  source: string,
+  path: string,
+  gitRoot: string | undefined,
+): string {
+  ensureInitialized();
+  return referenceTargetFileWasm(cwd, source, path, gitRoot);
+}
+
+/**
+ * Lines `range` of `text` (any line ending, clamped to the text), the first
+ * `maxLines` then a truncation notice when there are more (`0`: no limit).
+ */
+export function referenceExcerpt(
+  text: string,
+  range: { start: number; end: number },
+  maxLines: number,
+): string[] {
+  ensureInitialized();
+  return z.array(z.string()).parse(
+    JSON.parse(referenceExcerptJson(text, range.start, range.end, maxLines)),
+  );
 }
 
 const spanSchema = z.object({ start: z.number(), end: z.number() });

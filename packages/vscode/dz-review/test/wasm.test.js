@@ -604,3 +604,46 @@ test("critique wasm editText stamps the element at the cursor", () => {
   }
   assert.equal(critique.editText(text, { op: "stamp", at: 0, stamp }), null);
 });
+
+test("resolves ref target files like the CLI", () => {
+  const critique = loadCritique();
+
+  assert.equal(
+    critique.referenceTargetFile("/w", "/w/sub/d.md", "x.md", "/w"),
+    "/w/x.md",
+  );
+  assert.equal(
+    critique.referenceTargetFile("/w", "/w/sub/d.md", "x.md", undefined),
+    "/w/sub/x.md",
+  );
+  assert.equal(
+    critique.referenceTargetFile("/w", "Untitled-1", "./x.md", undefined),
+    "/w/x.md",
+  );
+});
+
+test("gives ref excerpts as limited lines", () => {
+  const critique = loadCritique();
+
+  assert.deepEqual(
+    Array.from(
+      critique.referenceExcerpt("a\r\nb\rc\nd\n", { start: 1, end: 4 }, 2),
+    ),
+    ["a", "b", "[ref snapshot truncated: 2 lines omitted]"],
+  );
+  assert.deepEqual(
+    Array.from(critique.referenceExcerpt("a\n", { start: 3, end: 5 }, 10)),
+    [],
+  );
+  // Past 2^32: no wrapping to the first lines.
+  assert.deepEqual(
+    Array.from(
+      critique.referenceExcerpt(
+        "a\n",
+        { start: 2 ** 32 + 1, end: 2 ** 32 + 1 },
+        0,
+      ),
+    ),
+    [],
+  );
+});

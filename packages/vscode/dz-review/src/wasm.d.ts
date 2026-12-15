@@ -28,6 +28,18 @@ declare module "*/critique_wasm.js" {
   export function convertTimestamps(text: string, format: string): string;
   export function timestampSpans(text: string): string;
   export function referenceTargets(text: string): string;
+  export function referenceTargetFile(
+    cwd: string,
+    source: string,
+    path: string,
+    gitRoot?: string,
+  ): string;
+  export function referenceExcerpt(
+    text: string,
+    start: number,
+    end: number,
+    maxLines: number,
+  ): string;
   export function layout(
     text: string,
     conversations?: boolean,
