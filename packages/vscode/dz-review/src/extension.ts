@@ -3,7 +3,11 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { getLocalOffsetMinutes } from "./timestamp";
 import * as critique from "./critique";
-import { referenceMapFile, referenceMapPath } from "./state-dir";
+import {
+  referenceMapFile,
+  referenceMapPath,
+  referenceTargetFile,
+} from "./state-dir";
 
 declare const TextDecoder: {
   new (): { decode(input: Uint8Array): string };
@@ -1823,14 +1827,13 @@ async function provideReferenceHover(
     return undefined;
   }
 
-  const excerpt = extractReferenceExcerpt(targetText, target);
-  const limitedExcerpt = limitReferenceHoverExcerpt(
-    excerpt,
+  const excerpt = critique.referenceExcerpt(
+    targetText,
+    target.lineRange,
     getReferenceSnapshotLines(),
   );
   const markdown = new vscode.MarkdownString(
-    [`**${target.canonical}**`, "", formatHoverExcerpt(limitedExcerpt)]
-      .join("\n"),
+    [`**${target.canonical}**`, "", formatHoverExcerpt(excerpt)].join("\n"),
   );
 
   return new vscode.Hover(
@@ -1875,13 +1878,7 @@ function resolveReferenceTargetFile(
   document: vscode.TextDocument,
   target: critique.ReferenceTarget,
 ): string {
-  if (isAbsoluteReferencePath(target.path)) {
-    return target.path;
-  }
-
-  return normalizeReferencePath(
-    `${dirnameReferencePath(getDocumentPath(document))}/${target.path}`,
-  );
+  return referenceTargetFile(getDocumentPath(document), target.path);
 }
 
 function getDocumentPath(document: vscode.TextDocument): string {
@@ -1901,80 +1898,12 @@ async function readReferenceTargetText(
   }
 }
 
-function isAbsoluteReferencePath(value: string): boolean {
-  return value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value);
-}
-
-function dirnameReferencePath(value: string): string {
-  const normalized = value.replace(/\\/g, "/");
-  const index = normalized.lastIndexOf("/");
-  return index >= 0 ? normalized.slice(0, index) : ".";
-}
-
-function normalizeReferencePath(value: string): string {
-  const absolutePrefix = value.startsWith("/") ? "/" : "";
-  const segments = value.replace(/\\/g, "/").split("/");
-  const normalized: string[] = [];
-
-  for (const segment of segments) {
-    if (segment.length === 0 || segment === ".") {
-      continue;
-    }
-
-    if (segment === "..") {
-      normalized.pop();
-      continue;
-    }
-
-    normalized.push(segment);
-  }
-
-  return `${absolutePrefix}${normalized.join("/")}`;
-}
-
-function extractReferenceExcerpt(
-  text: string,
-  target: critique.ReferenceTarget,
-): string {
-  if (!target.lineRange) {
-    return "";
-  }
-
-  const lines = text.split(/\r?\n/);
-  return lines.slice(target.lineRange.start - 1, target.lineRange.end).join(
-    "\n",
-  );
-}
-
-function formatHoverExcerpt(excerpt: string): string {
-  if (excerpt.length === 0) {
+function formatHoverExcerpt(lines: string[]): string {
+  if (lines.length === 0) {
     return "> ";
   }
 
-  return excerpt.split(/\r?\n/).map((line) => `> ${escapeMarkdownHtml(line)}`)
-    .join("\n");
-}
-
-function limitReferenceHoverExcerpt(
-  excerpt: string,
-  snapshotLines: number,
-): string {
-  if (snapshotLines === 0 || excerpt.length === 0) {
-    return excerpt;
-  }
-
-  const lines = excerpt.split(/\r?\n/);
-  if (lines.length <= snapshotLines) {
-    return excerpt;
-  }
-
-  const omitted = lines.length - snapshotLines;
-  return [
-    ...lines.slice(0, snapshotLines),
-    `[ref snapshot truncated: ${omitted} ${
-      omitted === 1 ? "line" : "lines"
-    } omitted]`,
-  ].join("\n");
+  return lines.map((line) => `> ${escapeMarkdownHtml(line)}`).join("\n");
 }
 
 function escapeMarkdownHtml(value: string): string {

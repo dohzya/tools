@@ -55,13 +55,16 @@ The clock is `CRITIQUE_NOW` (unix seconds, for tests) or the system clock; every
 
 ## References
 
-Every `ref` subcommand (`check`, `list`, `show`, `snapshots`) resolves a target path the same way, in Deno (`packages/tools/dz-review/resolve-target-file.ts`) and in Rust (`target_file` in `crates/critique-cli/src/commands/refs.rs`); `ref list --json` prints the result as `targetFile`:
+Every `ref` subcommand (`check`, `list`, `show`, `snapshots`) resolves a target path the same way, in Deno (`packages/tools/dz-review/resolve-target-file.ts`) and in Rust (`refs::target_file` in `critique-core`, which the VS Code hover and go-to-definition also use through the wasm `referenceTargetFile`); `ref list --json` prints the result as `targetFile`:
 
-- an absolute path is kept as is;
-- a path starting with `./` or `../` is relative to the folder of the document holding the reference;
-- any other path is relative to the Git root, or to the document's folder outside a Git repo.
+- an absolute path is kept as is; a path starting with `\` (`\x.md`, a UNC path `\\server\share\x.md`) is absolute like one starting with `/`, and a drive letter followed by `/` or `\` (`C:/x.md`) is absolute on every platform (decided 2026-12-15, plan step 16: the core resolves paths lexically so that wasm reads them as the CLI does; on Unix the CLI used to join it to the document's folder);
+- a path starting with `./`, `../`, `.\` or `..\` is relative to the folder of the document holding the reference (`.\` and `..\` decided by Etienne 2026-12-16; they were bare paths);
+- any other path is relative to the Git root, or to the document's folder outside a Git repo;
+- no path (a bare `!<id>`) is the document itself.
 
-So in `sub/doc.md` of a repo, `ref: source.md:6` points at `source.md` at the root and `ref: ./source.md:6` at `sub/source.md`. Pinned by `ref/list-in-subdir-json` (no Git) and `ref/list-in-subdir-git-json` (Git: bare, `./` and `../` paths).
+Resolution is lexical: `.` and `..` segments are resolved (never above the root), `\` separates like `/`, and the result uses `/`. So in `sub/doc.md` of a repo, `ref: source.md:6` points at `source.md` at the root and `ref: ./source.md:6` at `sub/source.md`. Pinned by `ref/list-in-subdir-json` (no Git), `ref/list-in-subdir-git-json` (Git: bare, `./` and `../` paths), `ref/new-list-in-subdir-git-backslash-json` (`.\` and `..\`) and `ref/new-list-drive-letter-path-json`. The VS Code extension passes the Git root of its workspace folder (the CLI's is that of its cwd), so it resolves as `critique` run from the workspace; an untitled document resolves against the workspace folder.
+
+The excerpt of a target (`ref list`, the stale-snapshot check, generated snapshots, the VS Code hover) is its lines cut by the core (`refs::excerpt`: any line ending, a lone CR included, clamped to the file); a generated snapshot and the hover keep the first `--snapshot-lines` / `dzMdReview.refSnapshotLines` lines followed by `[ref snapshot truncated: N lines omitted]` (`refs::limit_excerpt`, the wasm `referenceExcerpt`).
 
 **Review-id hint `!<id>`** (Rust only). A target may name a review item: `source.md:82!rvw_5SUMpH`, `source.md!5SUMpH` (no lines needed), or a bare `!5SUMpH` for the document holding the reference; it combines with the other hints (`source.md:82~<mrfi>!<id>^stable`). Parsing:
 

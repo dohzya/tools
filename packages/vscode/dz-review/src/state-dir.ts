@@ -29,6 +29,23 @@ export function referenceMapPath(file: string): string | undefined {
     : relative.split(path.sep).join("/");
 }
 
+/**
+ * File the target `targetPath` of a ref in `documentPath` designates, as the
+ * CLI run from the workspace resolves it (bare paths against its Git root).
+ */
+export function referenceTargetFile(
+  documentPath: string,
+  targetPath: string,
+): string {
+  const cwd = resolveCwd();
+  return critique.referenceTargetFile(
+    cwd,
+    documentPath,
+    targetPath,
+    findGitRoot(cwd),
+  );
+}
+
 function resolveStateDir(cwd: string): string {
   const setting = vscode.workspace.getConfiguration("dzMdReview").get<string>(
     "stateDir",

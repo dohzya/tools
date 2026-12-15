@@ -1537,7 +1537,7 @@ test("shows referenced passage on ref hover", async () => {
   const harness = createHarness();
   const dir = fs.mkdtempSync(path.join(__dirname, "ref-hover-"));
   fs.writeFileSync(path.join(dir, "source.md"), "one\ntwo\nthree\n");
-  const editor = harness.createEditor("<!-- ref: source.md:2 -->\n", {
+  const editor = harness.createEditor("<!-- ref: ./source.md:2 -->\n", {
     line: 0,
     character: 12,
   });
@@ -1561,7 +1561,7 @@ test("resolves an escaped marker in a ref path on hover", async () => {
   const harness = createHarness();
   const dir = fs.mkdtempSync(path.join(__dirname, "ref-hover-escape-"));
   fs.writeFileSync(path.join(dir, "a!b.md"), "one\ntwo\n");
-  const editor = harness.createEditor("<!-- ref: a\\!b.md:2 -->\n", {
+  const editor = harness.createEditor("<!-- ref: ./a\\!b.md:2 -->\n", {
     line: 0,
     character: 12,
   });
@@ -1602,7 +1602,7 @@ test("shows referenced HTML conversation text on ref hover", async () => {
     path.join(dir, "source.md"),
     "<!-- @agent%궩거깇걸 Pourquoi parler du SAS ici ? -->\n",
   );
-  const editor = harness.createEditor("<!-- ref: source.md:1 -->\n", {
+  const editor = harness.createEditor("<!-- ref: ./source.md:1 -->\n", {
     line: 0,
     character: 12,
   });
@@ -1633,7 +1633,7 @@ test("limits referenced passage lines on ref hover", async () => {
     (_, index) => `line ${index + 1}`,
   );
   fs.writeFileSync(path.join(dir, "source.md"), `${sourceLines.join("\n")}\n`);
-  const editor = harness.createEditor("<!-- ref: source.md:1-12 -->\n", {
+  const editor = harness.createEditor("<!-- ref: ./source.md:1-12 -->\n", {
     line: 0,
     character: 12,
   });
@@ -1660,7 +1660,7 @@ test("limits referenced passage lines on ref hover", async () => {
 test("goes to referenced line from a ref", () => {
   const harness = createHarness();
   const dir = fs.mkdtempSync(path.join(__dirname, "ref-definition-"));
-  const editor = harness.createEditor("<!-- ref: source.md:2 -->\n", {
+  const editor = harness.createEditor("<!-- ref: ./source.md:2 -->\n", {
     line: 0,
     character: 12,
   });
@@ -1721,10 +1721,10 @@ test("resolves ref targets of a document in a Git subfolder", async () => {
   const root = refFixture(harness);
   const doc = path.join(root, "sub", "doc.md");
   const cases = [
-    ["x.md:1", path.join(root, "sub", "x.md")],
+    ["x.md:1", path.join(root, "x.md")],
     ["./x.md:1", path.join(root, "sub", "x.md")],
     ["../x.md:1", path.join(root, "x.md")],
-    ["sub/../x.md:1", path.join(root, "sub", "x.md")],
+    ["sub/../x.md:1", path.join(root, "x.md")],
     [`${path.join(root, "x.md")}:1`, path.join(root, "x.md")],
     [".\\x.md:1", path.join(root, "sub", "x.md")],
     ["..\\x.md:1", path.join(root, "x.md")],
@@ -1733,18 +1733,21 @@ test("resolves ref targets of a document in a Git subfolder", async () => {
   for (const [ref, file] of cases) {
     assert.equal(refDefinition(harness, doc, ref).uri.fsPath, file, ref);
   }
-  assert.equal(await refHover(harness, doc, "x.md:1"), "**x.md:1**\n\n> sub x");
+  assert.equal(
+    await refHover(harness, doc, "x.md:1"),
+    "**x.md:1**\n\n> root x",
+  );
 });
 
 test("resolves ref targets of a document outside the workspace", () => {
   const harness = createHarness();
-  refFixture(harness);
+  const root = refFixture(harness);
   const other = fs.mkdtempSync(path.join(os.tmpdir(), "dz-review-other-"));
 
   try {
     assert.equal(
       refDefinition(harness, path.join(other, "doc.md"), "x.md:1").uri.fsPath,
-      path.join(other, "x.md"),
+      path.join(root, "x.md"),
     );
     assert.equal(
       refDefinition(harness, path.join(other, "doc.md"), "./x.md:1").uri
@@ -1775,11 +1778,11 @@ test("resolves a bare ref path against the folder outside Git", () => {
 
 test("resolves the ref targets of an untitled document", () => {
   const harness = createHarness();
-  refFixture(harness);
+  const root = refFixture(harness);
 
   assert.equal(
     refDefinition(harness, "Untitled-1", "x.md:1").uri.fsPath,
-    "x.md",
+    path.join(root, "x.md"),
   );
 });
 
@@ -1811,7 +1814,7 @@ test("shows ref excerpts line by line on hover", async () => {
   );
   assert.equal(
     await refHover(harness, doc, "./cr.md:1-2"),
-    "**./cr.md:1-2**\n\n> a\rb\rc\n> ",
+    "**./cr.md:1-2**\n\n> a\n> b",
   );
   assert.equal(
     await refHover(harness, doc, "./x.md:2-5"),
