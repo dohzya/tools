@@ -6,5 +6,5 @@
     "glued.md"
   ],
   "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md, decided 2026-12-03): check warns (glued-marker) on a marker glued to the opener (<!--@me x) or to the closer (q @me??}) of a message block, which the marker rule reads as text. The TS had no check."
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-15 by Etienne): a marker followed directly by its block closer is a marker with an empty message (<!-- @agent q @me--> reads as <!-- @agent q @me -->; HTML ends a comment at x--> too), so the conversation is wip; only the block own closer counts (@me??} inside <!-- --> stays text). A marker glued to the opener stays text. Before: the glued marker was text (check warned glued-marker). Check warns only about a marker glued to the opener."
 }

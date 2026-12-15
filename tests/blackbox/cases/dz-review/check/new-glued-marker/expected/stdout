@@ -1,2 +1,3 @@
 glued.md:3:13 warning glued-marker `@me` is glued to `<!--`, so it is text: put a blank between them
-glued.md:5:35 warning glued-marker `@me` is glued to `??}`, so it is text: put a blank between them
+glued.md:11:29 warning unbalanced-delimiter `??}` has no matching `{??` in this `<!--` block; escape it as `??\}`
+glued.md:11:44 warning unbalanced-delimiter `??}` has no matching `{??` in this `<!--` block; escape it as `??\}`

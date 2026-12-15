@@ -1,0 +1,14 @@
+{
+  "tool": "dz-review",
+  "fixture": "dz-review-glued",
+  "args": [
+    "list",
+    "--json",
+    "glued.md"
+  ],
+  "ignore_changes": [
+    ".dz-review/reference-map.json"
+  ],
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-15 by Etienne): a marker followed directly by its block closer is a marker with an empty message (<!-- @agent q @me--> reads as <!-- @agent q @me -->; HTML ends a comment at x--> too), so the conversation is wip; only the block own closer counts (@me??} inside <!-- --> stays text). A marker glued to the opener stays text. Before: the glued marker was text (check warned glued-marker)."
+}

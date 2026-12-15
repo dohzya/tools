@@ -1021,6 +1021,17 @@ mod tests {
     }
 
     #[test]
+    fn a_marker_glued_to_the_closer_toggles_as_the_empty_message_it_is() {
+        let text = "<!-- @agent q @me-->";
+        let expanded = toggled(text, 0);
+        assert_eq!(expanded, "<!--\n@agent q\n@me |\n-->");
+        assert_eq!(
+            toggled("<!--\n@agent q\n@me\n-->", 0),
+            "<!-- @agent q @me  -->"
+        );
+    }
+
+    #[test]
     fn toggling_keeps_the_leading_text_and_what_it_holds() {
         for eol in ["\n", "\r\n", "\r"] {
             for text in [

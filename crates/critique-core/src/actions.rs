@@ -384,9 +384,17 @@ pub fn human_line(text: &str, at: usize, message: NewMessage) -> Option<Edit> {
         Marker::Agent => false,
     };
     if reusable && last.spans.body.start == last.spans.body.end {
+        let gap = last.spans.gap;
+        // A marker ending at a line end or at the closer: the body needs a
+        // blank before it.
+        let blank = (gap.start == gap.end).then(|| TextEdit {
+            start: gap.end,
+            end: gap.end,
+            text: " ".to_string(),
+        });
         return Some(Edit {
-            edits: Vec::new(),
-            cursor: Some(last.spans.gap.end),
+            cursor: Some(gap.end + blank.as_ref().map_or(0, |b| b.text.len())),
+            edits: blank.into_iter().collect(),
         });
     }
     Some(append_to(text, &c, message, ""))
@@ -644,6 +652,15 @@ mod tests {
         );
         assert_eq!(
             line("<!--\n@agent q\n@ \n-->", 0, me).as_deref(),
+            Some("<!--\n@agent q\n@ |\n-->")
+        );
+        // Without a blank after the marker, one is written to type after.
+        assert_eq!(
+            line("<!-- @agent q @me-->", 5, me).as_deref(),
+            Some("<!-- @agent q @me |-->")
+        );
+        assert_eq!(
+            line("<!--\n@agent q\n@\n-->", 0, quick).as_deref(),
             Some("<!--\n@agent q\n@ |\n-->")
         );
         // Live mode writes `@`: an empty `@me` is not reused.
@@ -961,6 +978,9 @@ mod tests {
             "{??\r\n  @me a\r\n??}",
             "{>> c <<}",
             "{~~a~>b~~}",
+            // A marker glued to its closer.
+            "<!-- @agent q @-->",
+            "{?? @agent q\n@me??}",
         ] {
             let mut now = text.to_string();
             let mut count = 0;

@@ -240,8 +240,18 @@ impl MarkerMatch {
 /// Marker, byte range of its `%timestamp` value, end of the match.
 type MarkerParts = (Marker, Option<(usize, usize)>, usize);
 
-pub(crate) fn marker_at(s: &str, p: usize) -> Option<MarkerParts> {
-    let b = s.as_bytes();
+/// Start of the closer of `s` when `s` is a whole message block: a marker
+/// may end there (decided 2026-12-15, Etienne: `q @me-->` reads as
+/// `q @me -->`, and HTML ends a comment at `x-->` too).
+pub(crate) fn own_closer_start(s: &str) -> Option<usize> {
+    let syntax = Syntax::of_block(s).filter(|x| x.holds_messages())?;
+    let (open, close) = (syntax.opener().len(), syntax.closer().len());
+    (s.len() >= open + close && s.ends_with(syntax.closer())).then(|| s.len() - close)
+}
+
+/// `p` starts a marker name in `s`; `ends(e)` says whether a marker may end
+/// at `e`.
+fn marker_with(s: &str, p: usize, ends: impl Fn(usize) -> bool) -> Option<MarkerParts> {
     for (name, marker) in [
         ("@agent", Marker::Agent),
         ("@me", Marker::Me),
@@ -251,18 +261,61 @@ pub(crate) fn marker_at(s: &str, p: usize) -> Option<MarkerParts> {
             continue;
         }
         let after = p + name.len();
-        if b.get(after) == Some(&b'%') {
-            let at_boundary = |e: usize| e == b.len() || blank_at(s, e);
-            if let Some(e) = timestamp_value(s, after + 1, at_boundary) {
+        if s.as_bytes().get(after) == Some(&b'%') {
+            if let Some(e) = timestamp_value(s, after + 1, &ends) {
                 return Some((marker, Some((after + 1, e)), e));
             }
             continue;
         }
-        if after == b.len() || blank_at(s, after) {
+        if ends(after) {
             return Some((marker, None, after));
         }
     }
     None
+}
+
+pub(crate) fn marker_at(s: &str, p: usize) -> Option<MarkerParts> {
+    let closer = own_closer_start(s);
+    marker_with(s, p, |e| {
+        e == s.len() || blank_at(s, e) || Some(e) == closer
+    })
+}
+
+/// Starts of the closers of the message blocks of a masked text, found on
+/// first use: the scanners of a whole document rarely need them.
+pub(crate) struct Closers<'a> {
+    masked: &'a str,
+    starts: std::cell::OnceCell<Vec<usize>>,
+}
+
+impl<'a> Closers<'a> {
+    pub(crate) fn new(masked: &'a str) -> Self {
+        Self {
+            masked,
+            starts: std::cell::OnceCell::new(),
+        }
+    }
+
+    /// Whether a marker may end at `e`: a blank, the end, or the closer of
+    /// the message block holding it.
+    pub(crate) fn marker_ends(&self, e: usize) -> bool {
+        let s = self.masked;
+        if e == s.len() || blank_at(s, e) {
+            return true;
+        }
+        if !(s[e..].starts_with("-->") || s[e..].starts_with("??}")) {
+            return false;
+        }
+        self.starts
+            .get_or_init(|| {
+                find_blocks_with(s, Syntax::holds_messages)
+                    .into_iter()
+                    .map(|(_, end, syntax)| end - syntax.closer().len())
+                    .collect()
+            })
+            .binary_search(&e)
+            .is_ok()
+    }
 }
 
 pub(crate) fn find_markers(s: &str) -> Vec<MarkerMatch> {
@@ -1288,6 +1341,68 @@ mod tests {
     }
 
     #[test]
+    fn a_marker_glued_to_its_closer_is_a_marker() {
+        let read = |raw: &str| {
+            review_lines(raw)
+                .into_iter()
+                .map(|l| (l.marker, l.body, l.timestamp))
+                .collect::<Vec<_>>()
+        };
+        let q = (Marker::Agent, "q".to_string(), None);
+        let empty = |ts: Option<&str>| (Marker::Me, String::new(), ts.map(String::from));
+        assert_eq!(read("<!-- @agent q @me-->"), [q.clone(), empty(None)]);
+        assert_eq!(read("{?? @agent q @me??}"), [q.clone(), empty(None)]);
+        assert_eq!(
+            read("<!-- @agent q\n@me%1VB66I0Y-->"),
+            [q.clone(), empty(Some("1VB66I0Y"))]
+        );
+        assert_eq!(read("<!-- @agent q @-->")[1].0, Marker::Quick);
+        assert_eq!(conversation_status("<!-- @agent q @me-->"), Status::Wip);
+        // Another block's closer is text, and so is a marker glued to the
+        // opener or escaped.
+        assert_eq!(read("<!-- @agent q @me??} -->").len(), 1);
+        assert_eq!(read("{?? @agent q @me--> ??}").len(), 1);
+        assert_eq!(read("<!--@me-->"), []);
+        assert_eq!(read("<!-- @agent q \\@me-->").len(), 1);
+        // `{>> <<}` holds no messages at all.
+        assert_eq!(
+            collect_annotations("{>> @agent q @me<<}")[0].kind,
+            Kind::Comment
+        );
+    }
+
+    #[test]
+    fn stamping_reads_back_a_marker_glued_to_its_closer() {
+        let stamp = |text: &str| transform_timestamps(text, "STAMPED0", Format::Compact).unwrap();
+        for (text, stamped) in [
+            ("<!-- q @me-->", "<!-- q @me%STAMPED0-->"),
+            ("{?? q @??}", "{?? q @me%STAMPED0??}"),
+        ] {
+            assert_eq!(stamp(text), (1, stamped.to_string()));
+            assert_eq!(
+                review_lines(stamped)[0].timestamp.as_deref(),
+                Some("STAMPED0")
+            );
+        }
+        // Not the closer of a message block: text, left alone.
+        for text in [
+            "<!-- q @me??} -->",
+            "{?? q @me--> ??}",
+            "q @me-->",
+            "{>> q @me<<}",
+        ] {
+            assert!(!stamp(text).1.contains("@me%"), "{text:?}");
+        }
+        let iso = "<!-- @agent q @me%2026-01-01T01:00:00+01:00-->";
+        assert_eq!(timestamp_spans(iso).len(), 1);
+        assert_eq!(
+            convert_timestamps(iso, Format::Compact).unwrap().1,
+            "<!-- @agent q @me%1VB66I0Y-->"
+        );
+        assert_eq!(timestamp_spans("<!-- q @me%1VB66I0Y??} -->"), []);
+    }
+
+    #[test]
     fn stamping_and_converting_see_a_continuation_as_a_blank() {
         let (count, out) =
             transform_timestamps("<!-- @me\\\nx -->", "STAMPED0", Format::Compact).unwrap();
@@ -1536,6 +1651,7 @@ fn conversation_ts_matches(text: &str) -> Vec<(usize, usize)> {
 /// [`conversation_ts_matches`] of an already masked text.
 fn conversation_ts_matches_in(text: &str) -> Vec<(usize, usize)> {
     let b = text.as_bytes();
+    let closers = Closers::new(text);
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
@@ -1551,7 +1667,7 @@ fn conversation_ts_matches_in(text: &str) -> Vec<(usize, usize)> {
             if b.get(after) != Some(&b'%') {
                 return None;
             }
-            let e = timestamp_value(text, after + 1, |e| e == b.len() || blank_at(text, e))?;
+            let e = timestamp_value(text, after + 1, |e| closers.marker_ends(e))?;
             Some((after + 1, e))
         });
         match found {
@@ -1705,6 +1821,7 @@ pub fn transform_timestamps(
     // 2. Stamp bare markers (found on the text without code).
     let masked = crate::code::mask(&step1);
     let b = masked.as_bytes();
+    let closers = Closers::new(&masked);
     let mut step2 = String::with_capacity(step1.len());
     let mut cursor = 0;
     let mut i = 0;
@@ -1725,7 +1842,7 @@ pub fn transform_timestamps(
             if matches!(b.get(after), Some(b'%' | b'(')) {
                 return None;
             }
-            (after == b.len() || blank_at(&masked, after)).then_some((*name, after))
+            closers.marker_ends(after).then_some((*name, after))
         });
         match hit {
             Some((name, after)) => {

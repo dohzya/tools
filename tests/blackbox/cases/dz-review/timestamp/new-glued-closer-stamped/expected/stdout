@@ -1,0 +1,11 @@
+# Glued markers
+
+Opener. <!--@me is this a marker? -->
+
+Closer. {?? @agent%<TS> Shall I go on? @me%<TS>??}
+
+Fine. <!-- @agent%<TS> spaced @me%<TS> ok -->
+
+Stamped. <!-- @agent%<TS> Sure? @me%<TS>-->
+
+Other closer. <!-- @agent%<TS> a ??} is text @me??} -->

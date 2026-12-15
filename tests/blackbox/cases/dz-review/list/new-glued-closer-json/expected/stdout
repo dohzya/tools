@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "rvw_BbSJPFdLOFq",
+      "file": "glued.md",
+      "lineStart": 5,
+      "lineEnd": 5,
+      "kind": "conversation",
+      "state": "wip",
+      "firstMessage": {
+        "author": "@agent",
+        "body": "Shall I go on?"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": ""
+      },
+      "context": "@agent Shall I go on? @me",
+      "suggestedAction": "wait for human input",
+      "rawHash": "5201109e1ffc54af"
+    },
+    {
+      "id": "rvw_JqyFMklfgjb",
+      "file": "glued.md",
+      "lineStart": 7,
+      "lineEnd": 7,
+      "kind": "conversation",
+      "state": "resolved",
+      "firstMessage": {
+        "author": "@agent",
+        "body": "spaced"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "ok"
+      },
+      "context": "@agent spaced @me ok",
+      "suggestedAction": "clean after validation",
+      "rawHash": "0391f1f5c3a2542b"
+    },
+    {
+      "id": "rvw_I4WBBy7O1EC",
+      "file": "glued.md",
+      "lineStart": 9,
+      "lineEnd": 9,
+      "kind": "conversation",
+      "state": "wip",
+      "firstMessage": {
+        "author": "@agent",
+        "body": "Sure?"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "",
+        "timestamp": "1VB66I0Y"
+      },
+      "context": "@agent Sure? @me%1VB66I0Y",
+      "suggestedAction": "wait for human input",
+      "rawHash": "fed31d4863f20077"
+    },
+    {
+      "id": "rvw_HpeUwlvffMf",
+      "file": "glued.md",
+      "lineStart": 11,
+      "lineEnd": 11,
+      "kind": "conversation",
+      "state": "open",
+      "firstMessage": {
+        "author": "@agent",
+        "body": "a ??} is text @me??}"
+      },
+      "lastMessage": {
+        "author": "@agent",
+        "body": "a ??} is text @me??}"
+      },
+      "context": "@agent a ??} is text @me??}",
+      "suggestedAction": "answer",
+      "rawHash": "15f309cad8fb2793"
+    }
+  ]
+}
