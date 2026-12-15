@@ -21,18 +21,26 @@
       "rawHash": "f5b190870f69fbc3"
     },
     {
-      "id": "rvw_EdKQvy1AnT7",
+      "id": "rvw_JHEKTq12gNQ",
       "file": "whitespace.md",
       "lineStart": 7,
       "lineEnd": 7,
-      "kind": "discussion",
-      "state": "discussion",
-      "context": "{??@me tight ??}",
-      "suggestedAction": "review annotation",
+      "kind": "conversation",
+      "state": "handled",
+      "firstMessage": {
+        "author": "@me",
+        "body": "tight"
+      },
+      "lastMessage": {
+        "author": "@me",
+        "body": "tight"
+      },
+      "context": "@me tight",
+      "suggestedAction": "reply",
       "rawHash": "37424a3d50b4be87"
     },
     {
-      "id": "rvw_KwMN3h6mbE",
+      "id": "rvw_JHEKnCBLQIx",
       "file": "whitespace.md",
       "lineStart": 9,
       "lineEnd": 9,

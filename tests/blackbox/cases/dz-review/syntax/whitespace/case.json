@@ -8,5 +8,6 @@
   "files": [
     ".dz-review/reference-map.json"
   ],
-  "behavior": "parity"
+  "behavior": "new-spec",
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-15 by Etienne): a marker right after its block's own opener is a marker, as one right before its closer, so {??@me tight ??} is a handled conversation with message tight (was a discussion: the marker rule needed a blank before @); the id changes (no reference map entry in the fixture)."
 }

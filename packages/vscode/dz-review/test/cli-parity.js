@@ -36,8 +36,9 @@ const MIN_FILES = 250;
 const MIN_ITEMS = 150;
 const MIN_CONVERSATIONS = 80;
 // Every code `critique check` reports (ref-statement ones included) must be
-// compared at least once: the samples and fixtures cover all 11.
-const MIN_DIAGNOSTIC_CODES = 11;
+// compared at least once: the samples and fixtures cover all 10
+// (no `glued-marker` since a marker glued to the opener is one, 2026-12-15).
+const MIN_DIAGNOSTIC_CODES = 10;
 // CLI `review` runs compared with `editText` (apply and cancel per item).
 const MIN_EDITS = 150;
 // Items whose messages or metadata `editText` stamp and the CLI both stamp.
@@ -76,7 +77,7 @@ const SAMPLES = [
   // One per diagnostic code, around astral text and each line ending.
   [
     "diagnostics-crlf",
-    "😀 x -->\r\n<!-- @agent é -->\r\n{?? <!-- 🙂 ??}\r\n<!-- @me: hi\r\n@%1VB66I0Y q\r\n@me%2026-02-30T00:00:00Z a\r\n@agent%1VB66I0Yx b\r\n-->\r\n<!-- ref: a.md:x -->\r\n<!--@me glued -->\r\n```\rcode\r",
+    "😀 x -->\r\n<!-- @agent é -->\r\n{?? <!-- 🙂 ??}\r\n<!-- @me: hi\r\n@%1VB66I0Y q\r\n@me%2026-02-30T00:00:00Z a\r\n@agent%1VB66I0Yx b\r\n-->\r\n<!-- ref: a.md:x -->\r\n<!--@me glued -->\r\n<!--@me: glued -->\r\n```\rcode\r",
   ],
   ["diagnostics-cr", "𝄞 {++ x\r\r<!-- @agent é 😀 ??}\r"],
   ["nested", "<!--\n@agent see {>> inner <<}\n@me\n-->\n{== hl ==}{>> c <<}\n"],

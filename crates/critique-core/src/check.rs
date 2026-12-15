@@ -136,7 +136,6 @@ pub fn diagnostics(text: &str) -> Vec<Diagnostic> {
         }
         if syntax.holds_messages() {
             marker_diagnostics(&text[a..e], a, &mut out);
-            glued_markers(text, from, e - syntax.closer().len(), syntax, &mut out);
         }
     }
     for (a, e) in scan::timestamp_spans_in(text, &masked) {
@@ -204,10 +203,12 @@ fn word_end(raw: &str, at: usize) -> usize {
 /// former colon form, a `%` that is no timestamp, a timestamped bare `@`.
 fn marker_diagnostics(raw: &str, base: usize, out: &mut Vec<Diagnostic>) {
     let b = raw.as_bytes();
-    let close_start = raw.len() - Syntax::of_block(raw).map_or(0, |s| s.closer().len());
+    let syntax = Syntax::of_block(raw);
+    let open_end = syntax.map_or(0, |s| s.opener().len());
+    let close_start = raw.len() - syntax.map_or(0, |s| s.closer().len());
     for p in 1..b.len() {
-        // A marker follows a blank (so `\@me` and `<!--@me` are text).
-        if b[p] != b'@' || !scan::is_ws(b[p - 1]) {
+        // A marker follows a blank or the opener (so `\@me` is text).
+        if b[p] != b'@' || !(scan::is_ws(b[p - 1]) || p == open_end) {
             continue;
         }
         let Some(name) = ["@agent", "@me", "@"]
@@ -259,47 +260,6 @@ fn marker_diagnostics(raw: &str, base: usize, out: &mut Vec<Diagnostic>) {
                 ),
             );
         }
-    }
-}
-
-/// End of a marker written at `at` in `content`: a name, then optionally
-/// `%` and a timestamp, ending at `end_ok` (else no marker shape).
-fn marker_shape(content: &str, at: usize, end_ok: impl Fn(usize) -> bool) -> Option<usize> {
-    ["@agent", "@me", "@"].into_iter().find_map(|name| {
-        let after = at + name.len();
-        if !content[at..].starts_with(name) {
-            return None;
-        }
-        if content.as_bytes().get(after) == Some(&b'%') {
-            return scan::timestamp_value(content, after + 1, &end_ok);
-        }
-        end_ok(after).then_some(after)
-    })
-}
-
-/// A marker glued to the opener of a message block (`<!--@me x`), which
-/// the marker rule reads as text (decided 2026-12-03; glued to the closer,
-/// it is a marker since 2026-12-15). `[from, to)` is the block content.
-fn glued_markers(text: &str, from: usize, to: usize, syntax: Syntax, out: &mut Vec<Diagnostic>) {
-    let content = &text[from..to];
-    let b = content.as_bytes();
-    let mut push = |a: usize, e: usize, glued: &str| {
-        out.push(diagnostic(
-            from + a,
-            from + e,
-            Severity::Warning,
-            "glued-marker",
-            format!(
-                "`{}` is glued to `{glued}`, so it is text: put a blank between them",
-                &content[a..e]
-            ),
-        ));
-    };
-    // After the opener: a marker followed by a blank, a colon or the closer.
-    let opener_end = |e: usize| e == b.len() || scan::blank_at(content, e) || b[e] == b':';
-    if let Some(e) = marker_shape(content, 0, opener_end) {
-        let e = if b.get(e) == Some(&b':') { e + 1 } else { e };
-        push(0, e, syntax.opener());
     }
 }
 
@@ -413,16 +373,30 @@ mod tests {
     }
 
     #[test]
-    fn a_marker_glued_to_the_opener_warns() {
-        for (text, marker) in [
-            ("<!--@me x -->", "@me"),
-            ("{??@agent%1VB66I0Y q ??}", "@agent%1VB66I0Y"),
-            ("<!--@ x -->", "@"),
-            ("<!--@me: x -->", "@me:"),
-            ("<!--@me-->", "@me"),
+    fn a_marker_glued_to_the_opener_is_checked_as_a_marker() {
+        // A marker since 2026-12-15: no `glued-marker` warning any more, the
+        // look-alikes there are reported as after a blank.
+        for text in [
+            "<!--@me x -->",
+            "{??@agent%1VB66I0Y q ??}",
+            "<!--@ x -->",
+            "<!--@me-->",
         ] {
-            assert_eq!(found(text), [("glued-marker", Warning, marker)], "{text:?}");
+            assert_eq!(found(text), [], "{text:?}");
         }
+        assert_eq!(found("<!--@me: x -->"), [("colon-marker", Warning, "@me:")]);
+        assert_eq!(
+            found("{??@%1VB66I0Y q ??}"),
+            [("bare-marker-timestamp", Warning, "@%1VB66I0Y")]
+        );
+        assert_eq!(
+            found("<!--@me%1VB66I0Yx y -->"),
+            [("invalid-marker-timestamp", Warning, "@me%1VB66I0Yx")]
+        );
+        assert_eq!(
+            found("<!--@me%2026-02-30T00:00:00Z x -->"),
+            [("invalid-timestamp", Error, "2026-02-30T00:00:00Z")]
+        );
     }
 
     #[test]

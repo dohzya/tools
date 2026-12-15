@@ -1042,9 +1042,9 @@ mod tests {
         for (text, at) in [
             ("a {++b++} c", 1),
             ("a {++b++} c", 10),
-            // Not items: a comment without marker, a glued marker (D11).
+            // Not items: a comment without marker, a marker look-alike.
             ("<!-- plain note -->", 5),
-            ("<!--@me x -->", 5),
+            ("<!--@mention x -->", 5),
             // Markdown code holds no review syntax.
             ("`{++b++}`", 3),
             ("```\n<!-- @me x -->\n```\n", 8),
@@ -1161,7 +1161,7 @@ mod tests {
             // No metadata form, no message, code.
             "{?? plain^ ??}",
             "<!-- plain^ -->",
-            "<!--@me^ x -->",
+            "<!--@mention^ x -->",
             "`{++a^++}`",
             "```\n<!-- @me a^ -->\n```\n",
         ] {

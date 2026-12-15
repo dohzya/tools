@@ -6,5 +6,5 @@
     "glued.md"
   ],
   "behavior": "new-spec",
-  "note": "New spec (docs/specs/critique.md, decided 2026-12-15 by Etienne): a marker followed directly by its block closer is a marker with an empty message (<!-- @agent q @me--> reads as <!-- @agent q @me -->; HTML ends a comment at x--> too), so the conversation is wip; only the block own closer counts (@me??} inside <!-- --> stays text). A marker glued to the opener stays text. Before: the glued marker was text (check warned glued-marker). Check warns only about a marker glued to the opener."
+  "note": "New spec (docs/specs/critique.md, decided 2026-12-15 by Etienne): a marker followed directly by its block closer is a marker with an empty message (<!-- @agent q @me--> reads as <!-- @agent q @me -->; HTML ends a comment at x--> too), so the conversation is wip; only the block own closer counts (@me??} inside <!-- --> stays text). A marker right after its block own opener is a marker too (decided 2026-12-15 by Etienne, by symmetry): <!--@me x --> reads as <!-- @me x -->, stamped <!--@me%ts x -->, and check has no glued-marker warning any more. Before: a marker glued to either delimiter was text (check warned glued-marker)."
 }

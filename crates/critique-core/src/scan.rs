@@ -240,13 +240,15 @@ impl MarkerMatch {
 /// Marker, byte range of its `%timestamp` value, end of the match.
 type MarkerParts = (Marker, Option<(usize, usize)>, usize);
 
-/// Start of the closer of `s` when `s` is a whole message block: a marker
-/// may end there (decided 2026-12-15, Etienne: `q @me-->` reads as
-/// `q @me -->`, and HTML ends a comment at `x-->` too).
-pub(crate) fn own_closer_start(s: &str) -> Option<usize> {
+/// End of the opener and start of the closer of `s` when `s` is a whole
+/// message block: a marker may start right after the opener and end right
+/// before the closer (decided 2026-12-15, Etienne: `q @me-->` reads as
+/// `q @me -->`, HTML ending a comment at `x-->` too, and `<!--@me x` as
+/// `<!-- @me x`, by symmetry).
+pub(crate) fn own_delimiters(s: &str) -> Option<(usize, usize)> {
     let syntax = Syntax::of_block(s).filter(|x| x.holds_messages())?;
     let (open, close) = (syntax.opener().len(), syntax.closer().len());
-    (s.len() >= open + close && s.ends_with(syntax.closer())).then(|| s.len() - close)
+    (s.len() >= open + close && s.ends_with(syntax.closer())).then(|| (open, s.len() - close))
 }
 
 /// `p` starts a marker name in `s`; `ends(e)` says whether a marker may end
@@ -275,25 +277,50 @@ fn marker_with(s: &str, p: usize, ends: impl Fn(usize) -> bool) -> Option<Marker
 }
 
 pub(crate) fn marker_at(s: &str, p: usize) -> Option<MarkerParts> {
-    let closer = own_closer_start(s);
+    let closer = own_delimiters(s).map(|(_, close)| close);
     marker_with(s, p, |e| {
         e == s.len() || blank_at(s, e) || Some(e) == closer
     })
 }
 
-/// Starts of the closers of the message blocks of a masked text, found on
-/// first use: the scanners of a whole document rarely need them.
-pub(crate) struct Closers<'a> {
+/// The opener ends and closer starts of the message blocks of a masked
+/// text, found on first use: the scanners of a whole document rarely need
+/// them. Blocks are those of the item scan, so a `<!--` quoted in a
+/// CriticMarkup change is text.
+pub(crate) struct Edges<'a> {
     masked: &'a str,
-    starts: std::cell::OnceCell<Vec<usize>>,
+    edges: std::cell::OnceCell<(Vec<usize>, Vec<usize>)>,
 }
 
-impl<'a> Closers<'a> {
+impl<'a> Edges<'a> {
     pub(crate) fn new(masked: &'a str) -> Self {
         Self {
             masked,
-            starts: std::cell::OnceCell::new(),
+            edges: std::cell::OnceCell::new(),
         }
+    }
+
+    fn get(&self) -> &(Vec<usize>, Vec<usize>) {
+        self.edges.get_or_init(|| {
+            find_blocks_with(self.masked, |_| true)
+                .into_iter()
+                .filter(|(_, _, syntax)| syntax.holds_messages())
+                .map(|(start, end, syntax)| {
+                    (start + syntax.opener().len(), end - syntax.closer().len())
+                })
+                .unzip()
+        })
+    }
+
+    /// Whether a marker may start at `p`: after a blank, or right after the
+    /// opener of a message block.
+    pub(crate) fn marker_starts(&self, p: usize) -> bool {
+        let b = self.masked.as_bytes();
+        if p > 0 && is_ws(b[p - 1]) {
+            return true;
+        }
+        let after_opener = self.masked[..p].ends_with("<!--") || self.masked[..p].ends_with("{??");
+        after_opener && self.get().0.binary_search(&p).is_ok()
     }
 
     /// Whether a marker may end at `e`: a blank, the end, or the closer of
@@ -306,25 +333,18 @@ impl<'a> Closers<'a> {
         if !(s[e..].starts_with("-->") || s[e..].starts_with("??}")) {
             return false;
         }
-        self.starts
-            .get_or_init(|| {
-                find_blocks_with(s, Syntax::holds_messages)
-                    .into_iter()
-                    .map(|(_, end, syntax)| end - syntax.closer().len())
-                    .collect()
-            })
-            .binary_search(&e)
-            .is_ok()
+        self.get().1.binary_search(&e).is_ok()
     }
 }
 
 pub(crate) fn find_markers(s: &str) -> Vec<MarkerMatch> {
     let b = s.as_bytes();
+    let opener_end = own_delimiters(s).map(|(open, _)| open);
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
-        let (prefix_len, p) = if i == 0 && b[0] == b'@' {
-            (0, 0)
+        let (prefix_len, p) = if (i == 0 || Some(i) == opener_end) && b[i] == b'@' {
+            (0, i)
         } else if is_ws(b[i]) && b.get(i + 1) == Some(&b'@') {
             (1, i + 1)
         } else {
@@ -1358,17 +1378,86 @@ mod tests {
         );
         assert_eq!(read("<!-- @agent q @-->")[1].0, Marker::Quick);
         assert_eq!(conversation_status("<!-- @agent q @me-->"), Status::Wip);
-        // Another block's closer is text, and so is a marker glued to the
-        // opener or escaped.
+        // Another block's closer is text, and so is an escaped marker.
         assert_eq!(read("<!-- @agent q @me??} -->").len(), 1);
         assert_eq!(read("{?? @agent q @me--> ??}").len(), 1);
-        assert_eq!(read("<!--@me-->"), []);
         assert_eq!(read("<!-- @agent q \\@me-->").len(), 1);
         // `{>> <<}` holds no messages at all.
         assert_eq!(
             collect_annotations("{>> @agent q @me<<}")[0].kind,
             Kind::Comment
         );
+    }
+
+    #[test]
+    fn a_marker_glued_to_its_opener_is_a_marker() {
+        let read = |raw: &str| {
+            review_lines(raw)
+                .into_iter()
+                .map(|l| (l.marker, l.body, l.timestamp))
+                .collect::<Vec<_>>()
+        };
+        let me =
+            |body: &str, ts: Option<&str>| (Marker::Me, body.to_string(), ts.map(String::from));
+        assert_eq!(read("<!--@me x -->"), [me("x", None)]);
+        assert_eq!(read("{??@me x ??}"), [me("x", None)]);
+        assert_eq!(
+            read("<!--@me%1VB66I0Y x @agent q -->"),
+            [
+                me("x", Some("1VB66I0Y")),
+                (Marker::Agent, "q".to_string(), None)
+            ]
+        );
+        assert_eq!(read("<!--@me\nx\n-->"), [me("x", None)]);
+        // Glued to both delimiters: an empty message.
+        assert_eq!(read("<!--@me-->"), [me("", None)]);
+        assert_eq!(read("<!--@-->")[0].0, Marker::Quick);
+        assert_eq!(read("{??@??}")[0].0, Marker::Quick);
+        // A discussion whose only marker is glued is a conversation.
+        assert_eq!(
+            collect_annotations("{??@agent q ??}")[0].kind,
+            Kind::Conversation
+        );
+        assert_eq!(conversation_status("<!--@agent q -->"), Status::Open);
+        // Not a marker: another word, an escape, a block holding no messages.
+        assert_eq!(read("<!--@mention -->"), []);
+        assert_eq!(read("<!--@include: a.md-->"), []);
+        assert_eq!(read("<!--@me: x -->"), []);
+        assert_eq!(read("<!--\\@me x -->"), []);
+        assert_eq!(collect_annotations("{>>@me x<<}")[0].kind, Kind::Comment);
+        assert!(
+            collect_annotations("{++ <!--@me x --> ++}")
+                .iter()
+                .all(|a| a.kind == Kind::Addition)
+        );
+    }
+
+    #[test]
+    fn stamping_reads_back_a_marker_glued_to_its_opener() {
+        let stamp = |text: &str| transform_timestamps(text, "STAMPED0", Format::Compact).unwrap();
+        for (text, stamped) in [
+            ("<!--@me x -->", "<!--@me%STAMPED0 x -->"),
+            ("{??@ q ??}", "{??@me%STAMPED0 q ??}"),
+            ("<!--@-->", "<!--@me%STAMPED0-->"),
+        ] {
+            assert_eq!(stamp(text), (1, stamped.to_string()));
+            assert_eq!(
+                review_lines(stamped)[0].timestamp.as_deref(),
+                Some("STAMPED0")
+            );
+        }
+        // Not the opener of a message block: text, left alone.
+        for text in [
+            "{++ <!--@me x --> ++}",
+            "{>>@me x<<}",
+            "<!--@me x",
+            "<\\!--@me x -->",
+            "`<!--@me x -->`",
+        ] {
+            assert!(!stamp(text).1.contains("@me%"), "{text:?}");
+        }
+        // The closer of a message block quoted in a change is text too.
+        assert!(!stamp("{++ <!-- q @me--> ++}").1.contains("@me%"));
     }
 
     #[test]
@@ -1651,7 +1740,7 @@ fn conversation_ts_matches(text: &str) -> Vec<(usize, usize)> {
 /// [`conversation_ts_matches`] of an already masked text.
 fn conversation_ts_matches_in(text: &str) -> Vec<(usize, usize)> {
     let b = text.as_bytes();
-    let closers = Closers::new(text);
+    let closers = Edges::new(text);
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
@@ -1821,15 +1910,15 @@ pub fn transform_timestamps(
     // 2. Stamp bare markers (found on the text without code).
     let masked = crate::code::mask(&step1);
     let b = masked.as_bytes();
-    let closers = Closers::new(&masked);
+    let edges = Edges::new(&masked);
     let mut step2 = String::with_capacity(step1.len());
     let mut cursor = 0;
     let mut i = 0;
     while i < b.len() {
-        let (prefix_len, p) = if i == 0 && b[0] == b'@' {
-            (0, 0)
+        let p = if b[i] == b'@' && (i == 0 || edges.marker_starts(i)) {
+            i
         } else if is_ws(b[i]) && b.get(i + 1) == Some(&b'@') {
-            (1, i + 1)
+            i + 1
         } else {
             i += 1;
             continue;
@@ -1842,12 +1931,11 @@ pub fn transform_timestamps(
             if matches!(b.get(after), Some(b'%' | b'(')) {
                 return None;
             }
-            closers.marker_ends(after).then_some((*name, after))
+            edges.marker_ends(after).then_some((*name, after))
         });
         match hit {
             Some((name, after)) => {
                 step2.push_str(&step1[cursor..p]);
-                let _ = prefix_len;
                 step2.push_str(if name == "@" { "@me" } else { name });
                 step2.push('%');
                 step2.push_str(fallback);

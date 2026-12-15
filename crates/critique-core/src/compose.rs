@@ -189,9 +189,7 @@ pub fn wrap(text: &str, start: usize, end: usize, kind: Syntax, stamp: Option<&s
 pub type NewMessage<'a> = (&'a str, Option<&'a str>);
 
 /// The text of `c` before its first marker as written (an introduction, a
-/// `ref:` statement), without the blanks around it. A marker glued to the
-/// opener (`<!--@me x`) is text: it is escaped, since the blank written
-/// before it would make it a message.
+/// `ref:` statement), without the blanks around it.
 fn leading_text(text: &str, c: &ConversationLayout) -> Option<String> {
     let first = c.messages.first()?.spans.marker.start;
     let joined = scan::join_continuations(&text[c.span.start..first]);
@@ -203,11 +201,7 @@ fn leading_text(text: &str, c: &ConversationLayout) -> Option<String> {
         return None;
     }
     let raw = |at: usize| c.span.start + joined.raw_offsets[at];
-    let written = &text[raw(start)..raw(end - 1) + 1];
-    let glued = scan::find_markers(written)
-        .first()
-        .is_some_and(|m| m.marker_start() == 0);
-    Some(format!("{}{written}", if glued { "\\" } else { "" }))
+    Some(text[raw(start)..raw(end - 1) + 1].to_string())
 }
 
 /// What `c` holds as written: its [`leading_text`], then each message
@@ -918,7 +912,7 @@ mod tests {
             ("foo", 1),
             ("{++a++}", 3),
             ("`<!-- @me x -->`", 5),
-            ("<!--@me x -->", 5),
+            ("<!--@mention x -->", 5),
         ] {
             assert_eq!(toggle_shape(text, at), None, "{text:?}");
             assert_eq!(expand(text, at, Some(("@me", None))), None, "{text:?}");
@@ -1019,14 +1013,12 @@ mod tests {
     }
 
     #[test]
-    fn a_marker_glued_to_the_opener_stays_text() {
-        // `<!--@me x` is no message: written after a blank, it would become
-        // one, so it is escaped as a marker in a body is.
+    fn a_marker_glued_to_the_opener_toggles_as_the_message_it_is() {
         for (text, expected) in [
-            ("<!--@me x @agent q -->", "<!--\n\\@me x\n@agent q|\n-->"),
+            ("<!--@me x @agent q -->", "<!--\n@me x\n@agent q|\n-->"),
             (
                 "{??@agent%1VB66I1A x @me a ??}",
-                "{??\n\\@agent%1VB66I1A x\n@me a|\n??}",
+                "{??\n@agent%1VB66I1A x\n@me a|\n??}",
             ),
             ("<!--@mention @me a -->", "<!--\n@mention\n@me a|\n-->"),
         ] {
@@ -1055,7 +1047,7 @@ mod tests {
                 "<!--|ref%1VB66I1A: a.md:1 @agent q|-->",
                 "<!--|see ref: a.md:1|and ref: b.md:2|@agent q ref: c.md:3|-->",
                 "{??|  pre \\|  face|  @ |??}",
-                "<!--@me glued @agent q -->",
+                "<!--@mention glued @agent q -->",
             ] {
                 let text = text.replace('|', eol);
                 let read = |t: &str| {

@@ -479,7 +479,7 @@ mod tests {
             "{%% @agent note %%}",
             "<!-- plain -->",
             "{?? plain ??}",
-            "<!--@me x -->",
+            "<!--@mention x -->",
             "<!-- \\@me x -->",
             "{++ <!-- @me x --> ++}",
             "`<!-- @me x -->`",
@@ -655,9 +655,9 @@ mod tests {
             conversation_at(text, r),
             Some(conversations(text)[1].clone())
         );
-        // Only what the layout lists (D11, D13, code).
+        // Only what the layout lists (D13, code).
         for text in [
-            "<!--@me x -->",
+            "<!--@mention x -->",
             "{++ <!-- @me x --> ++}",
             "`<!-- @me x -->`",
             "```\n<!-- @me x -->\n```\n",

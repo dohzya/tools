@@ -2373,9 +2373,8 @@ test("cancel ignores plain HTML comments without review roles", async () => {
   assert.equal(editor.document.text, "<!-- plain note -->");
 });
 
-test("resolution ignores review syntax in Markdown code and glued markers", async () => {
-  // A glued marker is no marker (D11): the block is a plain comment.
-  for (const text of ["`{++b++}`", "<!--@me x -->", "```\n{--b--}\n```"]) {
+test("resolution ignores review syntax in Markdown code", async () => {
+  for (const text of ["`{++b++}`", "```\n{--b--}\n```"]) {
     const harness = createHarness();
     const editor = harness.createEditor(text, { line: 0, character: 4 });
 
@@ -2660,8 +2659,8 @@ test("brace-percent blocks are not treated as review conversations", () => {
 
 test("navigation stops where the review panel lists items (D11, D13)", () => {
   const harness = createHarness();
-  // A block quoted in a conversation is conversation text; code and a
-  // glued marker hold no conversation.
+  // A block quoted in a conversation is conversation text; code holds no
+  // conversation, a marker glued to the opener makes one (2026-12-15).
   const editor = harness.createEditor(
     [
       "intro",
@@ -2678,25 +2677,53 @@ test("navigation stops where the review panel lists items (D11, D13)", () => {
   harness.api.moveToReviewBlock("next");
   assert.deepEqual(editor.selection.active, { line: 1, character: 0 });
   harness.api.moveToReviewBlock("next");
+  assert.deepEqual(editor.selection.active, { line: 4, character: 23 });
+  harness.api.moveToReviewBlock("next");
   assert.deepEqual(editor.selection.active, { line: 5, character: 0 });
   harness.api.moveToReviewBlock("next");
   assert.deepEqual(editor.selection.active, { line: 6, character: 0 });
 
+  harness.api.moveToConversation("previous");
+  assert.deepEqual(editor.selection.active, { line: 4, character: 23 });
   harness.api.moveToConversation("previous");
   assert.deepEqual(editor.selection.active, { line: 1, character: 0 });
   harness.api.moveToConversation("next", "pending");
   assert.deepEqual(editor.selection.active, { line: 6, character: 0 });
 });
 
-test("conversation commands ignore review syntax in code and glued markers", async () => {
-  for (const text of ["`<!-- @me ok -->`", "<!--@me ok -->"]) {
+test("conversation commands ignore review syntax in code", async () => {
+  const text = "`<!-- @me ok -->`";
+  const harness = createHarness();
+  const editor = harness.createEditor(text, { line: 0, character: 6 });
+
+  await harness.api.removeHumanOk();
+
+  assert.equal(editor.document.text, text);
+});
+
+test("a marker glued to the opener is a marker", async () => {
+  // Decided 2026-12-15 (Etienne), symmetric with the closer: `<!--@me x`
+  // reads as `<!-- @me x` (it was text, D11).
+  for (
+    const [text, command, expected] of [
+      ["<!--@me ok -->", "removeHumanOk", "<!-- -->"],
+      ["<!--@me x -->", "applyCriticMarkupAnnotation", ""],
+    ]
+  ) {
     const harness = createHarness();
     const editor = harness.createEditor(text, { line: 0, character: 6 });
 
-    await harness.api.removeHumanOk();
+    await harness.api[command]();
 
-    assert.equal(editor.document.text, text);
+    assert.equal(editor.document.text, expected, text);
   }
+  const harness = createHarness();
+  const shown = decorated(harness, "<!--@me x -->");
+  assert.deepEqual([shown.me, shown.handled, shown.delimiter], [
+    ["@me"],
+    ["@me x "],
+    ["<!--", "-->"],
+  ]);
 });
 
 test("conversation commands at a boundary act on the conversation starting there", async () => {
@@ -2852,7 +2879,7 @@ test("decorations follow the core reading of blocks (D11, D12)", () => {
   const harness = createHarness();
 
   assert.deepEqual(
-    Object.values(decorated(harness, "<!--@me x --> <!-- \\@me y -->"))
+    Object.values(decorated(harness, "<!--@mention x --> <!-- \\@me y -->"))
       .flat(),
     [],
   );
