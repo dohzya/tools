@@ -3063,6 +3063,19 @@ test("D2: a panel reply takes the indent of the last message line", async () => 
 
     assert.equal(editor.document.text, expected, JSON.stringify(text));
   }
+
+  // cmd+enter on the close line follows the same rule (text before the
+  // last marker: no indent of its own).
+  const harness = createHarness();
+  const editor = harness.createEditor("- a\n  <!--\n  see @agent q\n  -->", {
+    line: 3,
+    character: 2,
+  });
+  await harness.api.addHumanComment();
+  assert.equal(
+    editor.document.text,
+    "- a\n  <!--\n  see @agent q\n@me \n  -->",
+  );
 });
 
 test("D15: expanding a conversation of a CRLF document keeps CRLF", async () => {
@@ -3274,6 +3287,103 @@ test("D10: an empty panel reply adds an empty @me message", async () => {
   await panelAction(harness, editor, { type: "reply", body: "" });
 
   assert.equal(editor.document.text, "<!--\n@agent q\n@me \n-->");
+});
+
+test("replies keep the blanks before the line break they insert", async () => {
+  // Step 12 (D4): the blanks before the inserted line break are dropped.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!--\n@agent q -->", {
+    line: 0,
+    character: 0,
+  });
+
+  await panelAction(harness, editor, { type: "reply", body: "yes" });
+
+  assert.equal(editor.document.text, "<!--\n@agent q \n@me yes\n-->");
+});
+
+test("D15: a reply in a CRLF document is written with LF", async () => {
+  // Step 12: the block's line ending (CRLF here).
+  for (const run of ["panel", "cmd+enter"]) {
+    const harness = createHarness();
+    const editor = harness.createEditor("<!--\r\n@agent q\r\n-->", {
+      line: 2,
+      character: 0,
+    });
+
+    if (run === "panel") {
+      await panelAction(harness, editor, { type: "reply", body: "yes" });
+    } else {
+      await harness.api.addHumanComment();
+    }
+
+    assert.equal(
+      editor.document.text,
+      run === "panel"
+        ? "<!--\r\n@agent q\r\n@me yes\n-->"
+        : "<!--\r\n@agent q\r\n@me \n-->",
+      run,
+    );
+  }
+});
+
+test("a trailing backslash becomes a continuation once a line end follows", async () => {
+  // Step 12 adds a backslash, so `C:\` stays text: `C:\\`.
+  for (
+    const [text, expanded] of [
+      ["<!-- @agent C:\\ -->", "<!--\n@agent C:\\\n-->"],
+      ["<!-- C:\\ @agent q -->", "<!--\nC:\\\n@agent q\n-->"],
+    ]
+  ) {
+    const harness = createHarness();
+    const editor = harness.createEditor(text, { line: 0, character: 0 });
+
+    await harness.api.createCompactReviewNote();
+
+    assert.equal(editor.document.text, expanded);
+  }
+
+  const harness = createHarness();
+  const editor = harness.createEditor("<!--\n@agent q\n-->", {
+    line: 0,
+    character: 0,
+  });
+  await panelAction(harness, editor, { type: "reply", body: "C:\\" });
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me C:\\\n-->");
+});
+
+test("a panel reply is written untrimmed", async () => {
+  // Step 12 trims it, as the CLI `review` reply.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!--\n@agent q\n-->", {
+    line: 0,
+    character: 0,
+  });
+
+  await panelAction(harness, editor, { type: "reply", body: "  yes \n" });
+
+  assert.equal(editor.document.text, "<!--\n@agent q\n@me   yes \n\n-->");
+});
+
+test("a marker glued to the closer becomes a message on a reply", async () => {
+  // Kept by step 12 (to decide with Etienne): the reply writes a blank
+  // after `@me`, which then reads as an empty message.
+  const harness = createHarness();
+  const editor = harness.createEditor("<!-- @agent q @me-->", {
+    line: 0,
+    character: 0,
+  });
+
+  await harness.api.enterLiveMode();
+  await harness.api.approveAgentMessage();
+
+  assert.equal(editor.document.text, "<!-- @agent q @me @  -->");
+  const [, glued, quick] = harness.api.findCurrentConversation(
+    editor.document.text,
+    0,
+  ).lines;
+  assert.equal(glued.marker, "@me");
+  assert.equal(quick.marker, "@");
 });
 
 test("D14: add timestamp stamps a bare @ marker as @me%ts", async () => {
