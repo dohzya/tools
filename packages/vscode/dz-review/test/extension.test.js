@@ -2639,7 +2639,7 @@ test("moves between pending conversations", () => {
 test("classifies conversation statuses in extension code", () => {
   const harness = createHarness();
   const statusOf = (text) =>
-    harness.api.findCurrentConversation(text, 0).status;
+    harness.api.critique.layout(text).conversations[0].state;
 
   assert.equal(statusOf("<!-- @agent note -->"), "open");
   assert.equal(statusOf("<!-- @agent note @me -->"), "wip");
@@ -2652,8 +2652,8 @@ test("brace-percent blocks are not treated as review conversations", () => {
   const harness = createHarness();
 
   assert.equal(
-    harness.api.findCurrentConversation("{%% @agent note %%}", 4),
-    undefined,
+    harness.api.critique.conversationAt("{%% @agent note %%}", 4),
+    null,
   );
 });
 
@@ -3436,10 +3436,10 @@ test("a marker glued to the closer is an empty message", async () => {
   const harness = createHarness({ now: NOW });
   harness.setTimestampFormat("compact");
   const editor = harness.createEditor(text, { line: 0, character: 0 });
-  const conversation = harness.api.findCurrentConversation(text, 0);
-  assert.equal(conversation.status, "wip");
+  const [conversation] = harness.api.critique.layout(text).conversations;
+  assert.equal(conversation.state, "wip");
   assert.equal(
-    conversation.lines.map((line) => line.marker).join(" "),
+    conversation.messages.map((message) => message.author).join(" "),
     "@agent @me",
   );
 

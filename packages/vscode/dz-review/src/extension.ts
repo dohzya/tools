@@ -13,26 +13,6 @@ type ConversationStatus = "open" | "wip" | "handled" | "resolved";
 type CriticMarkupResolution = "cancel" | "apply";
 type ExtensionTimestampFormat = critique.TimestampFormat | "none";
 
-interface Conversation {
-  start: number;
-  end: number;
-  raw: string;
-  status: ConversationStatus;
-  lines: ReviewLine[];
-}
-
-// Offsets relative to the conversation. `end` and `bodyStart` of an empty
-// message sit after the blanks that follow its marker (its `gap`).
-interface ReviewLine {
-  start: number;
-  end: number;
-  indent: string;
-  marker: "@" | "@me" | "@agent";
-  body: string;
-  bodyStart: number;
-  timestamp?: string;
-}
-
 type ReviewPanelItemKind = critique.ReviewItem["kind"];
 type ReviewPanelFilter = "all" | "unresolved" | "pending" | ConversationStatus;
 
@@ -867,13 +847,13 @@ async function resolveReviewPanelAnnotation(
 async function findReviewPanelConversation(
   document: vscode.TextDocument,
   item: ReviewPanelItem,
-): Promise<Conversation | undefined> {
+): Promise<critique.Span | undefined> {
   const resolvedItem = await resolveReviewPanelItem(document, item);
   if (!resolvedItem || resolvedItem.kind !== "conversation") {
     return undefined;
   }
 
-  const conversation = findCurrentConversation(
+  const conversation = critique.conversationAt(
     document.getText(),
     resolvedItem.start,
   );
@@ -1240,12 +1220,7 @@ async function approveAgentMessage(): Promise<void> {
   const quickReply = mode === "live";
   const leaveBatchAfterFreeText = mode === "batch";
   const offset = editor.document.offsetAt(editor.selection.active);
-  const conversation = findCurrentConversation(
-    editor.document.getText(),
-    offset,
-  );
-
-  if (!conversation) {
+  if (!critique.conversationAt(editor.document.getText(), offset)) {
     await createNote(
       editor,
       quickReply ? QUICK_NOTE : {
@@ -2010,36 +1985,6 @@ function escapeMarkdownHtml(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function findCurrentConversation(
-  text: string,
-  offset: number,
-): Conversation | undefined {
-  const layout = critique.conversationAt(text, offset);
-  if (!layout) {
-    return undefined;
-  }
-
-  const { start, end, state } = layout;
-  const slice = (span: critique.Span) => text.slice(span.start, span.end);
-  return {
-    start,
-    end,
-    raw: text.slice(start, end),
-    status: state,
-    lines: layout.messages.map(({ author, timestamp, spans }) => ({
-      start: spans.indent.start - start,
-      end: (spans.body.start < spans.body.end ? spans.body : spans.gap).end -
-        start,
-      indent: slice(spans.indent),
-      marker: author,
-      // As written: expand and compact write it back.
-      body: slice(spans.body),
-      bodyStart: spans.gap.end - start,
-      ...(timestamp ? { timestamp } : {}),
-    })),
-  };
-}
-
 function getPreferredCommentSyntax(): critique.Note["syntax"] {
   const value = vscode.workspace.getConfiguration("dzMdReview").get<string>(
     "commentSyntax",
@@ -2135,7 +2080,6 @@ export const __test = {
   enterEditMode,
   enterLiveMode,
   filterReviewItems,
-  findCurrentConversation,
   getConversationDecorations,
   getReviewPanelDocumentPath,
   moveToConversation,

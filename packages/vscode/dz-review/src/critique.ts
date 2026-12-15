@@ -246,7 +246,6 @@ const conversationLayoutSchema = z.object({
       role: spanSchema,
       stamp: z.optional(spanSchema),
       timestamp: z.optional(spanSchema),
-      gap: spanSchema,
       body: spanSchema,
       ok: z.optional(spanSchema),
     }),
@@ -271,8 +270,7 @@ const layoutSchema = z.object({
  * gives its delimiters (`open`, `close`), the text between them (`content`)
  * and per message the line of its marker, the start of that line
  * (`lineOffset`) and the ranges of its parts: `marker` is `role` then
- * `stamp` (`%` and the timestamp value), `gap` the blanks after the marker
- * (where the body starts when it is empty), `ok` is only on the human `ok`
+ * `stamp` (`%` and the timestamp value), `ok` is only on the human `ok`
  * that resolves the conversation. A conversation item carries its `state`.
  */
 export type Layout = z.infer<typeof layoutSchema>;
@@ -294,20 +292,16 @@ export function layout(
 
 const conversationAtSchema = z.union([
   z.null(),
-  conversationLayoutSchema,
+  spanSchema,
   z.object({ error: z.string() }),
 ]);
 
 /**
- * The conversation of `text` holding the UTF-16 offset `at` (its end
- * included), laid out as in `layout`; at a boundary shared by two
- * conversations, the one starting at `at`. Throws on an offset inside a
- * surrogate pair or past the end.
+ * The range of the conversation of `text` holding the UTF-16 offset `at` (its
+ * end included); at a boundary shared by two conversations, the one starting
+ * at `at`. Throws on an offset inside a surrogate pair or past the end.
  */
-export function conversationAt(
-  text: string,
-  at: number,
-): ConversationLayout | null {
+export function conversationAt(text: string, at: number): Span | null {
   ensureInitialized();
   const result = conversationAtSchema.parse(
     JSON.parse(conversationAtJson(text, at)),

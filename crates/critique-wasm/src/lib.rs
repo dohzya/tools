@@ -393,7 +393,6 @@ struct MessageSpansView {
     stamp: Option<SpanView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     timestamp: Option<SpanView>,
-    gap: SpanView,
     body: SpanView,
     #[serde(skip_serializing_if = "Option::is_none")]
     ok: Option<SpanView>,
@@ -461,7 +460,6 @@ fn message_view(index: &Utf16Index, m: layout::MessageLayout) -> MessageView {
             role: span(s.role),
             stamp: s.stamp.map(span),
             timestamp: s.timestamp.map(span),
-            gap: span(s.gap),
             body: span(s.body),
             ok: s.ok.map(span),
         },
@@ -527,12 +525,11 @@ pub fn layout_js(text: &str, conversations: Option<bool>, annotations: Option<bo
 }
 
 /// [`layout::conversation_at`] the UTF-16 offset `at` of `text` as JSON:
-/// the conversation as in [`layout_json`], `null`, or `{ error }` for an
-/// offset [`byte_offset`] refuses.
+/// the conversation's `{ start, end }`, `null`, or `{ error }` for an offset
+/// [`byte_offset`] refuses.
 pub fn conversation_at_json(text: &str, at: usize) -> String {
-    let out = byte_offset(text, at).map(|at| {
-        layout::conversation_at(text, at).map(|c| conversation_view(&Utf16Index::new(text), c))
-    });
+    let out = byte_offset(text, at)
+        .map(|at| layout::conversation_at(text, at).map(|c| Utf16Index::new(text).span(c.span)));
     match out {
         Ok(view) => serde_json::to_string(&view),
         Err(error) => serde_json::to_string(&serde_json::json!({ "error": error })),
@@ -1533,7 +1530,7 @@ mod spans_tests {
     }
 
     #[test]
-    fn layout_gives_conversation_states_and_message_gaps() {
+    fn layout_gives_conversation_states_and_message_spans() {
         let text = "😀 {>> c <<} <!-- @agent 🙂 q @me  -->";
         let out = parse(&layout_json(text, both()));
         let states: Vec<_> = out["annotations"]
@@ -1544,17 +1541,18 @@ mod spans_tests {
             .collect();
         assert_eq!(states, [None, Some("wip")]);
         let units: Vec<u16> = text.encode_utf16().collect();
-        let gap = |m: &serde_json::Value| {
-            let g = &m["spans"]["gap"];
-            let (a, e) = (g["start"].as_u64().unwrap(), g["end"].as_u64().unwrap());
-            String::from_utf16(&units[a as usize..e as usize]).unwrap()
-        };
         let m = &out["conversations"][0]["messages"];
-        assert_eq!((gap(&m[0]), gap(&m[1])), (" ".into(), "  ".into()));
-        assert_eq!(
-            m[1]["spans"]["gap"]["end"].as_u64(),
-            Some(units.len() as u64 - 3)
+        let body = &m[0]["spans"]["body"];
+        let (a, e) = (
+            body["start"].as_u64().unwrap(),
+            body["end"].as_u64().unwrap(),
         );
+        assert_eq!(
+            String::from_utf16(&units[a as usize..e as usize]).unwrap(),
+            "🙂 q"
+        );
+        let keys: Vec<_> = m[1]["spans"].as_object().unwrap().keys().cloned().collect();
+        assert_eq!(keys, ["body", "indent", "marker", "role"]);
     }
 
     #[test]
@@ -1564,14 +1562,12 @@ mod spans_tests {
         let utf16 = |s: &str| text[..text.find(s).unwrap()].encode_utf16().count();
         let r = utf16("<!-- @agent 🙂");
         let out = parse(&conversation_at_json(text, r));
-        assert_eq!(out["start"].as_u64(), Some(r as u64));
-        assert_eq!(out["state"], "open");
-        let end = out["end"].as_u64().unwrap() as usize;
+        let end = r + "<!-- @agent 🙂 r -->".encode_utf16().count();
+        assert_eq!(out, serde_json::json!({ "start": r, "end": end }));
         assert_eq!(
             String::from_utf16(&units[r..end]).unwrap(),
             "<!-- @agent 🙂 r -->"
         );
-        assert_eq!(out["messages"][0]["body"], "🙂 r");
         let q = parse(&conversation_at_json(text, utf16("@agent q")));
         assert_eq!(q["start"].as_u64(), Some(3));
         assert!(parse(&conversation_at_json(text, utf16("x++}"))).is_null());
