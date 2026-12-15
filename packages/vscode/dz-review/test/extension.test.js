@@ -441,6 +441,7 @@ function createHarness({ now } = {}) {
           return positionAt(this.text, offset);
         },
       },
+      replacedTexts: [],
       async edit(callback) {
         const edits = [];
         callback({
@@ -451,6 +452,16 @@ function createHarness({ now } = {}) {
           delete: (range) => edits.push({ type: "replace", range, value: "" }),
         });
 
+        for (const edit of edits) {
+          if (edit.type === "replace") {
+            this.replacedTexts.push(
+              this.document.text.slice(
+                offsetAt(this.document.text, edit.range.start),
+                offsetAt(this.document.text, edit.range.end),
+              ),
+            );
+          }
+        }
         for (const edit of edits.reverse()) {
           if (edit.type === "insert") {
             const offset = offsetAt(this.document.text, edit.position);
@@ -2312,6 +2323,24 @@ test("converts only the timestamps the core reads, as the core does", async () =
     editor.document.text,
     harness.api.critique.convertTimestamps(text, "iso"),
   );
+});
+
+test("converting timestamps replaces only their values", async () => {
+  const harness = createHarness();
+  harness.setTimestampFormat("iso");
+  const editor = harness.createEditor(
+    "a\n<!-- @agent%1VB66I0Y q @me%1VB66I0Y ok -->\n{++%1VB66I0Y|x++}\n",
+    { line: 1, character: 5 },
+  );
+
+  await harness.api.convertTimestampsInActiveEditor();
+
+  assert.deepEqual(editor.replacedTexts, [
+    "1VB66I0Y",
+    "1VB66I0Y",
+    "1VB66I0Y",
+  ]);
+  assert.match(editor.document.text, /@me%2026-[^ ]+ ok -->\n\{\+\+%2026-/);
 });
 
 test("wraps empty selections with custom review annotations and places the cursor inside", async () => {

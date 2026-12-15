@@ -1402,25 +1402,24 @@ async function convertTimestampsInActiveEditor(): Promise<void> {
 
   const format = getTimestampFormat();
   const targetFormat = format === "none" ? "compact" : format;
-  const text = editor.document.getText();
-  const updated = critique.convertTimestamps(text, targetFormat);
+  // Every value is encoded before any edit: one out of the format's range
+  // throws and leaves the document as it was.
+  const edits = critique.timestampSpans(editor.document.getText()).flatMap(
+    ({ start, end, value }) => {
+      const parsed = critique.parseTimestamp(value);
+      const text = parsed && critique.encodeTimestamp(parsed, targetFormat);
+      return text && text !== value ? [{ start, end, text }] : [];
+    },
+  );
 
-  if (updated === text) {
+  if (edits.length === 0) {
     void vscode.window.showInformationMessage(
       "No review timestamps to convert.",
     );
     return;
   }
 
-  await editor.edit((builder) => {
-    builder.replace(
-      new vscode.Range(
-        editor.document.positionAt(0),
-        editor.document.positionAt(text.length),
-      ),
-      updated,
-    );
-  });
+  await applyEdit(editor, { edits }, false);
 }
 
 async function cancelCriticMarkupAnnotation(): Promise<void> {
