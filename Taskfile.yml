@@ -139,6 +139,7 @@ tasks:
     desc: "Run all checks (code + plugin manifests)"
     cmds:
       - task: validate:code
+      - task: validate:vscode
       - task: validate:plugin
 
   validate:code:
@@ -146,6 +147,13 @@ tasks:
     cmds:
       - deno fmt --check .
       - cd packages/tools && deno task validate
+
+  # Not in validate:code: validate:ci runs that, and CI already runs the
+  # extension tests in its rust job.
+  validate:vscode:
+    desc: "Run the VS Code dz-review extension tests (builds the wasm glue)"
+    cmds:
+      - task: vscode:dz-review:test
 
   validate:plugin:
     desc: "Validate plugin manifests"
