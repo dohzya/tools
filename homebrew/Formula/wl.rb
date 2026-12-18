@@ -4,6 +4,10 @@ class Wl < Formula
   version "0.21.1"
   license "MIT"
 
+  deprecate! date:                "2026-12-18",
+             because:             "has been replaced by its Rust build, the worklog formula",
+             replacement_formula: "worklog"
+
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/dohzya/tools/releases/download/wl-v0.21.1/wl-darwin-arm64"

@@ -4,6 +4,10 @@ class DzReview < Formula
   version "0.4.2"
   license "MIT"
 
+  deprecate! date:                "2026-12-18",
+             because:             "has been replaced by its Rust build, the critique formula",
+             replacement_formula: "critique"
+
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/dohzya/tools/releases/download/dz-review-v0.4.2/dz-review-darwin-arm64"

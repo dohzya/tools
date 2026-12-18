@@ -221,9 +221,9 @@ tasks:
       vars: [TOOL, VERSION]
 
   update-tap:
-    desc: "Update homebrew tap (usage: task update-tap TOOL=wl VERSION=0.4.3)"
+    desc: "Update a Homebrew formula from its GitHub release and push it to the tap (usage: task update-tap TOOL=worklog VERSION=0.22.0 [-- --no-tap])"
     cmds:
-      - bash scripts/update-homebrew-tap.sh {{.TOOL}} {{.VERSION}}
+      - bash scripts/update-homebrew-tap.sh {{.TOOL}} {{.VERSION}} {{.CLI_ARGS}}
     requires:
       vars: [TOOL, VERSION]
 

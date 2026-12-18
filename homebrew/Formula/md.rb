@@ -4,6 +4,10 @@ class Md < Formula
   version "0.10.1"
   license "MIT"
 
+  deprecate! date:                "2026-12-18",
+             because:             "has been replaced by its Rust build, the markdown-surgeon formula",
+             replacement_formula: "markdown-surgeon"
+
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/dohzya/tools/releases/download/md-v0.10.1/md-darwin-arm64"
