@@ -11,23 +11,23 @@ A collection of CLI tools and AI agent skills for markdown manipulation and prod
 This repository provides three ways to use the tools:
 
 1. **AI Agent Skills** - AI-powered workflows in Claude Code and Codex
-2. **CLI Tools** - Standalone command-line tools (`md`, `wl`, `recap`, `dz-review`)
-3. **TypeScript Library** - Importable package from JSR
+2. **CLI Tools** - Standalone command-line tools (`worklog`/`wl`, `markdown-surgeon`/`md`, `recap`, `critique`), written in Rust
+3. **TypeScript Library** - Importable package from JSR (frozen: the former Deno implementation, no new releases)
 
 ## Installation
 
 Choose your preferred method:
 
-| Method          | Command                                                                                                    | Best For               |
-| --------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------- |
-| **Claude Code** | See [CLAUDE_SETUP.md](CLAUDE_SETUP.md)                                                                     | AI-assisted workflows  |
-| **Codex**       | See [CODEX_SETUP.md](CODEX_SETUP.md)                                                                       | AI-assisted workflows  |
-| **Homebrew**    | `brew tap dohzya/tools && brew install md wl recap dz-review`                                              | macOS/Linux users      |
-| **mise**        | `mise plugins install mise-tools https://github.com/dohzya/mise-tools.git && mise use -g mise-tools@X.Y.Z` | Project-based installs |
-| **Deno**        | `deno install -g jsr:@dohzya/tools/markdown-surgeon/cli`                                                   | Deno users             |
-| **Library**     | `deno add @dohzya/tools`                                                                                   | TypeScript projects    |
+| Method          | Command                                                                                                    | Best For                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------- |
+| **Claude Code** | See [CLAUDE_SETUP.md](CLAUDE_SETUP.md)                                                                     | AI-assisted workflows       |
+| **Codex**       | See [CODEX_SETUP.md](CODEX_SETUP.md)                                                                       | AI-assisted workflows       |
+| **Homebrew**    | `brew tap dohzya/tools && brew install worklog markdown-surgeon recap critique`                            | macOS/Linux users           |
+| **mise**        | `mise plugins install mise-tools https://github.com/dohzya/mise-tools.git && mise use -g mise-tools@X.Y.Z` | Former Deno builds (frozen) |
+| **Deno**        | `deno install -g jsr:@dohzya/tools/markdown-surgeon/cli`                                                   | Former Deno builds (frozen) |
+| **Library**     | `deno add @dohzya/tools`                                                                                   | TypeScript projects         |
 
-See [CLI_SETUP.md](CLI_SETUP.md) for detailed CLI installation options.
+See [CLI_SETUP.md](CLI_SETUP.md) for detailed CLI installation options (Windows: download from the [releases](https://github.com/dohzya/tools/releases)). Coming from the `wl`, `md` and `dz-review` formulas: see [Migrating](HOMEBREW_SETUP.md#migrating-from-wl-md-and-dz-review).
 
 ## Available Tools & Skills
 
@@ -36,7 +36,7 @@ See [CLI_SETUP.md](CLI_SETUP.md) for detailed CLI installation options.
 | **markdown-surgeon** | Surgically edit Markdown files by section without loading entire content | Skill · CLI (`md`) · Library |
 | **worklog**          | Track work progress with append-only logs and on-demand checkpoints      | Skill · CLI (`wl`) · Library |
 | **recap**            | Build compact project context snapshots                                  | CLI (`recap`) · Library      |
-| **dz-review**        | Inspect and maintain Markdown review conversations and annotations       | Skill · CLI · Library        |
+| **critique**         | Inspect and maintain Markdown review conversations (formerly dz-review)  | Skill · CLI · Library        |
 | **obsidian-journal** | Create journal entries in Obsidian for later reference                   | Skill only                   |
 | **rex-session**      | Generate structured REX (Post-Mortem) from technical conversations       | Skill only                   |
 | **docs-maintainer**  | Maintain and review source-verified project documentation                | Skill only                   |

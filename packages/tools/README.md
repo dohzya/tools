@@ -2,6 +2,8 @@
 
 Reusable TypeScript utilities for markdown manipulation.
 
+> **Frozen.** This package is the former Deno implementation and gets no new releases. The CLIs are now Rust binaries (`worklog`, `markdown-surgeon`, `recap`, `critique`): see [CLI_SETUP.md](https://github.com/dohzya/tools/blob/main/CLI_SETUP.md).
+
 ## Installation
 
 ```typescript

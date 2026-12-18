@@ -1,152 +1,107 @@
 # Installing CLI tools via Homebrew
 
-This guide explains how to install the `md` (markdown-surgeon), `wl` (worklog), `recap`, and `dz-review` CLI tools using Homebrew.
+This guide explains how to install the `worklog`, `markdown-surgeon`, `recap`, and `critique` CLI tools using Homebrew.
 
 ## Prerequisites
 
 - Homebrew installed ([brew.sh](https://brew.sh))
-- macOS or Linux
+- macOS on Apple Silicon, or Linux (x86_64 or arm64). There is no Intel Mac build: on an Intel Mac the formulas stop with "The arm64 architecture is required for this software."
 
 ## Installation
-
-### Quick Start
 
 ```bash
 # Add the tap
 brew tap dohzya/tools
 
 # Install all tools
-brew install md wl recap dz-review
+brew install worklog markdown-surgeon recap critique
 ```
 
-### Install Individual Tools
+| Formula            | Commands                        |
+| ------------------ | ------------------------------- |
+| `worklog`          | `worklog`, `wl` (link)          |
+| `markdown-surgeon` | `markdown-surgeon`, `md` (link) |
+| `recap`            | `recap`                         |
+| `critique`         | `critique`                      |
+
+## Migrating from `wl`, `md` and `dz-review`
+
+The former formulas `wl`, `md` and `dz-review` installed the Deno builds. They are deprecated and conflict with their replacements:
 
 ```bash
-# Install only markdown-surgeon
-brew install md
-
-# Or install only worklog
-brew install wl
-
-# Or install only recap
-brew install recap
-
-# Or install only dz-review
-brew install dz-review
+brew uninstall wl md dz-review
+brew update
+brew install worklog markdown-surgeon critique
+brew upgrade recap   # same name, now the Rust build
 ```
+
+`wl` and `md` keep working: the new formulas link them to `worklog` and `markdown-surgeon`.
+
+`critique` is `dz-review` renamed, and reads nothing named after `dz-review`. Rename the project state by hand; the formats are identical, so review ids are kept:
+
+```bash
+mv .dz-review .critique
+mv .dz-review-ignore .critique-ignore    # if present
+```
+
+Rename the environment variables too: `DZ_REVIEW_STATE_DIR` → `CRITIQUE_STATE_DIR`, `DZ_REVIEW_IGNORE_FILE` → `CRITIQUE_IGNORE_FILE`.
 
 ## Verification
 
-Check that the tools are installed correctly:
-
 ```bash
-# Check md
-md --help
-
-# Check wl
-wl --help
-
-# Check recap
-recap --help
-
-# Check dz-review
-dz-review --help
+worklog --version && wl --version
+markdown-surgeon --version && md --version
+recap --version
+critique --version
 ```
 
 ## Usage
 
-### Markdown Surgeon (md)
-
-Manipulate Markdown files surgically by section:
+### markdown-surgeon (md)
 
 ```bash
-# List sections in a file
 md outline README.md
-
-# Read a specific section
 md read README.md installation
-
-# Update a section
 md write README.md installation "New installation instructions"
 ```
 
-See the [main repository](https://github.com/dohzya/tools) for complete documentation.
-
-### Worklog (wl)
-
-Track work progress during development sessions:
+### worklog (wl)
 
 ```bash
-# Initialize worklog in current directory
 wl init
-
-# Add a new task
-wl add --desc "Implement new feature"
-
-# List active tasks
+wl create "Implement new feature"
 wl list
-
-# Trace work on a task
 wl trace <task-id> "Progress update"
-
-# Create checkpoint
-wl checkpoint <task-id> "Changes made" "Things learned"
-
-# Complete task
 wl done <task-id> "Changes" "Learnings"
 ```
 
 See the [worklog skill documentation](https://github.com/dohzya/tools/tree/main/plugins/tools/skills/worklog) for complete usage.
 
-### Recap
-
-Build compact project context snapshots:
+### recap
 
 ```bash
-# Snapshot the current directory
 recap
-
-# Snapshot another directory
 recap -C ../project
 ```
 
-### DZ Review
-
-Inspect Markdown review conversations and annotations:
+### critique
 
 ```bash
-# Show review status
-dz-review status docs/file.md
-
-# Make review timestamps readable
-dz-review ts -i -I docs/file.md
+critique status docs/file.md
+critique ts -i -I docs/file.md
 ```
 
 ## Updating
 
-Keep the tools up to date:
-
 ```bash
-# Update tap
 brew update
-
-# Upgrade tools
-brew upgrade md wl recap dz-review
-```
-
-Or upgrade all Homebrew packages:
-
-```bash
-brew upgrade
+brew upgrade worklog markdown-surgeon recap critique
 ```
 
 ## Uninstalling
 
-Remove the tools:
-
 ```bash
-# Uninstall tools
-brew uninstall md wl recap dz-review
+brew uninstall worklog markdown-surgeon recap critique
 
 # Optionally, remove the tap
 brew untap dohzya/tools
@@ -159,49 +114,26 @@ brew untap dohzya/tools
 Make sure Homebrew's bin directory is in your PATH:
 
 ```bash
-# Check your PATH
-echo $PATH
-
-# Add to PATH if needed (add to ~/.zshrc or ~/.bashrc)
-export PATH="/opt/homebrew/bin:$PATH"  # Apple Silicon
-# or
-export PATH="/usr/local/bin:$PATH"     # Intel Mac
+export PATH="/opt/homebrew/bin:$PATH"                # macOS
+export PATH="/home/linuxbrew/.linuxbrew/bin:$PATH"   # Linux
 ```
+
+### `Cannot install worklog because conflicting formulae are installed`
+
+The deprecated formula is still installed: `brew uninstall wl` (or `md`, `dz-review`), then install again.
 
 ### SHA256 checksum mismatch
 
-The downloaded binary doesn't match the expected checksum. Try:
-
 ```bash
-# Clear Homebrew cache
-brew cleanup md wl
-brew cleanup recap dz-review
-
-# Reinstall
-brew reinstall md wl recap dz-review
-```
-
-### Permission denied when running commands
-
-Make sure the binaries are executable:
-
-```bash
-chmod +x $(which md)
-chmod +x $(which wl)
-chmod +x $(which recap)
-chmod +x $(which dz-review)
+brew cleanup worklog
+brew reinstall worklog
 ```
 
 ## Alternative Installation Methods
 
-If Homebrew doesn't work for you, see the [main README](https://github.com/dohzya/tools#cli-tools-installation) for other installation options:
-
-- mise (with github backend)
-- Deno install
-- Manual download from GitHub Releases
+Windows, or no Homebrew: download the binary for your platform from [GitHub Releases](https://github.com/dohzya/tools/releases) (see [CLI_SETUP.md](CLI_SETUP.md#manual-installation)).
 
 ## Getting Help
 
 - Report issues: <https://github.com/dohzya/tools/issues>
 - View source: <https://github.com/dohzya/tools>
-- Package: <https://jsr.io/@dohzya/tools>

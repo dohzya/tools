@@ -1,77 +1,35 @@
 # CLI Tools Installation
 
-The `md` (markdown-surgeon), `wl` (worklog), `recap`, and `dz-review` tools can be installed as standalone CLI tools.
+The `worklog` (`wl`), `markdown-surgeon` (`md`), `recap`, and `critique` tools are standalone Rust binaries. Builds exist for macOS on Apple Silicon, Linux x86_64 and arm64, and Windows x86_64 (no Intel Mac build).
 
 ## Installation Methods
 
 ### Via Homebrew (macOS/Linux) - Recommended
 
 ```bash
-# Add the tap
 brew tap dohzya/tools
-
-# Install individual tools
-brew install md
-brew install wl
-brew install recap
-brew install dz-review
-
-# Or several at once
-brew install md wl recap dz-review
+brew install worklog markdown-surgeon recap critique
 ```
+
+`worklog` also installs `wl`, `markdown-surgeon` also installs `md`. Coming from the former `wl`, `md` and `dz-review` formulas (Deno builds, deprecated): see [Migrating](HOMEBREW_SETUP.md#migrating-from-wl-md-and-dz-review), which also covers renaming the `.dz-review/` state to `.critique/`.
 
 See [HOMEBREW_SETUP.md](HOMEBREW_SETUP.md) for detailed Homebrew usage.
 
-### Via mise (using custom backend)
+### Manual Installation (Windows, or without Homebrew)
 
-Install all tools as a bundle:
+Download the binary from [GitHub Releases](https://github.com/dohzya/tools/releases):
 
-```bash
-mise plugins install mise-tools https://github.com/dohzya/mise-tools.git
-mise use mise-tools@X.Y.Z
-```
+1. Open the latest release of your tool (`worklog-v*`, `markdown-surgeon-v*`, `recap-v*`, or `critique-v*`)
+2. Download the binary for your platform: `<tool>-darwin-arm64`, `<tool>-linux-x86_64`, `<tool>-linux-arm64`, or `<tool>-windows-x86_64.exe`
+3. Check it against the release `SHA256SUMS`
+4. Rename it and put it in your PATH, e.g. `chmod +x worklog-linux-x86_64 && mv worklog-linux-x86_64 ~/.local/bin/worklog` (Windows: rename to `worklog.exe` in a directory of the `PATH`)
+5. Optionally add the short names: `ln -s worklog ~/.local/bin/wl`, `ln -s markdown-surgeon ~/.local/bin/md`
 
-Or add to your `.mise.toml`:
+The `critique` release also carries the VS Code extension (`.vsix`): `code --install-extension <file>.vsix`.
 
-```toml
-[tools]
-mise-tools = "X.Y.Z"  # Installs md + wl + recap + dz-review
-```
+### Via mise or Deno (frozen)
 
-Then run `mise install`.
-
-See [MISE_SETUP.md](MISE_SETUP.md) for detailed mise configuration.
-
-### Via Deno
-
-If you have Deno installed:
-
-```bash
-# Install md
-deno install -g --allow-read --allow-write -n md \
-  jsr:@dohzya/tools/markdown-surgeon/cli
-
-# Install wl
-deno install -g --allow-read --allow-write --allow-env --allow-run=git,claude,codex -n wl \
-  jsr:@dohzya/tools/worklog/cli
-
-# Install recap
-deno install -g --allow-read --allow-write --allow-env --allow-run -n recap \
-  jsr:@dohzya/tools/recap/cli
-
-# Install dz-review
-deno install -g --allow-read --allow-write --allow-env --allow-run -n dz-review \
-  jsr:@dohzya/tools/dz-review/cli
-```
-
-### Manual Installation
-
-Download pre-compiled binaries from [GitHub Releases](https://github.com/dohzya/tools/releases):
-
-1. Find the latest release for your tool (`md-v0.10.1*`, `wl-v0.21.1*`, `recap-v0.5.0*`, or `dz-review-v0.4.2*`)
-2. Download the binary for your platform (e.g., `md-darwin-arm64` for macOS ARM)
-3. Make it executable: `chmod +x md-darwin-arm64`
-4. Move to your PATH: `mv md-darwin-arm64 ~/.local/bin/md`
+The mise bundle ([MISE_SETUP.md](MISE_SETUP.md)) and the `@dohzya/tools` JSR package install the former Deno builds (`wl`, `md`, `recap`, `dz-review`). They are frozen: no new releases.
 
 ## Available Tools
 
@@ -130,105 +88,66 @@ recap -C ../project
 recap show status
 ```
 
-### dz-review
+### critique
 
-Inspect and maintain Markdown review conversations and annotations.
+Inspect and maintain Markdown review conversations and annotations (formerly `dz-review`).
 
 ```bash
 # Inspect review state
-dz-review status docs/file.md
+critique status docs/file.md
 
 # Normalize timestamps for reading
-dz-review ts -i -I docs/file.md
+critique ts -i -I docs/file.md
 
 # Restore compact timestamps before handing back
-dz-review ts -i -S docs/file.md
+critique ts -i -S docs/file.md
 ```
 
 See the [markdown review workflow skill](plugins/tools/skills/markdown-review-workflow/SKILL.md) for agent workflow guidance.
 
 ## Shell Completions
 
-The CLI tools support tab completion for bash, zsh, and fish.
+The CLI tools support tab completion for bash, zsh, and fish (`<tool> completions <shell>`).
 
 ### Fish
 
-Add to `~/.config/fish/config.fish` (or a file in `~/.config/fish/conf.d/`):
-
 ```fish
-# Tab completions for the tools
-wl completions fish | source
-md completions fish | source
+worklog completions fish | source
+markdown-surgeon completions fish | source
 recap completions fish | source
-dz-review completions fish | source
+critique completions fish | source
 ```
 
 ### Bash
 
-Add to `~/.bashrc`:
-
 ```bash
-# Tab completions for the tools
-eval "$(wl completions bash)"
-eval "$(md completions bash)"
+eval "$(worklog completions bash)"
+eval "$(markdown-surgeon completions bash)"
 eval "$(recap completions bash)"
-eval "$(dz-review completions bash)"
+eval "$(critique completions bash)"
 ```
 
 ### Zsh
 
-Add to `~/.zshrc`:
-
 ```zsh
-# Tab completions for the tools
-eval "$(wl completions zsh)"
-eval "$(md completions zsh)"
+eval "$(worklog completions zsh)"
+eval "$(markdown-surgeon completions zsh)"
 eval "$(recap completions zsh)"
-eval "$(dz-review completions zsh)"
+eval "$(critique completions zsh)"
 ```
 
 ## Updating
 
-### Homebrew
-
 ```bash
 brew update
-brew upgrade md wl recap dz-review
+brew upgrade worklog markdown-surgeon recap critique
 ```
 
-### mise
-
-```bash
-mise upgrade mise-tools
-```
-
-### Deno
-
-Reinstall with the latest version:
-
-```bash
-deno install -g --allow-read --allow-write -n md -f \
-  jsr:@dohzya/tools/markdown-surgeon/cli
-```
+Manual installs: download the new release binary and replace the old one.
 
 ## Uninstalling
 
-### Homebrew
-
 ```bash
-brew uninstall md wl
-brew uninstall recap dz-review
+brew uninstall worklog markdown-surgeon recap critique
 brew untap dohzya/tools
-```
-
-### mise
-
-```bash
-mise uninstall mise-tools
-```
-
-### Deno
-
-```bash
-deno uninstall md wl recap dz-review
 ```

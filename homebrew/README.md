@@ -1,84 +1,37 @@
-# Homebrew Tap for tools
+# Homebrew Formulas
 
-This directory contains Homebrew formulas for distributing the `md`, `wl`, `recap`, and `dz-review` CLI tools.
+Source of the formulas of the `dohzya/tools` tap ([dohzya/homebrew-tools](https://github.com/dohzya/homebrew-tools)).
 
-## Setup
+| Formula            | Installs                        | Status                              |
+| ------------------ | ------------------------------- | ----------------------------------- |
+| `worklog`          | `worklog`, `wl` (link)          | Rust build                          |
+| `markdown-surgeon` | `markdown-surgeon`, `md` (link) | Rust build                          |
+| `recap`            | `recap`                         | Rust build                          |
+| `critique`         | `critique`                      | Rust build                          |
+| `wl`, `md`         | `wl`, `md`                      | Deno build, deprecated              |
+| `dz-review`        | `dz-review`                     | Deno build, deprecated (`critique`) |
 
-### 1. Create Homebrew Tap Repository
-
-Create a new GitHub repository named `homebrew-dz-tools`:
-
-```bash
-# Create new repo on GitHub: dohzya/homebrew-dz-tools
-git clone https://github.com/dohzya/homebrew-dz-tools.git
-cd homebrew-dz-tools
-```
-
-### 2. Copy Formulas
-
-Copy the formulas from this directory:
-
-```bash
-cp /path/to/tools/homebrew/Formula/*.rb Formula/
-git add Formula/
-git commit -m "Add tools formulas"
-git push origin main
-```
-
-### 3. Update SHA256 Checksums
-
-After creating releases with binaries, update the SHA256 checksums in each formula:
-
-```bash
-# Download binaries from GitHub release
-curl -LO https://github.com/dohzya/tools/releases/download/md-v0.3.0/md-darwin-arm64
-
-# Calculate SHA256
-shasum -a 256 md-darwin-arm64
-
-# Update the formula with the actual checksum
-```
-
-Repeat for each platform/architecture.
+The Rust formulas download the release binaries for macOS arm64 and Linux x86_64/arm64; on an Intel Mac `depends_on arch: :arm64` stops the install with an explicit message. They conflict with the deprecated formula they replace.
 
 ## Usage
 
-Once the tap is published, users can install the tools:
-
 ```bash
-# Add the tap
-brew tap dohzya/dz-tools
-
-# Install individual tools
-brew install md
-brew install wl
-brew install recap
-brew install dz-review
-
-# Or install several at once
-brew install md wl recap dz-review
+brew tap dohzya/tools
+brew install worklog markdown-surgeon recap critique
 ```
 
-## Updating
+Migrating from `wl`, `md` and `dz-review`: see [HOMEBREW_SETUP.md](../HOMEBREW_SETUP.md#migrating-from-wl-md-and-dz-review).
 
-When releasing a new version:
-
-1. Create new release tags (for example `md-v0.4.0`, `wl-v0.4.0`, `recap-v0.3.2`, or `dz-review-v0.1.0`)
-2. GitHub Actions will build and upload binaries
-3. Update formulas with new version and SHA256 checksums
-4. Push to tap repository
-
-## Testing Formulas Locally
-
-Before publishing:
+## Updating After a Release
 
 ```bash
-# Test formula syntax
-brew audit --strict Formula/md.rb
+task update-tap TOOL=worklog VERSION=0.22.0
+```
 
-# Test installation locally
-brew install --build-from-source Formula/md.rb
+`scripts/update-homebrew-tap.sh` downloads the release binaries, checks them against the release `SHA256SUMS`, rewrites `version`, the URLs and the `sha256` lines (found by their `# <platform>` comment) of `Formula/<tool>.rb`, then copies it, with the deprecated formula it replaces, to the tap checkout (`~/bin/share/homebrew-tools`, or `TAP_DIR`), commits and pushes there. `-- --no-tap` only updates this directory. The formulas hold placeholder checksums until their first release. See [RELEASE.md](../RELEASE.md).
 
-# Run formula tests
-brew test md
+## Checking a Formula
+
+```bash
+brew style homebrew/Formula/worklog.rb
 ```
