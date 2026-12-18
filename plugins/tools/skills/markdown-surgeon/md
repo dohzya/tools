@@ -1,5 +1,8 @@
-#!/usr/bin/env -S deno run --allow-read --allow-write
-
-import { main } from "jsr:@dohzya/tools@0.10.4/markdown-surgeon/cli";
-
-await main(Deno.args);
+#!/bin/sh
+# Runs the installed markdown-surgeon CLI (which also installs `md`); see
+# CLI_SETUP.md.
+command -v markdown-surgeon >/dev/null 2>&1 || {
+  echo "md: markdown-surgeon is not installed (brew install dohzya/tools/markdown-surgeon)" >&2
+  exit 127
+}
+exec markdown-surgeon "$@"

@@ -12,10 +12,10 @@ CLI `md` to manipulate Markdown by section. Each section has an 8-char hex ID ba
 md <command> [options]
 ```
 
-For repository development, use the local entrypoint so you test this checkout instead of the installed JSR version:
+For repository development, run this checkout instead of the installed `md`:
 
 ```bash
-deno -A packages/tools/markdown-surgeon/cli.ts <command>
+cargo run -q -p markdown-surgeon-cli -- <command>
 ```
 
 ## Examples

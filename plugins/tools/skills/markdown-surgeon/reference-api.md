@@ -8,12 +8,8 @@ Complete reference for building tools on top of `md`.
 # CLI
 md <command> [options]
 
-# Local repository development
-deno -A packages/tools/markdown-surgeon/cli.ts <command>
-
-# TypeScript import
-import { main } from "./src/mod.ts";
-await main(["outline", "doc.md"]);
+# Local repository development (this checkout)
+cargo run -q -p markdown-surgeon-cli -- <command>
 ```
 
 ## CLI Commands
@@ -304,134 +300,12 @@ Expanded in `write`, `append`, `meta --set`, `create` content/title/meta values.
 | `{meta:key}`         | Frontmatter value           |
 | `{meta:author.name}` | Nested frontmatter          |
 
-## TypeScript API
-
-### Types
-
-```typescript
-interface Section {
-  id: string;
-  level: number;
-  title: string;
-  line: number; // 1-indexed
-}
-
-interface Document {
-  lines: string[];
-  sections: Section[];
-  frontmatter: string | null;
-  frontmatterEndLine: number;
-}
-
-interface MutationResult {
-  action: "updated" | "appended" | "created" | "emptied" | "removed";
-  id: string;
-  lineStart: number;
-  lineEnd?: number;
-  linesAdded: number;
-  linesRemoved: number;
-}
-
-interface SearchMatch {
-  sectionId: string | null;
-  line: number;
-  content: string;
-}
-
-interface SearchSummary {
-  id: string;
-  level: number;
-  title: string;
-  lines: number[];
-  matchCount: number;
-}
-
-class MdError extends Error {
-  code: string; // file_not_found, section_not_found, parse_error, invalid_id, io_error
-  file?: string;
-  sectionId?: string;
-  format(): string; // "error: <code>\n<message>"
-}
-```
-
-### Core Functions
-
-```typescript
-// Parser
-function parseDocument(content: string): Promise<Document>;
-function findSection(doc: Document, id: string): Section | undefined;
-function findSectionAtLine(doc: Document, line: number): Section | undefined;
-function getSectionEndLine(
-  doc: Document,
-  section: Section,
-  deep: boolean,
-): number;
-function getSectionContent(
-  doc: Document,
-  section: Section,
-  deep: boolean,
-): string;
-function serializeDocument(doc: Document): string;
-
-// YAML
-function parseFrontmatter(yaml: string): Record<string, unknown>;
-function stringifyFrontmatter(obj: Record<string, unknown>): string;
-function getNestedValue(obj: Record<string, unknown>, path: string): unknown;
-function setNestedValue(
-  obj: Record<string, unknown>,
-  path: string,
-  value: unknown,
-): void;
-function deleteNestedValue(obj: Record<string, unknown>, path: string): boolean;
-
-// Hash
-function sectionHash(level: number, title: string, occurrence: number): string;
-function isValidId(id: string): boolean;
-
-// Magic
-function expandMagic(input: string, meta?: Record<string, unknown>): string;
-```
-
-### Usage Example
-
-```typescript
-import {
-  findSection,
-  getSectionContent,
-  parseDocument,
-} from "./src/core/parser.ts";
-import { expandMagic } from "./src/core/magic.ts";
-import { parseFrontmatter } from "./src/core/yaml.ts";
-
-const content = await Deno.readTextFile("doc.md");
-const doc = await parseDocument(content);
-
-// Find and read a section
-const section = findSection(doc, "7b2e4a1c");
-if (section) {
-  const text = getSectionContent(doc, section, false);
-  console.log(text);
-}
-
-// Expand magic expressions
-const meta = parseFrontmatter(doc.frontmatter ?? "");
-const expanded = expandMagic("Updated: {datetime}", meta);
-```
-
 ## Error Handling
 
-All errors are thrown as `MdError` instances.
+Errors go to stderr as an `error: <code>` line followed by a message, with exit code 1 (0 on success):
 
-```typescript
-try {
-  await main(["read", "doc.md", "invalid"]);
-} catch (e) {
-  if (e instanceof MdError) {
-    console.error(e.format());
-    // error: section_not_found
-    // No section with id 'invalid' in doc.md
-  }
-}
+```text
+$ md read doc.md 00000000
+error: section_not_found
+No section matches '00000000'
 ```
-
-Exit codes: 0 = success, 1 = error

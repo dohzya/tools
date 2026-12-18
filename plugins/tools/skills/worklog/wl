@@ -1,5 +1,7 @@
-#!/usr/bin/env -S deno run --allow-read --allow-write --allow-env --allow-run=git,claude,codex
-
-import { main } from "jsr:@dohzya/tools@0.11.1/worklog/cli";
-
-await main(Deno.args);
+#!/bin/sh
+# Runs the installed worklog CLI (which also installs `wl`); see CLI_SETUP.md.
+command -v worklog >/dev/null 2>&1 || {
+  echo "wl: worklog is not installed (brew install dohzya/tools/worklog)" >&2
+  exit 127
+}
+exec worklog "$@"

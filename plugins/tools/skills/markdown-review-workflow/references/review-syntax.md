@@ -1,6 +1,6 @@
 # DZ Markdown Review Syntax Reference
 
-This reference describes the Markdown review syntax used by `dz-review` and the DZ Markdown Review VS Code extension. Use it when an agent or human reviewer needs to annotate Markdown, reply to inline discussions, apply or cancel custom review annotations, or clean resolved review threads.
+This reference describes the Markdown review syntax used by `critique` and the DZ Markdown Review VS Code extension. Use it when an agent or human reviewer needs to annotate Markdown, reply to inline discussions, apply or cancel custom review annotations, or clean resolved review threads.
 
 ## Active Conversations
 
@@ -40,7 +40,7 @@ Conversation markers may carry timestamps:
 
 The long form is ISO with an offset. Compact timestamps are shorter base62 values; `1WzvP91W` represents `2026-06-16T17:35:35+02:00`. Hangul timestamps are 4-character base8192 values in `U+AC00..U+CBFF`; `갚붋륇걸` also represents `2026-06-16T17:35:35+02:00`. Treat timestamps as part of the role marker metadata. Do not include them in the message body when summarizing or changing the thread.
 
-Agents should use `dz-review session start [file...]` once before editing, `dz-review agent status [file...]` for progress checks during that session, and `dz-review session done [file...]` before handoff. Do not rerun `session start` just to refresh state; use `session start --force [file...]` only when intentionally replacing the active snapshot. The start command records each file's original or dominant timestamp format and normalizes timestamps to ISO for readability; the done command restores the recorded format when possible. For one-off work outside an agent session, the ordinary timestamp commands remain a manual fallback.
+Agents should use `critique session start [file...]` once before editing, `critique agent status [file...]` for progress checks during that session, and `critique session done [file...]` before handoff. Do not rerun `session start` just to refresh state; use `session start --force [file...]` only when intentionally replacing the active snapshot. The start command records each file's original or dominant timestamp format and normalizes timestamps to ISO for readability; the done command restores the recorded format when possible. For one-off work outside an agent session, the ordinary timestamp commands remain a manual fallback.
 
 When adding `{??` next to an existing custom review annotation, do not insert a space:
 
@@ -103,7 +103,7 @@ Target paths resolve like this (every `ref` command; `ref list --json` shows the
 
 Targets may combine hints:
 
-- `~<mrfi>` is an MRFI (Markdown Robust Fragment Identifier): durable evidence about the passage that lets tools find it again after the target document changed. Generate it with `md ref <file> <startLine:startColumn-endLine:endColumn>`; it comes in the compact forms (`~떪딙낀...` Hangul by default, or base62 with `--format base62`) or the readable debug form (`--format debug`), e.g. `~{v0;r=82:1-82:63;fh=xxh64:34mytuNs;hh=smh64:4aee9a82fd91f407}` (`--profile min`). Copy it verbatim after the line range. Anything after `~` that is not a valid MRFI (for example a bare id like `~GdwjSq`, the old dz-review syntax) is rejected by `ref check` like any invalid reference; a review item id goes after `!` (below).
+- `~<mrfi>` is an MRFI (Markdown Robust Fragment Identifier): durable evidence about the passage that lets tools find it again after the target document changed. Generate it with `md ref <file> <startLine:startColumn-endLine:endColumn>`; it comes in the compact forms (`~떪딙낀...` Hangul by default, or base62 with `--format base62`) or the readable debug form (`--format debug`), e.g. `~{v0;r=82:1-82:63;fh=xxh64:34mytuNs;hh=smh64:4aee9a82fd91f407}` (`--profile min`). Copy it verbatim after the line range. Anything after `~` that is not a valid MRFI (for example a bare id like `~GdwjSq`, the old critique syntax) is rejected by `ref check` like any invalid reference; a review item id goes after `!` (below).
 - `^stable-id` is a stable passage id defined in the target document with `<!-- ^stable-id -->`.
 - `!<review-id>` names a review item: `source.md:82!rvw_5SUMpH`, `source.md!5SUMpH` (no line range needed), or a bare `!5SUMpH` for an item of the document holding the reference. Any unique prefix of the id works (case-insensitive, with or without `rvw_`), such as the short id shown by `critique list`. `critique ref check` reports an unknown or ambiguous id, and an id that belongs to another file than the target (naming that file). Ids of other files are known once `critique list` has seen those files. With a line range, put `!` after the lines; without one, the last `!` followed by id characters ends the path.
 - A backslash escapes a marker character in a target path: `\!`, `\~`, `\^`, `\;` and `\\`. For example `notes\!draft.md!5SUMpH` points at an item of the file `notes!draft.md`. Other backslashes are kept as they are.
@@ -128,9 +128,9 @@ Refs may carry source snapshots using labelled delimiters:
 -->
 ```
 
-Nested snapshots are valid when labels differ. `dz-review ref check` rejects duplicate nested labels, missing files, invalid targets, missing `^` ids, invalid `~` MRFIs, missing, ambiguous or misplaced `!` review ids, text left after a target that is not a hint, and stale snapshots. Snapshot comparison ignores delimiter-label changes. Generated snapshots are limited to 10 source lines by default; use `dz-review ref show --snapshot-lines <count>` to change the limit, or `--snapshot-lines 0` for unlimited snapshots.
+Nested snapshots are valid when labels differ. `critique ref check` rejects duplicate nested labels, missing files, invalid targets, missing `^` ids, invalid `~` MRFIs, missing, ambiguous or misplaced `!` review ids, text left after a target that is not a hint, and stale snapshots. Snapshot comparison ignores delimiter-label changes. Generated snapshots are limited to 10 source lines by default; use `critique ref show --snapshot-lines <count>` to change the limit, or `--snapshot-lines 0` for unlimited snapshots.
 
-Use `dz-review ref snapshots [file...]` to print only snapshot blocks with a short provenance header. Add repeated `--ref <selector>` filters to keep only specific refs; selectors match the source location (`doc.md:12`), target location (`source.md:82`), or snapshot label (`rFZEOtB`). `ref snapshots` also accepts `--snapshot-lines <count>`.
+Use `critique ref snapshots [file...]` to print only snapshot blocks with a short provenance header. Add repeated `--ref <selector>` filters to keep only specific refs; selectors match the source location (`doc.md:12`), target location (`source.md:82`), or snapshot label (`rFZEOtB`). `ref snapshots` also accepts `--snapshot-lines <count>`.
 
 ## Roles
 

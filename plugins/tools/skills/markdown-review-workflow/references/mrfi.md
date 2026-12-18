@@ -1,6 +1,6 @@
 # MRFI — Markdown Robust Fragment Identifiers
 
-MRFI creates durable references to passages in Markdown documents that survive edits. Resolution is evidence-based: a locator carries multiple independent signals (hashes, anchors, structural path, context windows), and the resolver combines them to relocate the passage. In dz-review, MRFI backs both persistent item IDs and passage references in review threads.
+MRFI creates durable references to passages in Markdown documents that survive edits. Resolution is evidence-based: a locator carries multiple independent signals (hashes, anchors, structural path, context windows), and the resolver combines them to relocate the passage. In critique, MRFI backs both persistent item IDs and passage references in review threads.
 
 ## Reference Forms in Review Context
 
@@ -40,16 +40,16 @@ Snapshots embed source text inline using labelled delimiters:
 
 CLI commands:
 
-| Command                             | Purpose                                          |
-| ----------------------------------- | ------------------------------------------------ |
-| `dz-review ref check [file...]`     | Validate refs (stale snapshots, missing targets) |
-| `dz-review ref list [file...]`      | List refs and referenced passages                |
-| `dz-review ref show [file...]`      | Print docs with referenced passages expanded     |
-| `dz-review ref snapshots [file...]` | Print only snapshot blocks                       |
+| Command                            | Purpose                                          |
+| ---------------------------------- | ------------------------------------------------ |
+| `critique ref check [file...]`     | Validate refs (stale snapshots, missing targets) |
+| `critique ref list [file...]`      | List refs and referenced passages                |
+| `critique ref show [file...]`      | Print docs with referenced passages expanded     |
+| `critique ref snapshots [file...]` | Print only snapshot blocks                       |
 
 ## MRFI-Backed Persistent IDs
 
-dz-review assigns stable item IDs using MRFI references internally. IDs survive document edits (reordering, adding/removing sections). The mapping is stored in `.dz-review/reference-map.json`. The agent does not manage this directly -- it is handled by `dz-review session start` and `dz-review session done`.
+critique assigns stable item IDs using MRFI references internally. IDs survive document edits (reordering, adding/removing sections). The mapping is stored in `.critique/reference-map.json`. The agent does not manage this directly -- it is handled by `critique session start` and `critique session done`.
 
 ## Resolution Statuses
 
@@ -62,7 +62,7 @@ dz-review assigns stable item IDs using MRFI references internally. IDs survive 
 | `not_found` | No candidate anywhere in document      | Investigate, regenerate       |
 | `invalid`   | Locator cannot be decoded              | Fix the reference             |
 
-When `dz-review ref check` reports issues, re-snapshot the reference or update it. Read-only operations may use any status; destructive edits require `exact` or `confident` plus a strong signal.
+When `critique ref check` reports issues, re-snapshot the reference or update it. Read-only operations may use any status; destructive edits require `exact` or `confident` plus a strong signal.
 
 ## Generation Profiles
 
@@ -72,8 +72,8 @@ When `dz-review ref check` reports issues, re-snapshot the reference or update i
 | `default` | min + `p`, `ctx`, `doc`             | Standard balance        |
 | `full`    | default + `o`, `ph`                 | Maximum resilience      |
 
-dz-review uses these profiles when generating passage references. The `q` (quote) field is opt-in only in all profiles.
+critique uses these profiles when generating passage references. The `q` (quote) field is opt-in only in all profiles.
 
 ## Further Reading
 
-Full normative spec: `docs/specs/mrfi.md`. MRFI resolution and generation are implemented by `md` (markdown-surgeon); dz-review reuses them via an adapter.
+Full normative spec: `docs/specs/mrfi.md`. MRFI resolution and generation are implemented once, in the `md-manipulator` crate, shared by `md` (markdown-surgeon) and critique.

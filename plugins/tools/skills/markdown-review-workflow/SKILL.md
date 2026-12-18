@@ -11,16 +11,16 @@ For exact syntax examples and edge cases, read `references/review-syntax.md`.
 
 ## CLI Checks
 
-Use `dz-review` as a non-interactive inspection and timestamp helper:
+Use `critique` as a non-interactive inspection and timestamp helper:
 
-1. For an agent session, run `dz-review session start [file...]` once. It records an `agent-session.json` snapshot in the configured state directory, detects each annotated file's original or dominant timestamp format, normalizes timestamps to ISO for editing, and prints stable item IDs with suggested actions.
-2. Edit the Markdown threads directly. Use `dz-review agent status [file...]` for in-progress checks tied to the active start snapshot; do not rerun `session start` just to refresh state.
-3. Before handing edited annotated files back, run `dz-review session done [file...]`. It compares against the start snapshot, restores each file's recorded timestamp format when possible, and reports answered, cleanable, remaining, and guardrail-failed conversations.
-4. Rerun `dz-review session start --force [file...]` only when intentionally replacing the active snapshot.
-5. Outside an agent session, use the ordinary `dz-review` inspection and timestamp commands as a manual fallback.
-6. For passage references, use `dz-review ref check [file...]` to validate them, `dz-review ref list [file...]` to inspect live referenced passages, `dz-review ref show [file...]` to print source-replaceable refs with embedded snapshots, and `dz-review ref snapshots [file...]` to print only snapshot blocks.
+1. For an agent session, run `critique session start [file...]` once. It records an `agent-session.json` snapshot in the configured state directory, detects each annotated file's original or dominant timestamp format, normalizes timestamps to ISO for editing, and prints stable item IDs with suggested actions.
+2. Edit the Markdown threads directly. Use `critique agent status [file...]` for in-progress checks tied to the active start snapshot; do not rerun `session start` just to refresh state.
+3. Before handing edited annotated files back, run `critique session done [file...]`. It compares against the start snapshot, restores each file's recorded timestamp format when possible, and reports answered, cleanable, remaining, and guardrail-failed conversations.
+4. Rerun `critique session start --force [file...]` only when intentionally replacing the active snapshot.
+5. Outside an agent session, use the ordinary `critique` inspection and timestamp commands as a manual fallback.
+6. For passage references, use `critique ref check [file...]` to validate them, `critique ref list [file...]` to inspect live referenced passages, `critique ref show [file...]` to print source-replaceable refs with embedded snapshots, and `critique ref snapshots [file...]` to print only snapshot blocks.
 
-Agents should edit the Markdown threads directly. Do not use the interactive `dz-review review` flow from an agent session.
+Agents should edit the Markdown threads directly. Do not use the interactive `critique review` flow from an agent session.
 
 ## Workflow
 
@@ -79,7 +79,7 @@ If the thread only tracked normal review chatter, delete it without leaving a no
 
 ## MRFI References
 
-MRFI (Markdown Robust Fragment Identifiers) underpins two dz-review features: persistent review item IDs that survive document edits, and passage references (`ref:` comments) that link discussions to source passages via durable locators.
+MRFI (Markdown Robust Fragment Identifiers) underpins two critique features: persistent review item IDs that survive document edits, and passage references (`ref:` comments) that link discussions to source passages via durable locators.
 
 See [references/mrfi.md](references/mrfi.md) for reference forms, passage reference syntax, resolution statuses, and generation profiles.
 
