@@ -302,6 +302,13 @@ tasks:
       - cd "{{.DIST}}" && sha256sum */* *.vsix > SHA256SUMS
       - echo "{{.DIST}}"
 
+  rust:release:
+    desc: "Tag and publish one Rust CLI from the rust:dist output (usage: task rust:release TOOL=worklog VERSION=0.22.0 [-- --dry-run])"
+    requires:
+      vars: [TOOL, VERSION]
+    cmds:
+      - bash scripts/rust-release.sh {{.TOOL}} {{.VERSION}} {{.CLI_ARGS}}
+
   bench:critique:
     desc: "Native critique benchmarks on synthetic documents, sizes as arguments (not run by CI; see bench/critique/README.md)"
     dir: bench/critique
