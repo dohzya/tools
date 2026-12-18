@@ -11,6 +11,5 @@
 docs/refs/*.md
 node_modules/
 CHANGELOG.md
-packages/tools/docs/functional/dz-review*.md
-packages/tools/docs/technical/dz-review*.md
+docs/functional/critique.md
 plugins/tools/skills/markdown-review-workflow/SKILL.md
