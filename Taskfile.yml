@@ -276,7 +276,7 @@ tasks:
       - task: rust:wasm
 
   rust:dist:
-    desc: "Build the Rust CLIs for linux-x86_64, windows-x86_64 and darwin-arm64, and the VSIX, into <cargo target dir>/dist (override with DIST=<dir>)"
+    desc: "Build the Rust CLIs for darwin-arm64, linux-x86_64, linux-arm64 and windows-x86_64, and the VSIX, into <cargo target dir>/dist (override with DIST=<dir>)"
     deps: [vscode:dz-review:vsix]
     vars:
       BINS: worklog markdown-surgeon recap critique
@@ -291,10 +291,12 @@ tasks:
         sh: mise which zig
     cmds:
       - rm -rf "{{.DIST}}"
-      - mkdir -p "{{.DIST}}/linux-x86_64" "{{.DIST}}/windows-x86_64" "{{.DIST}}/darwin-arm64"
+      - mkdir -p "{{.DIST}}/linux-x86_64" "{{.DIST}}/linux-arm64" "{{.DIST}}/windows-x86_64" "{{.DIST}}/darwin-arm64"
       # zig links every target from this machine; versions are pinned in mise.toml.
-      - for t in x86_64-unknown-linux-gnu x86_64-pc-windows-gnu aarch64-apple-darwin; do cargo zigbuild --release --locked --target "$t" -p worklog-cli -p markdown-surgeon-cli -p recap-cli -p critique-cli || exit 1; done
-      - for b in {{.BINS}}; do cp "{{.TARGET_DIR}}/x86_64-unknown-linux-gnu/release/$b" "{{.DIST}}/linux-x86_64/" && cp "{{.TARGET_DIR}}/x86_64-pc-windows-gnu/release/$b.exe" "{{.DIST}}/windows-x86_64/" && cp "{{.TARGET_DIR}}/aarch64-apple-darwin/release/$b" "{{.DIST}}/darwin-arm64/" || exit 1; done
+      # The .2.28 suffix links the Linux binaries against glibc 2.28 (Debian 10,
+      # RHEL 8) so they run on older distros; the output dir drops the suffix.
+      - for t in x86_64-unknown-linux-gnu.2.28 aarch64-unknown-linux-gnu.2.28 x86_64-pc-windows-gnu aarch64-apple-darwin; do cargo zigbuild --release --locked --target "$t" -p worklog-cli -p markdown-surgeon-cli -p recap-cli -p critique-cli || exit 1; done
+      - for b in {{.BINS}}; do cp "{{.TARGET_DIR}}/x86_64-unknown-linux-gnu/release/$b" "{{.DIST}}/linux-x86_64/" && cp "{{.TARGET_DIR}}/aarch64-unknown-linux-gnu/release/$b" "{{.DIST}}/linux-arm64/" && cp "{{.TARGET_DIR}}/x86_64-pc-windows-gnu/release/$b.exe" "{{.DIST}}/windows-x86_64/" && cp "{{.TARGET_DIR}}/aarch64-apple-darwin/release/$b" "{{.DIST}}/darwin-arm64/" || exit 1; done
       - cp packages/vscode/dz-review/dz-review-vscode-0.0.1.vsix "{{.DIST}}/"
       - git rev-parse --short HEAD > "{{.DIST}}/COMMIT"
       - cd "{{.DIST}}" && sha256sum */* *.vsix > SHA256SUMS

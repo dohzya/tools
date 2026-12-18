@@ -7,6 +7,6 @@ deno = "latest"
 dprint = "latest"
 gh = "latest"
 node = "22"
-rust = { version = "1.99.1", components = "clippy,rustfmt", targets = "wasm32-unknown-unknown,x86_64-pc-windows-gnu,aarch64-apple-darwin" }
+rust = { version = "1.99.1", components = "clippy,rustfmt", targets = "wasm32-unknown-unknown,x86_64-pc-windows-gnu,aarch64-apple-darwin,aarch64-unknown-linux-gnu" }
 task = "latest"
 zig = "0.14.1"
