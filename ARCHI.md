@@ -1,106 +1,37 @@
 # Architecture Rules
 
-Hexagonal architecture (Ports & Adapters). Dependencies point inward only.
+A Cargo workspace (`crates/`) plus the VS Code extension (`packages/vscode/dz-review`). Pure cores, thin CLIs: dependencies point from the CLIs to the cores, never back.
 
 ---
 
-## Layer rules
+## Crates
 
-```
-Entities → Ports → Use Cases → Adapters → CLI
-```
+| Crate                  | Kind             | Role                                                                                    |
+| ---------------------- | ---------------- | --------------------------------------------------------------------------------------- |
+| `dz-encodings`         | core             | Text codecs without domain knowledge (Hangul, base62)                                   |
+| `md-manipulator`       | core             | Markdown section tree, section ids, frontmatter, MRFI references                        |
+| `worklog-core`         | core             | Worklog model, formats, prompts and agent command lines                                 |
+| `critique-core`        | core             | Review syntax scanner, item ids, reference map, timestamps, agent states                |
+| `critique-wasm`        | facade           | wasm-bindgen API over `critique-core` for the VS Code extension (UTF-16 positions here) |
+| `dz-cli-support`       | CLI support      | Pager, agent instructions, colors, JSON output                                          |
+| `markdown-surgeon-cli` | CLI (`md`)       | Commands over `md-manipulator`                                                          |
+| `worklog-cli`          | CLI (`wl`)       | Commands, git scopes, agent launchers over `worklog-core`                               |
+| `recap-cli`            | CLI (`recap`)    | Context snapshot                                                                        |
+| `critique-cli`         | CLI (`critique`) | Session state, git access, commands over `critique-core`                                |
 
-| Layer     | May import from             |
-| --------- | --------------------------- |
-| Entities  | Nothing                     |
-| Ports     | Entities only               |
-| Use Cases | Entities + Ports            |
-| Adapters  | Entities + Ports            |
-| CLI       | All layers (DI wiring only) |
-
-- ❌ Use cases must never import from `adapters/`
-- ❌ Adapters must never import from other adapters' use cases
-- ✅ CLI (`cli.ts`) is the only place where adapters are instantiated and injected
-
----
-
-## Where to put new things
-
-**New feature** → new use case in `domain/use-cases/`. Never add logic to an existing function or adapter.
-
-**New output format** → `adapters/cli/formatter.ts`
-
-**New data source** → new adapter implementing an existing port. If no port fits, define the port first in `domain/ports/`, then implement the adapter.
-
-**New CLI command** → `adapters/cli/commands/`. Wire the use case. Put zero logic there.
+Dependencies: `md-manipulator` → `dz-encodings`; `worklog-core` → `md-manipulator`; `critique-core` → `md-manipulator`, `dz-encodings`; each CLI → its core (`recap-cli` has none) and `dz-cli-support`; `critique-cli` also uses `md-manipulator`.
 
 ---
 
-## Forbidden patterns
+## Rules
 
-❌ Business logic in `cli.ts` or anywhere in `adapters/`
-
-```typescript
-// WRONG — logic in a command handler
-if (task.status === "started") { ... }
-```
-
-❌ Adapter import inside a use case
-
-```typescript
-// WRONG — use case imports an adapter
-import { MarkdownSurgeonAdapter } from "../../adapters/markdown/surgeon-adapter.ts";
-```
-
-❌ Mutable entity properties
-
-```typescript
-// WRONG
-interface Task {
-  status: string;
-}
-
-// CORRECT
-interface Task {
-  readonly status: string;
-}
-```
-
-❌ `I` prefix on interfaces
-
-```typescript
-// WRONG
-interface IFileSystem { ... }
-
-// CORRECT
-interface FileSystem { ... }
-```
-
-❌ Cross-adapter imports between worklog and markdown-surgeon
-
-```typescript
-// WRONG — worklog use case imports markdown-surgeon adapter directly
-import { YamlParserService } from "../../markdown-surgeon/adapters/services/yaml.ts";
-```
-
----
-
-## Cross-module sharing (worklog ↔ markdown-surgeon)
-
-worklog accesses markdown-surgeon exclusively through the `MarkdownService` port.
-
-```
-worklog domain
-    ↓ uses (via MarkdownService port)
-MarkdownSurgeonAdapter   ← only place that imports markdown-surgeon
-    ↓ calls
-markdown-surgeon use cases
-```
-
-Need a new markdown operation in worklog? Add the method to the `MarkdownService` port in `worklog/domain/ports/`, implement it in `MarkdownSurgeonAdapter`. Never import markdown-surgeon adapters from worklog domain or use cases.
+- ❌ **No I/O in a core crate** (`*-core`, `md-manipulator`, `dz-encodings`): no file system, process, clock or environment access. Pass data, clocks and environment lookups in as arguments. The cores build for `wasm32-unknown-unknown` (`task rust:wasm` checks it).
+- ✅ The CLIs own the I/O, behind traits their tests can fake: `worklog-cli` (`ports.rs`, implemented in `adapters/`), `recap-cli` (`domain/ports.rs`, `adapters/`), `critique-cli` (`host.rs`).
+- ❌ The VS Code extension parses no review syntax itself: everything comes from `critique-core` through `critique-wasm` (`test/review-syntax-guard.test.js` enforces it).
+- ❌ No CLI crate depends on another CLI crate. Shared CLI helpers go to `dz-cli-support`, shared Markdown logic to `md-manipulator`.
 
 ---
 
 ## Reference
 
-Full architecture: `packages/tools/docs/technical/architecture.md`
+Behaviour of each tool: `docs/specs/` (pinned by the black-box suite `tests/blackbox`). User docs: `docs/functional/`.

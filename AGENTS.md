@@ -22,7 +22,7 @@ Then launch a subagent when available and appropriate. For application code, ste
 
 ### Subagent — TDD loop (MANDATORY for application code)
 
-**Scope:** `packages/tools/` source code. Does NOT apply to scripts, `Taskfile.yml`, docs, or config files — those can be edited directly without TDD.
+**Scope:** source code of `crates/` and `packages/vscode/`. Does NOT apply to scripts, `Taskfile.yml`, docs, or config files — those can be edited directly without TDD.
 
 ```bash
 wl trace <id> -k action "Writing test for X"   # 2. Trace BEFORE writing test
@@ -83,27 +83,34 @@ wl done <id> "..." "..."   # Complete (after commit)
 
 ### Testing locally
 
-**⚠️ CRITICAL: `wl` and `md` use JSR, NOT your local code!**
+**The installed `wl`, `md`, `recap` and `critique` are release builds, not this checkout.** Run the checkout's code with cargo:
 
 ```bash
-# DO THIS, NOT 'wl'/'md'
-deno -A packages/tools/worklog/cli.ts <command>
-deno -A packages/tools/markdown-surgeon/cli.ts <command>
+cargo run -q -p worklog-cli -- <command>
+cargo run -q -p markdown-surgeon-cli -- <command>
+cargo run -q -p recap-cli -- <command>
+cargo run -q -p critique-cli -- <command>
 ```
 
 ### Tests
 
 ```bash
-task test:md    # Tests markdown-surgeon
-task test:wl    # Tests worklog
-task test       # All tests
-task validate   # fmt + check + lint + test
+task rust:test          # cargo test of the workspace
+task rust:validate      # fmt check + clippy + tests + wasm build
+task validate           # everything CI runs, plus the claude plugin check
+task fmt                # cargo fmt + dprint (Markdown, JSON, TypeScript, YAML)
 
-# After editing any .md file:
-deno fmt        # MANDATORY — CI checks markdown formatting too
+# Black-box spec of the CLIs (see tests/blackbox/README.md)
+cargo build --locked --workspace && tests/blackbox/run.sh --ref rust --tool md
+
+# VS Code extension
+task vscode:dz-review:test
+task vscode:dz-review:parity   # extension core vs critique CLI
 ```
 
-**Writing tests:** Use `Deno.makeTempDir()` and `createTempFile()`, never `/tmp/test-vault`.
+After editing any `.md`, `.json`, `.ts`, `.js` or `.yml` file, run `dprint fmt`: `task validate` checks it.
+
+**Writing tests:** create files under a `tempfile::TempDir`, never in a fixed path such as `/tmp/test-vault`.
 
 **CLI test environment:**
 
@@ -120,11 +127,11 @@ deno fmt        # MANDATORY — CI checks markdown formatting too
 
 ---
 
-## TypeScript
+## TypeScript (VS Code extension)
 
-→ See [packages/tools/TYPESCRIPT.md](packages/tools/TYPESCRIPT.md) for TypeScript coding rules (no type assertions — use ExplicitCast instead).
+Applies to the VS Code extension (`packages/vscode/dz-review`).
 
-**NEVER `as Type` or `<Type>value`.** Use `ExplicitCast` (see above). `as const` is allowed.
+**NEVER `as Type` or `<Type>value`.** Narrow with type guards or validate instead. `as const` is allowed.
 
 **Use Zod 4 Mini:**
 
@@ -137,19 +144,17 @@ const validated = schema.parse(data);
 For external data (files, APIs, user input). Let validation errors bubble up.
 
 ---
-
 ## Skills
 
 **Skills source code lives in `./plugins/tools/skills/`.** Never modify installed copies under `~/.claude/`, `~/.codex/`, or other agent home directories — those are managed by plugin systems.
-
 ---
 
 ## Architecture
 
-→ See [ARCHI.md](ARCHI.md) for architecture rules (hexagonal, layer dependencies, forbidden patterns).
+→ See [ARCHI.md](ARCHI.md) for the crate layout and dependency rules.
 
 ---
 
 ## Releases & CHANGELOG
 
-→ See [RELEASE.md](RELEASE.md)
+→ See [RELEASE.md](RELEASE.md). The CHANGELOG is [CHANGELOG.md](CHANGELOG.md).
