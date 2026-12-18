@@ -7,10 +7,10 @@ source "$ROOT/lib/normalize.sh"
 
 TOOL="" ONLY="" RECORD=0 RECORD_NEW=0 CLASS="" REF="" VERBOSE=0 KEEP=0
 usage() { sed -n '2,/^$/p' "$ROOT/README.md" >/dev/null; cat <<U
-usage: run.sh [--ref deno] [--tool md|wl|recap|dz-review] [--only GLOB]
+usage: run.sh [--ref rust] [--tool md|wl|recap|dz-review] [--only GLOB]
               [--parity-only | --new-spec-only] [--record [--include-new-spec]]
               [-v] [--keep]
-Binaries: CMD_MD CMD_WL CMD_RECAP CMD_DZ_REVIEW (or --ref deno).
+Binaries: CMD_MD CMD_WL CMD_RECAP CMD_DZ_REVIEW (or --ref rust).
 U
 }
 while [ $# -gt 0 ]; do
@@ -48,9 +48,10 @@ tool_cmd() { # sets CMD_ARR for a tool, or returns 1
 }
 
 # strip_map_dates <case_dir> <file>: stdin -> stdout. Drops the createdAt /
-# orphanedAt keys of reference-map.json entries (critique only; the Deno tool
-# writes none), unless the case sets "keep_map_dates": true. A file holding
-# neither key, or that is not valid JSON, passes through byte for byte.
+# orphanedAt keys of reference-map.json entries (critique only; the outputs
+# recorded from the Deno tool hold none), unless the case sets
+# "keep_map_dates": true. A file holding neither key, or that is not valid
+# JSON, passes through byte for byte.
 strip_map_dates() {
   local data; data="$(cat; printf x)"; data="${data%x}"
   if [ "$(basename "$2")" = reference-map.json ] \
