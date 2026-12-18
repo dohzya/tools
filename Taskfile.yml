@@ -2,41 +2,11 @@ version: "3"
 
 tasks:
   fmt:
-    desc: "Format the code"
+    desc: "Format the code (Rust, Markdown, JSON, TypeScript, YAML)"
     cmds:
+      - cargo fmt --all
       - dprint fmt
-      - cd packages/tools && deno task fmt
 
-  test:
-    desc: "Run all tests"
-    dir: packages/tools
-    cmds:
-      - deno task test -- {{.CLI_ARGS}}
-  test:pretty:
-    desc: "Run all tests with pretty output"
-    dir: packages/tools
-    cmds:
-      - deno test --allow-read --allow-write --allow-env --allow-run {{.CLI_ARGS}}
-  test:md:
-    desc: "Run markdown-surgeon CLI tests"
-    dir: packages/tools
-    cmds:
-      - deno test --allow-read --allow-write --reporter=dot markdown-surgeon/cli.test.ts {{.CLI_ARGS}}
-  test:wl:
-    desc: "Run worklog CLI tests"
-    dir: packages/tools
-    cmds:
-      - WORKLOG_TASK_ID= deno test --allow-read --allow-write --allow-env --allow-run --reporter=dot worklog/cli.test.ts {{.CLI_ARGS}}
-  test:recap:
-    desc: "Run recap CLI tests"
-    dir: packages/tools
-    cmds:
-      - deno test --allow-read --allow-write --allow-env --allow-run --reporter=dot recap/cli.test.ts {{.CLI_ARGS}}
-  test:dz-review:
-    desc: "Run dz-review CLI tests"
-    dir: packages/tools
-    cmds:
-      - deno test --allow-read --allow-write --allow-env --allow-run --reporter=dot dz-review/core.test.ts dz-review/cli.test.ts {{.CLI_ARGS}}
   vscode:dz-review:install-deps:
     desc: "Install VS Code dz-review extension dependencies"
     dir: packages/vscode/dz-review
@@ -107,53 +77,28 @@ tasks:
       - cmd: code --uninstall-extension local.dz-md-review-syntax
         ignore_error: true
       - code --install-extension dz-review-vscode-0.0.1.vsix --force {{.CLI_ARGS}}
-  compat:install:
-    desc: "Install npm deps for Node/Bun compat tests"
-    dir: packages/tools
-    sources:
-      - package.json
-    cmds:
-      - npm install --silent
-  test:node:
-    desc: "Run Node.js cross-runtime compat tests"
-    dir: packages/tools
-    deps: [compat:install]
-    cmds:
-      - node --experimental-transform-types compat-tests/node-bun-compat.ts
-  test:bun:
-    desc: "Run Bun cross-runtime compat tests"
-    dir: packages/tools
-    deps: [compat:install]
-    cmds:
-      - bun run compat-tests/node-bun-compat.ts
-
-  check:
-    desc: "Check the code (format & type & lint)"
-    cmds:
-      - dprint check
-      - cd packages/tools && deno task fmt:check
-      - cd packages/tools && deno task check
-      - cd packages/tools && deno task lint
-
   validate:
-    desc: "Run all checks (code + plugin manifests)"
+    desc: "Run all checks (code, extension, plugin manifests)"
     cmds:
-      - task: validate:code
-      - task: validate:vscode
-      - task: validate:plugin
+      - task: validate:ci
+      - task: validate:plugin:claude
 
-  validate:code:
-    desc: "Run code checks (fmt, lint, check, test)"
+  # What CI runs: everything but the claude CLI check.
+  validate:ci:
+    desc: "Run the checks CI runs"
     cmds:
       - dprint check
-      - cd packages/tools && deno task validate
+      - task: rust:validate
+      - task: validate:vscode
+      - task: validate:plugin:versions
+      - task: validate:plugin:codex
 
-  # Not in validate:code: validate:ci runs that, and CI already runs the
-  # extension tests in its rust job.
   validate:vscode:
-    desc: "Run the VS Code dz-review extension tests (builds the wasm glue)"
+    desc: "Test the VS Code dz-review extension and compare it with the critique CLI"
     cmds:
       - task: vscode:dz-review:test
+      - cd packages/vscode/dz-review && npm run check
+      - task: vscode:dz-review:parity
 
   validate:plugin:
     desc: "Validate plugin manifests"
@@ -184,73 +129,12 @@ tasks:
       - claude plugin validate .
       - claude plugin validate ./plugins/tools
 
-  validate:ci:
-    desc: "Run CI checks (code only)"
-    cmds:
-      - task: validate:code
-
-  publish:
-    desc: "Publish package to JSR"
-    dir: packages/tools
-    cmds:
-      - deno publish
-
-  build:
-    desc: "Build binaries for all platforms (usage: task build VERSION=0.4.3)"
-    cmds:
-      - bash scripts/build.sh {{.VERSION}}
-    requires:
-      vars: [VERSION]
-
-  bump:
-    desc: "Bump version (DEPRECATED - use bump-prepare instead)"
-    cmds:
-      - echo "⚠️  This task is deprecated. Use 'task bump-prepare' instead."
-      - echo "See RELEASE.md for the new two-phase release process."
-      - bash scripts/bump-version.sh {{.TOOL}} {{.VERSION}}
-    requires:
-      vars: [TOOL, VERSION]
-
-  bump-prepare:
-    desc: "Prepare version bump (usage: task bump-prepare TOOL=wl TOOL_VERSION=0.6.1 JSR_VERSION=0.6.2)"
-    cmds:
-      - bash scripts/bump-prepare.sh {{.TOOL}} {{.TOOL_VERSION}} {{.JSR_VERSION}}
-    requires:
-      vars: [TOOL, TOOL_VERSION, JSR_VERSION]
-
-  bump-finalize:
-    desc: "Finalize version bump after GitHub release (usage: task bump-finalize TOOL=wl VERSION=0.6.1)"
-    cmds:
-      - bash scripts/bump-finalize.sh {{.TOOL}} {{.VERSION}}
-    requires:
-      vars: [TOOL, VERSION]
-
   update-tap:
     desc: "Update a Homebrew formula from its GitHub release and push it to the tap (usage: task update-tap TOOL=worklog VERSION=0.22.0 [-- --no-tap])"
     cmds:
       - bash scripts/update-homebrew-tap.sh {{.TOOL}} {{.VERSION}} {{.CLI_ARGS}}
     requires:
       vars: [TOOL, VERSION]
-
-  release:
-    desc: "Full release process (usage: task release TOOL=wl VERSION=0.4.3)"
-    requires:
-      vars: [TOOL, VERSION]
-    cmds:
-      - echo "🚀 Starting release process for {{.TOOL}} v{{.VERSION}}"
-      - task: bump
-        vars:
-          TOOL: "{{.TOOL}}"
-          VERSION: "{{.VERSION}}"
-      - echo "📝 Review changes with git diff"
-      - echo "✅ If changes look good, run:"
-      - |
-          echo "   git add -A && git commit -m 'chore({{.TOOL}}): bump to v{{.VERSION}}'"
-      - echo "   cd packages/tools && deno publish && cd ../.."
-      - echo "   task build VERSION={{.VERSION}}"
-      - echo "   ./dist/{{.TOOL}}-darwin-arm64 --version"
-      - echo "   git push origin main && git tag {{.TOOL}}-v{{.VERSION}} && git push origin {{.TOOL}}-v{{.VERSION}}"
-      - echo "   task update-tap TOOL={{.TOOL}} VERSION={{.VERSION}}"
 
   rust:fmt:
     desc: "Format the Rust code"
@@ -285,7 +169,6 @@ tasks:
     deps: [vscode:dz-review:vsix]
     vars:
       BINS: worklog markdown-surgeon recap critique
-      # dist/ at the root belongs to the Deno build (scripts/build.sh).
       TARGET_DIR:
         sh: cargo metadata --format-version 1 --no-deps | jq -r .target_directory
       DIST: '{{.DIST | default (print .TARGET_DIR "/dist")}}'

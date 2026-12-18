@@ -13,8 +13,8 @@
 // Usage: node test/cli-parity.js [file-or-dir...]
 //   CRITIQUE_BIN  critique binary (default: <repo>/target/debug/critique)
 // Without arguments the corpus is every Markdown file of the black-box
-// fixtures, docs, plugins and packages/tools, plus the top-level ones and
-// the inline SAMPLES.
+// fixtures, docs and plugins, plus the top-level ones and the inline
+// SAMPLES.
 //
 // Each file is copied alone as doc.md into a fresh dir with its own state
 // dir, so both sides hash the same path and shorten ids over the same set.
@@ -837,9 +837,7 @@ function main() {
   const critique = loadCritique();
   const roots = process.argv.length > 2 ? process.argv.slice(2) : [
     path.join(ROOT, "tests", "blackbox", "fixtures"),
-    ...["docs", "plugins", path.join("packages", "tools")].map((dir) =>
-      path.join(ROOT, dir)
-    ),
+    ...["docs", "plugins"].map((dir) => path.join(ROOT, dir)),
     ...fs.readdirSync(ROOT).filter((name) => name.endsWith(".md")).map((
       name,
     ) => path.join(ROOT, name)),
