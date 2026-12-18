@@ -11,7 +11,7 @@ The CLIs are Rust binaries built on the maintainer's machine and published with 
 
 Platforms: `darwin-arm64`, `linux-x86_64`, `linux-arm64`, `windows-x86_64` (no Intel Mac build). Linux binaries are linked against glibc 2.28.
 
-**Deno is frozen.** `packages/tools` (the `@dohzya/tools` JSR package, the `wl`/`md`/`recap`/`dz-review` Deno CLIs) gets no more releases: do not run `publish.yml`. The Deno release workflow (`release.yml`, `deno compile` on tag push) was removed; it is in the git history. The `wl`, `md` and `dz-review` formulas are deprecated in favour of `worklog`, `markdown-surgeon` and `critique`. Old tags (`wl-v*`, `md-v*`, `dz-review-v*`) are the Deno releases.
+**The Deno implementation was removed.** `packages/tools` (the `@dohzya/tools` JSR package, last version 0.11.1, and the `wl`/`md`/`recap`/`dz-review` Deno CLIs) and its release workflows (`release.yml`, `publish.yml`, `release-bundle.yml`) are in the git history only. The `wl`, `md` and `dz-review` formulas are deprecated in favour of `worklog`, `markdown-surgeon` and `critique`. Old tags (`wl-v*`, `md-v*`, `dz-review-v*`) are the Deno releases.
 
 ## Pre-flight Checklist
 
@@ -30,6 +30,8 @@ cargo update -w                      # refresh Cargo.lock
 cargo build --locked --workspace
 git grep -n '<old version>'          # docs or tests pinning it
 ```
+
+The Claude/Codex plugin (`plugins/tools`) has its own version, in four manifest fields that `task validate` keeps equal. Installed plugins only update when it changes: when the skills changed, bump it with `bash scripts/plugin-version.sh X.Y.Z`.
 
 ## Release Scope Audit
 
@@ -57,9 +59,8 @@ Shared crates (`dz-cli-support`, `dz-encodings`, `md-manipulator`) reach several
 ## Steps
 
 ```bash
-# 0. Checks (all green)
+# 0. Checks (all green; task validate includes rust:validate)
 task validate
-task rust:validate
 cargo build --locked --workspace && tests/blackbox/run.sh --ref rust
 
 # 1. Bump, CHANGELOG, commit, push
@@ -109,7 +110,7 @@ Checksums always come from the downloaded release assets, never from a local bui
 
 - Release `worklog`, `markdown-surgeon`, `recap` and `critique` as above. `task update-tap` copies `worklog.rb` + `wl.rb`, `markdown-surgeon.rb` + `md.rb`, `critique.rb` + `dz-review.rb` (and `recap.rb`) to the tap, so the deprecations land with their replacements.
 - Users migrate as described in [HOMEBREW_SETUP.md](HOMEBREW_SETUP.md#migrating-from-wl-md-and-dz-review) (uninstall the old formulas, rename `.dz-review/` state).
-- The mise bundle (`release-bundle.yml`, `dohzya/mise-tools`) still lists the Deno tools: not updated for the Rust ones yet.
+- The mise bundle (`dohzya/mise-tools`) only has the Deno builds: its workflow (`release-bundle.yml`) was removed with them.
 
 ## Redoing a Release
 

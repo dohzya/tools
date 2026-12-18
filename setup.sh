@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "🚀 Setting up @dohzya/tools development environment..."
+echo "🚀 Setting up the dohzya/tools development environment..."
 
 # Install mise if not already installed
 if ! command -v mise &> /dev/null; then
@@ -18,12 +18,11 @@ echo "🔒 Trusting mise.toml..."
 mise trust
 
 # Install tools from mise.toml
-echo "📦 Installing tools (Deno)..."
+echo "📦 Installing tools (Rust, Node, dprint, task...)..."
 mise install
 
 echo ""
 echo "✨ Setup complete! You can now:"
-echo "   - Run tests: deno test --allow-read --allow-write"
-echo "   - Type check: deno check packages/tools/mod.ts"
-echo "   - Format code: deno fmt"
-echo "   - Lint code: deno lint"
+echo "   - Run the Rust tests: task rust:test"
+echo "   - Format code: task fmt"
+echo "   - Run all checks: task validate"

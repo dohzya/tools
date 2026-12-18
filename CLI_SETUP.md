@@ -27,9 +27,9 @@ Download the binary from [GitHub Releases](https://github.com/dohzya/tools/relea
 
 The `critique` release also carries the VS Code extension (`.vsix`): `code --install-extension <file>.vsix`.
 
-### Via mise or Deno (frozen)
+### Former builds
 
-The mise bundle ([MISE_SETUP.md](MISE_SETUP.md)) and the `@dohzya/tools` JSR package install the former Deno builds (`wl`, `md`, `recap`, `dz-review`). They are frozen: no new releases.
+The `wl`, `md` and `dz-review` formulas, the `dohzya/mise-tools` mise bundle and the `@dohzya/tools` JSR package install the former Deno builds. They get no new releases: switch to the Rust CLIs above.
 
 ## Available Tools
 

@@ -5,8 +5,8 @@ This guide explains how to use the tools plugin with Codex while keeping Claude 
 ## Prerequisites
 
 - Codex configured with plugin support
-- Deno installed for local CLI development and validation
-- Optional: Homebrew or mise for installing the standalone `md` and `wl` CLIs
+- Optional: Homebrew for installing the standalone `md` and `wl` CLIs
+- For repository development: mise (`bash setup.sh` installs the toolchain)
 
 ## Plugin Metadata
 
@@ -22,14 +22,14 @@ These files are part of the repository contract, not generated local configurati
 For normal CLI use, install `md` and `wl` using one of the methods in [CLI_SETUP.md](CLI_SETUP.md):
 
 ```bash
-brew tap dohzya/tools && brew install md wl
+brew tap dohzya/tools && brew install markdown-surgeon worklog
 ```
 
-For repository development, use the local Deno entrypoints instead of the installed JSR versions:
+`markdown-surgeon` also installs `md`, `worklog` also installs `wl`. For repository development, run this checkout instead of the installed CLIs:
 
 ```bash
-deno -A packages/tools/markdown-surgeon/cli.ts <command>
-deno -A packages/tools/worklog/cli.ts <command>
+cargo run -q -p markdown-surgeon-cli -- <command>
+cargo run -q -p worklog-cli -- <command>
 ```
 
 ## Available Skills
