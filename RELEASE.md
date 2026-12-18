@@ -46,7 +46,7 @@ Shared crates (`dz-cli-support`, `dz-encodings`, `md-manipulator`) reach several
 
 ## CHANGELOG
 
-`packages/tools/CHANGELOG.md`, one section per release date, its heading naming every tag released that day:
+`CHANGELOG.md`, one section per release date, its heading naming every tag released that day:
 
 ```markdown
 ## [worklog-v0.22.0 / recap-v0.6.0] — 2026-12-18

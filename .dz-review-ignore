@@ -10,7 +10,7 @@
 .worklog/
 docs/refs/*.md
 node_modules/
-packages/tools/CHANGELOG.md
+CHANGELOG.md
 packages/tools/docs/functional/dz-review*.md
 packages/tools/docs/technical/dz-review*.md
 plugins/tools/skills/markdown-review-workflow/SKILL.md

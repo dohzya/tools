@@ -81,7 +81,7 @@ cargo_version=$(cargo metadata --format-version 1 --no-deps |
 notes=$(awk -v tag="${TAG//./\\.}" '
   /^## / { if (found) exit; if ($0 ~ (tag "([^0-9.]|$)")) { found = 1; next } }
   found { print }
-' packages/tools/CHANGELOG.md)
+' CHANGELOG.md)
 [[ -n "${notes//[[:space:]]/}" ]] ||
   refuse "no CHANGELOG section whose heading names $TAG"
 
