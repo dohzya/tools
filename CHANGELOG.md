@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - The CLIs are now Rust binaries, installed by new Homebrew formulas: `worklog` (also links `wl`), `markdown-surgeon` (also links `md`), `recap` (same name) and `critique`, which is `dz-review` renamed. The `wl`, `md` and `dz-review` formulas are deprecated: `brew uninstall wl md dz-review`, then `brew install worklog markdown-surgeon critique`. No Intel Mac build; Windows binaries are on the GitHub releases. Release tags follow the new names (`worklog-vX.Y.Z`...).
 - **critique:** reads nothing named after dz-review. Rename the project state by hand: `.dz-review/` → `.critique/`, `.dz-review-ignore` → `.critique-ignore` (same formats, review ids are kept), and the variables `DZ_REVIEW_STATE_DIR` → `CRITIQUE_STATE_DIR`, `DZ_REVIEW_IGNORE_FILE` → `CRITIQUE_IGNORE_FILE`.
-- The Deno implementation and the `@dohzya/tools` JSR package are frozen: no new JSR or Deno binary releases.
+- The Deno implementation and the JSR package `@dohzya/tools` (last version 0.11.1) are no longer maintained and were removed from the repository: no new JSR or Deno binary releases.
 
 ### Added
 
@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- **plugins:** The `wl` and `md` wrappers of the skills run the installed `worklog` and `markdown-surgeon` binaries instead of the JSR package through Deno; the review workflow skill names `critique`.
+- **worklog:** The example of a good learning in the `checkpoint --agent` and `done --agent` synthesis prompt no longer mentions Deno.
 - **vscode:** Hover and go-to-definition on a `ref:` target resolve its file through the same core as `critique ref list`: a bare path (`x.md:3`) is relative to the Git root of the workspace, as for the CLI run there (it was relative to the document's folder; `./` and `../` still are, and outside Git so are bare paths), and an untitled document resolves against the workspace folder (it gave a path relative to nothing). The Git root is the workspace's, also for a document outside it (another root of a multi-root workspace, a file of another repository): there a bare path resolves against the workspace's Git root too, as for `critique` run from the workspace (it was the document's folder). `.\x.md` and `..\x.md` stay relative to the document's folder, as `./x.md` and `../x.md`. A path starting with `\` (`\x.md`, `\\server\share\x.md`) is absolute and kept as written, as in the CLI on Windows (it was relative to the document's folder). The hover excerpt is cut and limited by the core too: a target with lone-CR line endings now shows one line per line (it showed one long line).
 - **critique:** A `ref:` target path starting with `.\` or `..\` is relative to the document's folder, as `./` and `../` (in a Git repo it was relative to the Git root).
 - **critique:** A `ref:` target path starting with a drive letter and a separator (`C:/x.md`, `C:\x.md`) is absolute on every platform, as the VS Code extension reads it; on Unix it was joined to the document's folder (`ref list --json` showed `<dir>/C:/x.md` as `targetFile`).
