@@ -4,7 +4,7 @@ tasks:
   fmt:
     desc: "Format the code"
     cmds:
-      - deno fmt .
+      - dprint fmt
       - cd packages/tools && deno task fmt
 
   test:
@@ -130,7 +130,7 @@ tasks:
   check:
     desc: "Check the code (format & type & lint)"
     cmds:
-      - deno fmt --check .
+      - dprint check
       - cd packages/tools && deno task fmt:check
       - cd packages/tools && deno task check
       - cd packages/tools && deno task lint
@@ -145,7 +145,7 @@ tasks:
   validate:code:
     desc: "Run code checks (fmt, lint, check, test)"
     cmds:
-      - deno fmt --check .
+      - dprint check
       - cd packages/tools && deno task validate
 
   # Not in validate:code: validate:ci runs that, and CI already runs the

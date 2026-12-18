@@ -1,0 +1,35 @@
+{
+  // Plugin versions match deno fmt 2.8, which formatted this repo before, so
+  // the switch changed no file. Newer markdown plugins rewrite ``` inside
+  // inline code: check the diff before bumping them.
+  "lineWidth": 80,
+  "indentWidth": 2,
+  "markdown": {
+    "deno": true,
+    "textWrap": "never"
+  },
+  "json": {
+    "deno": true
+  },
+  "typescript": {
+    "deno": true
+  },
+  "excludes": [
+    "**/node_modules",
+    "**/target",
+    "packages/vscode/dz-review/out",
+    "packages/vscode/dz-review/wasm",
+    "docs/explorations/*/fixtures",
+    "docs/explorations/*/expected",
+    "docs/explorations/*/md-corpus",
+    "tests/blackbox/fixtures",
+    "tests/blackbox/cases",
+    "crates/*/tests/fixtures"
+  ],
+  "plugins": [
+    "npm:@dprint/markdown@0.20.0",
+    "npm:@dprint/json@0.21.3",
+    "npm:@dprint/typescript@0.96.1",
+    "npm:dprint-plugin-yaml@0.5.0"
+  ]
+}
