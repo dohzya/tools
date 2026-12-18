@@ -15,7 +15,7 @@ Each agent sets distinctive environment variables when spawning subprocesses:
 | Codex       | `AGENT`               | `codex`                   |
 | Terminal    | _(none of the above)_ | —                         |
 
-Detection logic (in `domain/entities/agent-config.ts`):
+Detection logic (`detect_agent_type` in `crates/worklog-core/src/agent.rs`):
 
 ```
 CLAUDECODE truthy  → "claude"
@@ -61,24 +61,24 @@ Flags are mutually exclusive — only one of `--claude`, `--codex`, `--agent` ca
 
 ## How each agent is invoked
 
-The `AgentConfig` interface defines two methods per agent:
+`interactive_cmd` and `synthesis_cmd` build the command line of each agent.
 
 ### Interactive mode
 
-| Agent  | Command built                                        |
-| ------ | ---------------------------------------------------- |
-| Claude | `claude --append-system-prompt <ctx> [...extraArgs]` |
-| Codex  | `codex [...extraArgs] <ctx>`                         |
+| Agent  | Command built                                                  |
+| ------ | -------------------------------------------------------------- |
+| Claude | `claude --append-system-prompt <ctx> [...extraArgs]`           |
+| Codex  | `codex [...extraArgs] -c developer_instructions=<ctx as TOML>` |
 
-- **Claude** supports `--append-system-prompt` for injecting context as a system prompt (invisible to the user, shapes agent behavior).
-- **Codex** has no system prompt flag. Context is passed as the initial `[PROMPT]` positional argument — it becomes the first user message.
+- **Claude** supports `--append-system-prompt` for injecting context as a system prompt (invisible to the user, shapes agent behavior). `wl claude agents` (a Claude subcommand) gets no system prompt.
+- **Codex** gets the context as developer instructions, after the ones it already has: a `-c developer_instructions=...` among the extra arguments, else the `developer_instructions` of `$CODEX_HOME/config.toml` (default `~/.codex`), or of `<profile>.config.toml` with `-p`/`--profile`.
 
 ### Synthesis mode (one-shot, used by `--agent` on checkpoint/done)
 
-| Agent  | Command built                                              |
-| ------ | ---------------------------------------------------------- |
-| Claude | `claude --append-system-prompt <ctx> -p <synthesisPrompt>` |
-| Codex  | `codex exec <synthesisPrompt>`                             |
+| Agent  | Command built                                                             |
+| ------ | ------------------------------------------------------------------------- |
+| Claude | `claude --append-system-prompt <ctx> -p <synthesisPrompt>`                |
+| Codex  | `codex exec --dangerously-bypass-approvals-and-sandbox <synthesisPrompt>` |
 
 - **Claude** gets both system context and the synthesis prompt (`-p`).
 - **Codex** uses `codex exec` (non-interactive mode). The synthesis prompt already contains all needed context (task name, traces, guidelines), so the system prompt is not injected.
@@ -90,22 +90,18 @@ Both modes set `WORKLOG_TASK_ID` in the child process environment.
 ## Architecture
 
 ```
-domain/entities/agent-config.ts     AgentType, AgentConfig, detection
-domain/use-cases/agent-command.ts   AgentCommandUseCase (builds system prompt + launches)
-checkpoint-prompt.ts                buildCheckpointPrompt (agent-agnostic synthesis prompt)
-cli.ts                              cmdClaude, cmdCodex, cmdAgent, resolveAgentFlag
+crates/worklog-core/src/agent.rs          AgentType, detection, command lines, prompts (pure)
+crates/worklog-cli/src/commands/agent.rs  launching, Codex config lookup, agent flags
+crates/worklog-cli/src/cli.rs             wl claude / codex / agent, --claude/--codex/--agent
 ```
 
-`AgentConfig` is a pure entity (no I/O). `detectAgentType` takes an `env` parameter for testability — callers pass `Deno.env`.
-
-`AgentCommandUseCase` is parameterized by `AgentConfig` at construction. Two instances are created in `cli.ts` (one per agent), sharing the same deps.
+`detect_agent_type` takes an environment lookup instead of reading the process environment, so tests pass their own.
 
 ---
 
 ## Adding a new agent
 
-1. Add a value to `AgentType` in `agent-config.ts`
-2. Create a new `AgentConfig` object with `buildInteractiveCmd` and `buildSynthesisCmd`
-3. Add the agent's env detection to `detectAgentType`
-4. Register it in the `agentConfigs` record
-5. In `cli.ts`: create a new `AgentCommandUseCase` instance, add a `wl <name>` command, add `--<name>` flags to create/checkpoint/done
+1. Add a variant to `AgentType` (`crates/worklog-core/src/agent.rs`)
+2. Add its environment detection to `detect_agent_type`
+3. Add its arms to `interactive_cmd` and `synthesis_cmd`
+4. In `crates/worklog-cli`: add a `wl <name>` command and `--<name>` flags to create/checkpoint/done (`cli.rs`), and wire them in `commands/agent.rs`

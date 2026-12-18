@@ -4,7 +4,7 @@ themes:
   - configuration
   - status
 verified_at: 2026-06-18
-source_ref: packages/tools/recap
+source_ref: crates/recap-cli
 language: en-US
 ---
 

@@ -10,9 +10,9 @@ language: en-US
 
 # Markdown Surgeon
 
-`md` is the Markdown manipulation CLI and library surface for `dz-tools`.
+`markdown-surgeon` (alias `md`) is the Markdown manipulation CLI of `dz-tools`.
 
-It edits Markdown by sections today and is the intended owner of the shared Markdown reference resolver described in [`../../../../docs/specs/mrfi.md`](../../../../docs/specs/mrfi.md).
+It edits Markdown by sections today and is the intended owner of the shared Markdown reference resolver described in [`../specs/mrfi.md`](../specs/mrfi.md).
 
 ## Existing Section Workflow
 

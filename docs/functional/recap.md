@@ -137,7 +137,7 @@ M src/a.ts (3+ 4-) [ann 3/11 +3~2]
 
 Global and local configs merge enrichers by `id`; local entries override global entries with the same `id` and append entries with new ids.
 
-See [Status Enrichers](../docs/functional/status-enrichers.md) for the producer contract intended for external tools.
+See [Status Enrichers](recap-status-enrichers.md) for the producer contract intended for external tools.
 
 ### `dotenv:` + interpolation
 
