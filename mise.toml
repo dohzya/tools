@@ -1,10 +1,12 @@
 [tools]
 act = "latest"
 bun = "latest"
+"cargo:cargo-zigbuild" = "0.24.1"
 "cargo:wasm-bindgen-cli" = "0.2.129"
 deno = "latest"
 dprint = "latest"
 gh = "latest"
 node = "22"
-rust = { version = "1.99.1", components = "clippy,rustfmt", targets = "wasm32-unknown-unknown" }
+rust = { version = "1.99.1", components = "clippy,rustfmt", targets = "wasm32-unknown-unknown,x86_64-pc-windows-gnu,aarch64-apple-darwin" }
 task = "latest"
+zig = "0.14.1"
