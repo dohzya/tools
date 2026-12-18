@@ -165,13 +165,18 @@ tasks:
   validate:plugin:versions:
     desc: "Validate plugin metadata versions stay in sync"
     cmds:
-      - deno test --allow-read --allow-write scripts/plugin-version-metadata.test.ts
-      - deno run --allow-read scripts/validate-plugin-versions.ts
+      - bash scripts/plugin-version.sh
 
   validate:plugin:codex:
     desc: "Validate Codex plugin metadata"
     cmds:
-      - deno run --allow-read scripts/validate-codex-plugin.ts
+      - test -d plugins/tools/skills
+      - jq -e '.name == "tools" and .skills == "./skills/"' plugins/tools/.codex-plugin/plugin.json
+      - >-
+          jq -e '.name == "tools" and any(.plugins[]; .name == "tools"
+          and .source.path == "./plugins/tools"
+          and .policy == {installation: "AVAILABLE", authentication: "ON_INSTALL"}
+          and .category == "Productivity")' .agents/plugins/marketplace.json
 
   validate:plugin:claude:
     desc: "Validate Claude plugin manifests (requires claude CLI)"
