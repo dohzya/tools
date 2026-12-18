@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+### Migration
+
+- The CLIs are now Rust binaries, installed by new Homebrew formulas: `worklog` (also links `wl`), `markdown-surgeon` (also links `md`), `recap` (same name) and `critique`, which is `dz-review` renamed. The `wl`, `md` and `dz-review` formulas are deprecated: `brew uninstall wl md dz-review`, then `brew install worklog markdown-surgeon critique`. No Intel Mac build; Windows binaries are on the GitHub releases. Release tags follow the new names (`worklog-vX.Y.Z`...).
+- **critique:** reads nothing named after dz-review. Rename the project state by hand: `.dz-review/` → `.critique/`, `.dz-review-ignore` → `.critique-ignore` (same formats, review ids are kept), and the variables `DZ_REVIEW_STATE_DIR` → `CRITIQUE_STATE_DIR`, `DZ_REVIEW_IGNORE_FILE` → `CRITIQUE_IGNORE_FILE`.
+- The Deno implementation and the `@dohzya/tools` JSR package are frozen: no new JSR or Deno binary releases.
+
 ### Added
 
 - **critique:** Entries of the reference map (`reference-map.json`) record when they were created (`createdAt`) and since when no item of their file uses them any more (`orphanedAt`, removed if the item comes back), in unix seconds. Existing entries get no creation date. A command run after items were removed (`agent apply`, `agent clean`) now writes the map to record this.
