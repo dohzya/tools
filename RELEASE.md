@@ -70,20 +70,25 @@ git push origin main
 # 2. Build every platform from that commit (<cargo target dir>/dist)
 task rust:dist
 
-# 3. Publish each tool: dry run, then for real
+# 3. Publish EVERY tool of the release first: update-tap dirties the tree
+#    and the formula commit moves HEAD away from dist/COMMIT, and
+#    rust:release refuses both. Dry run, then for real.
 task rust:release TOOL=worklog VERSION=0.22.0 -- --dry-run
 task rust:release TOOL=worklog VERSION=0.22.0
+task rust:release TOOL=recap VERSION=0.6.0
 
-# 4. Update the formula from the release, copy it to the tap, commit and
-#    push the tap (~/bin/share/homebrew-tools, or TAP_DIR=<dir>)
+# 4. Then update each formula from its release, copy it to the tap, commit
+#    and push the tap (~/bin/share/homebrew-tools, or TAP_DIR=<dir>)
 task update-tap TOOL=worklog VERSION=0.22.0
+task update-tap TOOL=recap VERSION=0.6.0
 
-# 5. Commit the updated formula in this repo
-git commit -am "chore(homebrew): worklog 0.22.0" && git push origin main
+# 5. One commit for the updated formulas in this repo
+git commit -am "chore(homebrew): worklog 0.22.0, recap 0.6.0"
+git push origin main
 
-# 6. Verify the installed binary
-brew update && brew upgrade worklog || brew install worklog
-worklog --version && wl --version
+# 6. Verify the installed binaries
+brew update && brew upgrade worklog recap
+worklog --version && wl --version && recap --version
 ```
 
 What the steps check:
