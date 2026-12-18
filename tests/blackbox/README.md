@@ -78,7 +78,7 @@ Fresh temp dir per case: `work/` (fixture copy, cwd) and `home/` (`HOME`). `TZ=U
 | `dz-review` | 460 parity + 225 new-spec | ids, reference map, drift, sessions, git state dir, CR/CRLF edits, `agent apply --remove`                     |
 | `wl`        | 488 parity + 36 new-spec  | every command; scopes use real `git init` / `git worktree`; `claude`/`codex` are stubbed                      |
 
-Details and known Deno defects pinned as `parity` (grep `note` in `case.json`): [COVERAGE.md](COVERAGE.md). The full `wl` suite takes ~15 min sequentially (one Deno boot per case): run groups in parallel with `--only 'wl/<group>/*'`.
+Details and known Deno defects pinned as `parity` (grep `note` in `case.json`): [COVERAGE.md](COVERAGE.md). The whole suite takes ~5 min against the Rust debug builds (sequential, one process per case); run groups in parallel with `--only '<tool>/<group>/*'`.
 
 ## Not covered yet (TODO)
 
