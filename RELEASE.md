@@ -1,428 +1,139 @@
 # Release Process
 
+The CLIs are Rust binaries built on the maintainer's machine and published with `gh release create`: no GitHub Actions step (CI minutes are scarce).
+
+| Tool             | Crate                         | Binary             | Homebrew formula   | Also installs | Tag                           |
+| ---------------- | ----------------------------- | ------------------ | ------------------ | ------------- | ----------------------------- |
+| worklog          | `crates/worklog-cli`          | `worklog`          | `worklog`          | `wl` (link)   | `worklog-vX.Y.Z`              |
+| markdown-surgeon | `crates/markdown-surgeon-cli` | `markdown-surgeon` | `markdown-surgeon` | `md` (link)   | `markdown-surgeon-vX.Y.Z`     |
+| recap            | `crates/recap-cli`            | `recap`            | `recap`            |               | `recap-vX.Y.Z`                |
+| critique         | `crates/critique-cli`         | `critique`         | `critique`         |               | `critique-vX.Y.Z` (+ `.vsix`) |
+
+Platforms: `darwin-arm64`, `linux-x86_64`, `linux-arm64`, `windows-x86_64` (no Intel Mac build). Linux binaries are linked against glibc 2.28.
+
+**Deno is frozen.** `packages/tools` (the `@dohzya/tools` JSR package, the `wl`/`md`/`recap`/`dz-review` Deno CLIs) gets no more releases: do not run `publish.yml`. The Deno release workflow (`release.yml`, `deno compile` on tag push) was removed; it is in the git history. The `wl`, `md` and `dz-review` formulas are deprecated in favour of `worklog`, `markdown-surgeon` and `critique`. Old tags (`wl-v*`, `md-v*`, `dz-review-v*`) are the Deno releases.
+
 ## Pre-flight Checklist
 
-Before starting ANY release:
+- [ ] On `main`, up to date with `origin`, `git status` clean
+- [ ] Release scope audited (below): every changed tool is released now or explicitly left in `Unreleased`
+- [ ] Each released tool has its new version in its `Cargo.toml`
+- [ ] `CHANGELOG.md` has a section naming each tag released
+- [ ] All checks green (step 0)
 
-- [ ] `git status` is clean (no uncommitted changes)
-- [ ] `task validate` passes (MANDATORY)
-- [ ] On `main` branch and up-to-date with origin
-- [ ] Know which tool(s) you're releasing and their NEW version numbers
-- [ ] Know the NEW `deno.json` version (JSR package - must always increment)
-- [ ] Audit every tool changed since its previous tag; release it now or leave it explicitly in `Unreleased`
+## Versions
 
-## Version Semantics (CRITICAL)
-
-**Understanding the two-version system:**
-
-### 1. JSR Package Version (`packages/tools/deno.json`)
-
-- Version of the `@dohzya/tools` package published to JSR
-- **Shared across ALL tools** (wl + md + recap combined in one package)
-- **MUST be bumped EVERY time ANY tool is released**
-- This is what GitHub Actions downloads when building binaries
-
-### 2. Individual Tool Versions (`cli.ts` constants)
-
-- `packages/tools/worklog/cli.ts` → `wl` version (what `wl --version` shows)
-- `packages/tools/markdown-surgeon/cli.ts` → `md` version (what `md --version` shows)
-- `packages/tools/recap/cli.ts` → `recap` version (what `recap --version` shows)
-- `packages/tools/dz-review/cli.ts` → `dz-review` version (what `dz-review --version` shows)
-- Can differ from each other and from the JSR package version
-- These are independent version numbers for each CLI tool
-
-### Release Scope Audit (CRITICAL)
-
-Before `task bump-prepare`, identify every tool changed since its previous tool tag:
+Each tool's version is the `version` of its CLI crate (`crates/<tool>-cli/Cargo.toml`); `--version` prints it. The library crates share the workspace version, which is not released. After a bump:
 
 ```bash
-git log --oneline wl-vX.Y.Z..HEAD -- packages/tools/worklog packages/tools/CHANGELOG.md
-git log --oneline md-vX.Y.Z..HEAD -- packages/tools/markdown-surgeon packages/tools/CHANGELOG.md
-git log --oneline recap-vX.Y.Z..HEAD -- packages/tools/recap packages/tools/CHANGELOG.md
-git log --oneline dz-review-vX.Y.Z..HEAD -- packages/tools/dz-review packages/tools/CHANGELOG.md
+cargo update -w                      # refresh Cargo.lock
+cargo build --locked --workspace
+git grep -n '<old version>'          # docs or tests pinning it
 ```
 
-The default proposed release scope is **all changed tools**. The agent must show the maintainer the detected scope before bumping versions, for example:
+## Release Scope Audit
 
-| Tool    | Evidence since previous tag | Proposed action |
-| ------- | --------------------------- | --------------- |
-| `wl`    | source/changelog changed    | release now     |
-| `recap` | source/changelog changed    | release now     |
-| `md`    | no changes                  | exclude         |
-
-The maintainer may remove a changed tool from the release scope. Only then is the tool deferred:
-
-- **Release it now:** bump its `cli.ts` version, include its tool tag, run `task bump-finalize` for that tool, update its Homebrew formula, and verify the installed binary.
-- **Defer it intentionally:** keep its notes under `## Unreleased`, exclude it from the released changelog section, and record the maintainer decision plus why it is acceptable for the shared JSR package to contain that source before the CLI binary is released.
-
-`@dohzya/tools` is one shared JSR package. Publishing it for `wl` or `dz-review` can also publish newer `recap` or `md` source to JSR, but that does not release those Homebrew binaries. If a changed tool is needed for the release scenario, release that tool too.
-
-### Example Scenario
-
-Releasing md bugfix while wl stays unchanged:
-
-```
-Before:
-  deno.json: 0.6.0
-  wl version: 0.6.0
-  md version: 0.5.0
-
-After:
-  deno.json: 0.6.1  ← MUST increment (JSR package)
-  wl version: 0.6.0  ← Unchanged
-  md version: 0.5.1  ← Bugfix release
-
-Tag to create: md-v0.5.1
-JSR package: @dohzya/tools@0.6.1
-```
-
-## Quick Reference
+For each tool, list what changed since its previous tag (for the first Rust release, the previous tag is the Deno one: `wl-v0.21.1`, `md-v0.10.1`, `recap-v0.5.0`, `dz-review-v0.4.2`):
 
 ```bash
-# 0. ALWAYS validate first (code + plugin manifests)
-task validate  # ✅ Must be green (validate:code + validate:plugin)
-
-# 0a. Audit release scope before bumping:
-#     - check each tool's previous tag against HEAD
-#     - release every changed tool now or keep it explicitly in Unreleased
-
-# 1. Prepare version bump (updates deno.json + tool cli.ts + skill imports only)
-#    The script prompts for confirmation. For non-interactive use (e.g. inside a subagent):
-echo y | task bump-prepare TOOL=wl TOOL_VERSION=0.6.1 JSR_VERSION=0.6.2
-#    Interactive (default):
-task bump-prepare TOOL=wl TOOL_VERSION=0.6.1 JSR_VERSION=0.6.2
-
-# 1b. Update CHANGELOG.md — add a new section at the top:
-#     ## [wl-v0.6.1] — YYYY-MM-DD
-#     List notable changes since the previous tag (git log wl-v0.6.0..HEAD --oneline)
-#     ⚠️  NEVER infer changelog content from commit message subjects alone
-#        Always read the actual diff to describe what was truly implemented
-
-# 1c. Validate after bump
-task validate  # ✅ Must pass
-
-# 2. Commit (don't push yet)
-git add -A && git commit -m "chore(wl): bump to v0.6.1"
-
-# 3. Push to main
-git push origin main
-
-# 4. Wait for CI to pass on main (MANDATORY GATE)
-gh run watch
-# ✅ Confirm all checks are GREEN before proceeding
-
-# 5. Publish to JSR via GitHub Actions (OIDC provenance)
-gh workflow run publish.yml
-gh run watch  # wait for publish to complete
-
-# 6. Tag and push tag ONLY after CI + JSR publish are green
-git tag wl-v0.6.1 && git push origin wl-v0.6.1
-
-# 7. Wait for release workflow to build binaries (~2-3 min)
-gh run watch
-# ✅ Confirm release workflow completed successfully
-
-# 8. Finalize release (updates homebrew checksums, docs, plugin metadata)
-task bump-finalize TOOL=wl VERSION=0.6.1
-
-# 9. Commit and push finalization
-git add -A && git commit -m "chore(wl): finalize v0.6.1 release"
-git push origin main
-
-# 10. Update homebrew tap (downloads binaries again, updates tap repo)
-task update-tap TOOL=wl VERSION=0.6.1
-
-# 11. Verify installation
-brew update && brew upgrade wl && wl --version
-
-# 12. (Optional) Bundle release for mise
-git tag v0.6.2 && git push origin v0.6.2
-# Then update dohzya/mise-tools with new tag
+git log --oneline worklog-vX.Y.Z..HEAD -- crates/worklog-cli crates/worklog-core
+git log --oneline markdown-surgeon-vX.Y.Z..HEAD -- crates/markdown-surgeon-cli crates/md-manipulator
+git log --oneline recap-vX.Y.Z..HEAD -- crates/recap-cli
+git log --oneline critique-vX.Y.Z..HEAD -- crates/critique-cli crates/critique-core packages/vscode
 ```
 
-## Order of Operations (CRITICAL)
+Shared crates (`dz-cli-support`, `dz-encodings`, `md-manipulator`) reach several tools. Show the maintainer the detected scope (tool, evidence, proposed action) before bumping; only the maintainer defers a changed tool.
 
-| Step | Validation                | Command                                                                    | Why                                                                                                              |
-| ---- | ------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| 0    | `task validate` ✅        | Must pass (runs validate:code + validate:plugin)                           | Ensure clean starting state + plugin manifests                                                                   |
-| 0a   | Scope audit               | Compare each tool's previous tag to `HEAD`; inspect `CHANGELOG.md`         | Decide which changed tools are released now vs intentionally deferred                                            |
-| 1    | N/A                       | `echo y \| task bump-prepare TOOL=wl TOOL_VERSION=X.Y.Z JSR_VERSION=X.Y.Z` | Updates deno.json, cli.ts, skill imports ONLY (script prompts for confirmation; `echo y \|` for non-interactive) |
-| 1b   | N/A                       | Update `CHANGELOG.md` — add `[wl-vX.Y.Z] — YYYY-MM-DD` section             | Document what changed — read actual diffs, not just commit subjects                                              |
-| 1c   | `task validate` ✅        | Must pass                                                                  | Verify bump didn't break anything                                                                                |
-| 2    | N/A                       | `git commit` (no push!)                                                    | Commit version changes locally                                                                                   |
-| 3    | N/A                       | `git push origin main`                                                     | Push commit (NOT tag yet!)                                                                                       |
-| 4    | **CI GREEN** ✅ (GATE)    | `gh run watch`                                                             | **MUST pass before publishing** - never publish or tag failed CI                                                 |
-| 5    | JSR publish green ✅      | `gh workflow run publish.yml` then `gh run watch`                          | Publish to JSR via GitHub Actions with OIDC provenance                                                           |
-| 6    | N/A                       | `git tag wl-vX.Y.Z && git push origin wl-vX.Y.Z`                           | Trigger release workflow (builds from JSR)                                                                       |
-| 7    | Release workflow green ✅ | `gh run watch`                                                             | GitHub Actions builds binaries from JSR                                                                          |
-| 8    | N/A                       | `task bump-finalize TOOL=wl VERSION=X.Y.Z`                                 | Updates homebrew checksums, docs, plugin metadata (post-release)                                                 |
-| 9    | N/A                       | `git commit && git push`                                                   | Push finalization changes                                                                                        |
-| 10   | N/A                       | `task update-tap TOOL=wl VERSION=X.Y.Z`                                    | Downloads GH release binaries, updates tap repo                                                                  |
-| 11   | Test installation         | `brew upgrade wl && wl --version`                                          | Verify users can install and get correct version                                                                 |
+## CHANGELOG
 
-**Key gates:**
+`packages/tools/CHANGELOG.md`, one section per release date, its heading naming every tag released that day:
 
-- ✅ Step 0: Clean validation before starting
-- ✅ Step 0a: Scope audit covers every changed tool
-- ✅ Step 1c: Validation after version bump
-- ✅ Step 4: **CI MUST BE GREEN** before publishing to JSR or tagging
-- ✅ Step 5: JSR publish must succeed before tagging
-- ✅ Step 7: Release workflow must succeed before updating homebrew
-
-**Key rules:**
-
-- Git push (step 3) MUST happen before JSR publish (step 5)
-- CI on main (step 4) MUST be green before JSR publish (step 5)
-- JSR publish (step 5) MUST succeed before git tag (step 6)
-- Checksums calculated from **downloaded GitHub release binaries**, never from local builds
-- `task update-tap` handles everything: download, checksum, formula update, tap push
-- Do not leave changed, user-facing CLI behavior in an unreleased tool by accident just because the shared JSR package is being published for another tool
-
-## Claude Code Integration
-
-When assisting with releases, Claude should:
-
-1. **NEVER use `wl add`** - always use `wl trace <task-id>` when working on a specific task
-2. **NEVER create tasks with TaskCreate** - use worklog for tracing
-3. Create a checklist showing each step from "Order of Operations"
-4. Mark steps as in_progress/completed as they execute
-5. JSR publish is done via `gh workflow run publish.yml` (CI with OIDC provenance), not locally
-6. **ALWAYS update CHANGELOG.md** (step 1b) before committing — add a new dated section with notable changes (`git log prev-tag..HEAD --oneline --no-merges`) — **read actual diffs to verify each change, never infer from commit subjects alone**
-7. **ALWAYS run `task validate`** before ANY commit
-8. **ALWAYS verify CI is green** before creating tags
-9. **ALWAYS challenge the release scope** when `CHANGELOG.md` still has `Unreleased` entries for another tool touched since its previous tag
-10. Never skip validation steps even if "it should work"
-
-## Version Files
-
-### Phase 1: Pre-Release (`task bump-prepare`)
-
-Updates ONLY files needed BEFORE the GitHub release:
-
-**For wl:**
-
-- `packages/tools/deno.json` (JSR package version - always increments)
-- `packages/tools/worklog/cli.ts` (VERSION constant - tool version)
-- `plugins/tools/skills/worklog/wl` (import path with JSR version)
-
-**For md:**
-
-- Same pattern with `markdown-surgeon` paths
-
-**For recap:**
-
-- `packages/tools/deno.json` (JSR package version - always increments)
-- `packages/tools/recap/cli.ts` (VERSION constant - tool version)
-- No skill import to update (recap has no plugin skill yet)
-
-**For dz-review:**
-
-- `packages/tools/deno.json` (JSR package version - always increments)
-- `packages/tools/dz-review/cli.ts` (CLI_VERSION constant - tool version)
-- No skill import to update (the workflow skill has no CLI wrapper yet)
-
-**Always (manual step 1b):**
-
-- `packages/tools/CHANGELOG.md` (add new `[wl-vX.Y.Z] — YYYY-MM-DD` section)
-
-### Phase 2: Post-Release (`task bump-finalize`)
-
-Updates files that depend on the GitHub release existing:
-
-**For released tools:**
-
-- `homebrew/Formula/{tool}.rb` (version, URLs, and checksums from GH release)
-- `CLI_SETUP.md` (version references in examples)
-- `MISE_SETUP.md` (version references in examples)
-- `plugins/tools/.claude-plugin/plugin.json` (Claude plugin version)
-- `plugins/tools/.codex-plugin/plugin.json` (Codex plugin version)
-- `.claude-plugin/marketplace.json` (Claude marketplace metadata/plugin versions)
-
-For `dz-review`, `bump-finalize` skips plugin metadata version updates because the CLI version is independent from the global `tools` plugin version and the review workflow skill has no versioned JSR wrapper.
-
-**Important:** The two-phase approach ensures:
-
-1. Skill imports reference the JSR version that will be published
-2. Homebrew checksums are calculated from actual GitHub release binaries
-3. Documentation references don't point to non-existent releases
-
-## Bundle Releases (mise)
-
-Bundle releases combine wl + md + recap + dz-review for the mise backend (`dohzya/mise-tools`).
-
-```bash
-# 1. Verify latest tool releases exist
-gh release list | head -5
-
-# 2. Create bundle tag (no tool prefix)
-git tag v0.6.0 && git push origin v0.6.0
-
-# 3. Update mise-tools repo if its hard-coded bundled tool list changed
-cd ~/bin/share/mise-tools-prep
-# Update bundled tools, commit, push, tag
+```markdown
+## [worklog-v0.22.0 / recap-v0.6.0] — 2026-12-18
 ```
 
-**Tag naming:**
+`task rust:release` uses the section whose heading names the tag as the GitHub release notes, and refuses to run without one. Write entries from the actual diffs (`git show <hash>`), never from commit subjects alone.
 
-- Bundle tags: `vX.Y.Z` (no tool prefix)
-- Tool tags: `wl-vX.Y.Z`, `md-vX.Y.Z`, `recap-vX.Y.Z`, or `dz-review-vX.Y.Z`
-
-## Build-Flag Release
-
-Use this when the release changes **compiled binary behavior** such as Deno compile permissions or other build flags.
-
-**Important:** the GitHub release workflow compiles binaries from the published JSR package, not from the checkout source directly. It uses direct versioned JSR URLs (`https://jsr.io/@dohzya/tools/<deno.json version>/...`) to avoid waiting for package index metadata propagation, but a build-flag release still needs a normal JSR bump and publish when the CLI `VERSION` changes. Otherwise the published binary may use new compile flags but still contain old TypeScript code and report the old tool version.
-
-Follow the normal release process above. Do **not** skip `bump-prepare`, `CHANGELOG.md`, or `gh workflow run publish.yml` just because the TypeScript logic is unchanged.
+## Steps
 
 ```bash
-# 0. Validate
+# 0. Checks (all green)
 task validate
+task rust:validate
+cargo build --locked --workspace && tests/blackbox/run.sh --ref rust
 
-# 1. Prepare a normal release bump
-echo y | task bump-prepare TOOL=wl TOOL_VERSION=X.Y.Z JSR_VERSION=A.B.C
-
-# 2. Update CHANGELOG.md
-
-# 3. Validate, commit, push
-task validate
-git add -A && git commit -m "chore(wl): bump to vX.Y.Z"
+# 1. Bump, CHANGELOG, commit, push
+#    edit crates/<tool>-cli/Cargo.toml, then cargo update -w
+git commit -am "chore(release): worklog 0.22.0, recap 0.6.0"
 git push origin main
 
-# 4. Wait for CI to pass
-gh run watch
+# 2. Build every platform from that commit (<cargo target dir>/dist)
+task rust:dist
 
-# 5. Publish JSR, then tag after publish is green
-gh workflow run publish.yml
-gh run watch
-git tag wl-vX.Y.Z && git push origin wl-vX.Y.Z
+# 3. Publish each tool: dry run, then for real
+task rust:release TOOL=worklog VERSION=0.22.0 -- --dry-run
+task rust:release TOOL=worklog VERSION=0.22.0
 
-# 6. Wait for release workflow to build binaries
-gh run watch
+# 4. Update the formula from the release, copy it to the tap, commit and
+#    push the tap (~/bin/share/homebrew-tools, or TAP_DIR=<dir>)
+task update-tap TOOL=worklog VERSION=0.22.0
 
-# 7. Finalize release (updates homebrew checksums, docs, plugin metadata)
-task bump-finalize TOOL=wl VERSION=X.Y.Z
-git add -A && git commit -m "chore(wl): finalize vX.Y.Z release"
-git push origin main
+# 5. Commit the updated formula in this repo
+git commit -am "chore(homebrew): worklog 0.22.0" && git push origin main
 
-# 8. Update homebrew tap
-task update-tap TOOL=wl VERSION=X.Y.Z
-
-# 9. Verify installation
-brew upgrade wl && wl --version
+# 6. Verify the installed binary
+brew update && brew upgrade worklog || brew install worklog
+worklog --version && wl --version
 ```
 
-**When this applies:**
+What the steps check:
 
-- Adding a new `--allow-run=<binary>` permission to the compiled binary
-- Changing other `deno compile` flags
-- Any infrastructure/build change with no TypeScript code change
+- **`task rust:dist`** cross-compiles the four CLIs with `cargo zigbuild` (zig and cargo-zigbuild pinned in `mise.toml`) and builds the VS Code extension. Output: `<platform>/<binary>`, the `.vsix`, `COMMIT` (the commit built) and `SHA256SUMS`.
+- **`task rust:release`** (`scripts/rust-release.sh`) refuses, listing every reason, when: not on `main`, the tree is dirty, `HEAD` is not `origin/main`, the tag exists (locally or on `origin`), the crate version differs from `VERSION`, no CHANGELOG section names the tag, `dist/COMMIT` is not `HEAD`, the dist files do not match their `SHA256SUMS`, a platform binary is missing, or the binary for this machine prints another `--version`. Then it tags `HEAD`, pushes the tag and creates the release with `<tool>-<platform>` (`.exe` on Windows), a per-tool `SHA256SUMS` and, for `critique`, the `.vsix`. `--dry-run` runs the checks and lists the assets without tagging.
+- **`task update-tap`** (`scripts/update-homebrew-tap.sh`) downloads the release binaries, checks them against the release `SHA256SUMS`, rewrites `version`, URLs and `sha256` in `homebrew/Formula/<tool>.rb` (each `sha256` line carries a `# <platform>` comment the script relies on), copies it to the tap with the deprecated Deno formula it replaces (`wl`, `md`, `dz-review`), commits and pushes the tap. `-- --no-tap` only updates this repo's formula.
+
+Checksums always come from the downloaded release assets, never from a local build.
+
+### Verifying on each platform
+
+- **macOS arm64, Linux x86_64/arm64:** `brew upgrade <tool>` (or `brew install`), then `<tool> --version`; `wl --version` and `md --version` for the links.
+- **Windows:** download `<tool>-windows-x86_64.exe` from the GitHub release, rename it `<tool>.exe` and put it in a directory of the `PATH`; check `<tool> --version`.
+- **VS Code extension:** download the `.vsix` from the `critique` release and run `code --install-extension <file>.vsix`.
+
+## First Rust Release (one-time)
+
+- Release `worklog`, `markdown-surgeon`, `recap` and `critique` as above. `task update-tap` copies `worklog.rb` + `wl.rb`, `markdown-surgeon.rb` + `md.rb`, `critique.rb` + `dz-review.rb` (and `recap.rb`) to the tap, so the deprecations land with their replacements.
+- Users migrate as described in [HOMEBREW_SETUP.md](HOMEBREW_SETUP.md#migrating-from-wl-md-and-dz-review) (uninstall the old formulas, rename `.dz-review/` state).
+- The mise bundle (`release-bundle.yml`, `dohzya/mise-tools`) still lists the Deno tools: not updated for the Rust ones yet.
+
+## Redoing a Release
+
+```bash
+gh release delete worklog-v0.22.0 --cleanup-tag -y   # removes the remote tag too
+git tag -d worklog-v0.22.0
+# fix, push, task rust:dist, task rust:release again
+```
 
 ## Common Pitfalls
 
-| Problem                                | Cause                                | Fix                                                      |
-| -------------------------------------- | ------------------------------------ | -------------------------------------------------------- |
-| Published JSR with wrong version       | Didn't validate before commit        | Always `task validate` before commit                     |
-| Binary shows wrong version             | JSR published from wrong commit      | Ensure CI is green, re-run `gh workflow run publish.yml` |
-| Tag triggered build failure            | CI wasn't green on main              | **Never tag until CI passes** - delete tag and retry     |
-| deno.json at wrong version             | Only bumped tool version             | deno.json MUST bump every release (it's the JSR pkg)     |
-| Tool feature missing from Homebrew     | Changed tool was not included in tag | Run the scope audit; bump, tag, finalize, and verify it  |
-| Homebrew checksum mismatch             | Checksums from local build           | Re-run `task update-tap` (downloads from GH release)     |
-| Homebrew/docs point to missing release | bump script ran too early            | These files updated AFTER release exists                 |
-| "Package not found" during build       | JSR publish missing or wrong version | Check JSR has correct version, republish if needed       |
-| Can't republish to JSR                 | Same version exists                  | Bump to new version number                               |
-| brew upgrade shows old version         | Tap not updated                      | Run `task update-tap`                                    |
-| Workflow fails "version mismatch"      | Tag version doesn't match any tool   | Tag must match a tool version (wl or md cli.ts)          |
+| Problem                                         | Cause                                    | Fix                                                     |
+| ----------------------------------------------- | ---------------------------------------- | ------------------------------------------------------- |
+| `dist was built from '…', not HEAD`             | `rust:dist` ran before the last commit   | `task rust:dist` again                                  |
+| `HEAD is not origin/main`                       | Release commit not pushed (or behind)    | `git push origin main` / `git pull`                     |
+| `--version gives 'X', not Y`                    | Crate not bumped, or stale dist          | Bump `Cargo.toml`, `cargo update -w`, `task rust:dist`  |
+| `no CHANGELOG section whose heading names …`    | Section missing or tag misspelled        | Add `## [<tool>-vX.Y.Z] — YYYY-MM-DD`                   |
+| Homebrew checksum mismatch                      | Release assets replaced after tap update | `task update-tap` again                                 |
+| `brew upgrade` shows the old version            | Tap not updated                          | `task update-tap`                                       |
+| Intel Mac: "The arm64 architecture is required" | No Intel Mac build                       | Expected; the deprecated Deno formulas stay installable |
 
-## Troubleshooting
+## Agent Rules
 
-### GitHub Actions failed?
-
-```bash
-# View failed logs
-gh run view --log-failed
-
-# Check what version was attempted
-gh run view | grep "JSR version"
-```
-
-### Need to redo a release?
-
-```bash
-# Delete release and tag
-gh release delete wl-v0.5.0 -y
-git tag -d wl-v0.5.0
-git push origin :refs/tags/wl-v0.5.0
-
-# Fix issue, ensure CI passes, then re-tag
-git tag wl-v0.5.0 && git push origin wl-v0.5.0
-```
-
-### Rollback completely?
-
-```bash
-git revert HEAD  # Revert version bump
-git push
-# Note: JSR versions cannot be deleted, must publish new version
-```
-
-### CI not passing after push?
-
-```bash
-# View CI status
-gh run list --branch main --limit 1
-
-# Don't create tags until this shows ✓
-gh run watch
-```
-
-### Validation failing?
-
-```bash
-# Run locally to see errors
-task validate
-
-# Common issues:
-# - Formatting (task fmt)
-# - Type errors (check imports after bump)
-# - Test failures (fix tests first)
-```
-
-## Local Testing (Optional)
-
-Test CI before pushing:
-
-```bash
-# Requires act (GitHub Actions local runner)
-mise exec -- act push --container-architecture linux/amd64
-```
-
-Test binary locally (after JSR publish via CI):
-
-```bash
-task build VERSION=0.5.0
-./dist/wl-darwin-arm64 --version  # Should show correct version
-```
-
-## Post-release Checklist
-
-After successful release:
-
-- [ ] `wl --version` (or `md --version`, `recap --version`, or `dz-review --version`) shows correct version
-- [ ] GitHub release exists with all platform binaries
-- [ ] Homebrew formula updated and installable
-- [ ] (Optional) mise backend updated if doing bundle release or changing the bundled tool list
-- [ ] (Optional) Claude plugin marketplace updated
+1. Trace the release in the worklog task (`wl trace <id>`), never `wl add`.
+2. Show the scope audit to the maintainer before bumping.
+3. Run every step 0 check before any release commit.
+4. Write CHANGELOG entries from the diffs.
+5. Never tag or create a release by hand: `task rust:release` does both after its checks.
 
 ## Lessons Learned (REX-04vcuw)
 
-Historical context - what went wrong and how this process was improved:
-
-1. **Validation was skipped** → Now mandatory at steps 0, 1b
-2. **Tags created before CI passed** → Now CI is a mandatory gate (step 5)
-3. **JSR published with wrong code** → Now published via CI from committed code on main (step 5)
-4. **Version confusion** → Now explicit "Version Semantics" section
-5. **Workflow read wrong version** → Now reads from deno.json, not tag
-6. **Bump script too eager** → Homebrew checksums only updated after release exists
-7. **Used `wl add` instead of `wl trace`** → Now explicit in Claude Code Integration
-8. **CHANGELOG written from commit names without reading the actual diffs** → Never infer changelog content from commit subjects; always read the actual diff (`git show <hash>`) to describe what was truly implemented
+From the Deno era, still valid: validation was skipped (now step 0), tags were created before checks passed (now `rust:release` checks first), CHANGELOG entries were written from commit subjects (read the diffs).
