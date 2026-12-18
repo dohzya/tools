@@ -469,7 +469,7 @@ This prompt is already running inside the delegated synthesis path. Do not call 
         "## Output quality\n\n\
 **Changes**: Write a compact but self-contained narrative of outcomes, important pivots, and final state. Include validation when it proves the outcome.\n\n\
 **Learnings**: Capture reusable learnings, not a work log. Preserve root causes, decisions and why, rejected alternatives, gotchas, workflow rules, and codebase facts.\n\n\
-Good learning: \"Deno tests for worklog must run from packages/tools because that directory owns deno.json dependency resolution.\"\n\
+Good learning: \"Worklog CLI tests must run with WORKLOG_TASK_ID unset because the agent context changes the CLI defaults.\"\n\
 Bad learning: \"Used TDD and tests passed.\"\n\n\
 Trace kind routing hints: learning is almost always a candidate for Learnings. Finding may belong in Changes or Learnings depending on reusability. State usually belongs in Changes, especially validation or final state. Info and hypothesis belong in Changes only when they materially changed the work, and may become Learnings after analysis. Action usually belongs in Changes only when impactful. Treat these as routing hints, not hard rules.\n\n\
 Cheap Learnings check: review the finding and learning traces as the highest-signal candidates for Learnings. This does not prove there are no other reusable lessons, but it catches most pre-identified candidates with little noise."

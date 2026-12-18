@@ -1,5 +1,6 @@
 //! Prompts and agent command lines must equal the ones of the TS tool
-//! (`prompts_golden.json` was produced by it from a fixed task).
+//! (`prompts_golden.json` was produced by it from a fixed task; since the
+//! Deno code was removed, its "Good learning" example no longer names Deno).
 
 use serde_json::Value as Json;
 use worklog_core::agent::*;
