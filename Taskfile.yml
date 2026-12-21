@@ -197,6 +197,13 @@ tasks:
     cmds:
       - bash scripts/rust-release.sh {{.TOOL}} {{.VERSION}} {{.CLI_ARGS}}
 
+  rust:release-bundle:
+    desc: "Tag and publish the mise bundle (dohzya/mise-tools) of the four CLIs from the rust:dist output (usage: task rust:release-bundle VERSION=0.11.0 [-- --dry-run])"
+    requires:
+      vars: [VERSION]
+    cmds:
+      - bash scripts/rust-release-bundle.sh {{.VERSION}} {{.CLI_ARGS}}
+
   bench:critique:
     desc: "Native critique benchmarks on synthetic documents, sizes as arguments (not run by CI; see bench/critique/README.md)"
     dir: bench/critique
