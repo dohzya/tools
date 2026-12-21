@@ -1,7 +1,7 @@
 //! The real host: `std::fs`, `git` on the PATH, the process environment.
 
 use crate::host::{EntryKind, GitOutput, Host, Instant, LocalTime};
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -59,6 +59,18 @@ impl Host for SystemHost {
         let mut bytes = Vec::new();
         let _ = io::stdin().read_to_end(&mut bytes);
         String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    fn read_line(&self) -> Option<String> {
+        let mut bytes = Vec::new();
+        match io::stdin().lock().read_until(b'\n', &mut bytes) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => {
+                let line = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
+                let line = line.strip_suffix(b"\r").unwrap_or(line);
+                Some(String::from_utf8_lossy(line).into_owned())
+            }
+        }
     }
 
     fn read_to_string(&self, path: &str) -> io::Result<String> {

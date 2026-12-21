@@ -191,7 +191,6 @@ Not reproduced as defects but kept as in TS (parity): `ref check` rejects any `~
 ## Not ported / backlog
 
 - `Date` strings other than ISO forms in `now --date` (V8 legacy parser).
-- Interactive `review` on a terminal (line editing); only the stdin-driven mode is implemented and tested.
 - Ignore-file discovery sorts names bytewise (TS used `localeCompare`).
 
 ## To validate

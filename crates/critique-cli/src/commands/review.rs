@@ -1,5 +1,5 @@
-//! `review`: interactive loop over items, driven by stdin lines when stdin
-//! is not a terminal (that is the only mode this port supports and tests).
+//! `review`: interactive loop over items, one stdin line per answer, read
+//! after its prompt is shown (a terminal or a pipe alike).
 
 use crate::args::{Options, Result};
 use crate::commands::list::{display_id, emit_paged, slash};
@@ -22,19 +22,13 @@ enum Answer {
     Quit,
 }
 
-/// Answers read from stdin; an exhausted input answers "" (skip).
-struct Prompt {
-    answers: Vec<String>,
-    next: usize,
-}
-
-impl Prompt {
-    fn question(&mut self, ctx: &mut Ctx<'_>, text: &str) -> String {
-        ctx.print(text);
-        let answer = self.answers.get(self.next).cloned().unwrap_or_default();
-        self.next += 1;
-        answer
-    }
+/// Shows `text` and reads the answer line; an exhausted input answers ""
+/// (skip).
+fn question(ctx: &mut Ctx<'_>, text: &str) -> String {
+    ctx.print(text);
+    // The prompt has no newline: without a flush it would stay buffered.
+    let _ = ctx.out.flush();
+    ctx.host.read_line().unwrap_or_default()
 }
 
 fn action_prompt(style: &Style, conversation: bool) -> String {
@@ -64,9 +58,9 @@ fn action_prompt(style: &Style, conversation: bool) -> String {
     }
 }
 
-fn ask(ctx: &mut Ctx<'_>, prompt: &mut Prompt, style: &Style, conversation: bool) -> Answer {
+fn ask(ctx: &mut Ctx<'_>, style: &Style, conversation: bool) -> Answer {
     loop {
-        let raw = prompt.question(ctx, &action_prompt(style, conversation));
+        let raw = question(ctx, &action_prompt(style, conversation));
         let answer = md_manipulator::mrfi::js_trim(&raw).to_lowercase();
         match (answer.as_str(), conversation) {
             ("" | "n" | "s", _) => return Answer::Skip,
@@ -103,7 +97,6 @@ fn process_file(
     options: &Options,
     added: Option<&files::AddedLines>,
     file: &str,
-    prompt: &mut Prompt,
     style: &Style,
 ) -> Result<bool> {
     let initial = ctx.read_file(file)?;
@@ -160,7 +153,7 @@ fn process_file(
         );
         ctx.print(&block);
         let conversation = item.ann.kind == Kind::Conversation;
-        let answer = ask(ctx, prompt, style, conversation);
+        let answer = ask(ctx, style, conversation);
         let action = match answer {
             Answer::Quit => {
                 if changed {
@@ -188,7 +181,7 @@ fn process_file(
             Answer::Apply => Action::Apply,
             Answer::Cancel => Action::Cancel,
             Answer::Reply => {
-                let body = prompt.question(ctx, "Reply: ");
+                let body = question(ctx, "Reply: ");
                 let body = md_manipulator::mrfi::js_trim(&body).to_string();
                 if body.is_empty() {
                     index += 1;
@@ -270,15 +263,8 @@ pub fn run(ctx: &mut Ctx<'_>, options: &Options) -> Result<()> {
     if options.list {
         return list_items(ctx, options, &file_list, added.as_ref(), &style);
     }
-    let answers = ctx
-        .host
-        .read_stdin()
-        .split('\n')
-        .map(|l| l.strip_suffix('\r').unwrap_or(l).to_string())
-        .collect();
-    let mut prompt = Prompt { answers, next: 0 };
     for file in &file_list {
-        if process_file(ctx, options, added.as_ref(), file, &mut prompt, &style)? {
+        if process_file(ctx, options, added.as_ref(), file, &style)? {
             break;
         }
     }

@@ -70,6 +70,8 @@ pub trait Host {
     fn stdin_is_terminal(&self) -> bool;
     /// Whole stdin.
     fn read_stdin(&self) -> String;
+    /// Next stdin line without its `\n` / `\r\n`; `None` at end of input.
+    fn read_line(&self) -> Option<String>;
     /// UTF-8 file content, invalid bytes replaced.
     fn read_to_string(&self, path: &str) -> io::Result<String>;
     /// Replaces a file.
