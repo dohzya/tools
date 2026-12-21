@@ -23,6 +23,7 @@ Choose your preferred method:
 | **Claude Code** | See [CLAUDE_SETUP.md](CLAUDE_SETUP.md)                                          | AI-assisted workflows |
 | **Codex**       | See [CODEX_SETUP.md](CODEX_SETUP.md)                                            | AI-assisted workflows |
 | **Homebrew**    | `brew tap dohzya/tools && brew install worklog markdown-surgeon recap critique` | macOS/Linux users     |
+| **mise**        | `mise-tools = "X.Y.Z"` in `mise.toml`, see [MISE_SETUP.md](MISE_SETUP.md)       | Pinning in a project  |
 
 See [CLI_SETUP.md](CLI_SETUP.md) for detailed CLI installation options (Windows: download from the [releases](https://github.com/dohzya/tools/releases)). Coming from the `wl`, `md` and `dz-review` formulas: see [Migrating](HOMEBREW_SETUP.md#migrating-from-wl-md-and-dz-review).
 
@@ -133,8 +134,9 @@ See [AGENTS.md](AGENTS.md) for AI agent guidelines when contributing.
 
 - [CLAUDE_SETUP.md](CLAUDE_SETUP.md) - Claude Code plugin installation
 - [CODEX_SETUP.md](CODEX_SETUP.md) - Codex plugin installation
-- [CLI_SETUP.md](CLI_SETUP.md) - CLI tools installation (Homebrew, manual)
+- [CLI_SETUP.md](CLI_SETUP.md) - CLI tools installation (Homebrew, mise, manual)
 - [HOMEBREW_SETUP.md](HOMEBREW_SETUP.md) - Detailed Homebrew usage
+- [MISE_SETUP.md](MISE_SETUP.md) - mise bundle installation
 - [RELEASE.md](RELEASE.md) - Release process for maintainers
 - [docs/functional/](docs/functional/) - Tool user docs; [docs/specs/](docs/specs/) - behaviour specs
 

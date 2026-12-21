@@ -11,6 +11,8 @@ The CLIs are Rust binaries built on the maintainer's machine and published with 
 
 Platforms: `darwin-arm64`, `linux-x86_64`, `linux-arm64`, `windows-x86_64` (no Intel Mac build). Linux binaries are linked against glibc 2.28.
 
+Each release round ends with a **mise bundle**: a `vX.Y.Z` release holding the binaries of the four tools, which the [`dohzya/mise-tools`](https://github.com/dohzya/mise-tools) plugin installs (see [MISE_SETUP.md](MISE_SETUP.md)). Bundle versions have their own sequence: the next one is one minor above the last `v*` tag (`v0.10.0` is the last Deno bundle).
+
 **The Deno implementation was removed.** `packages/tools` (the `@dohzya/tools` JSR package, last version 0.11.1, and the `wl`/`md`/`recap`/`dz-review` Deno CLIs) and its release workflows (`release.yml`, `publish.yml`, `release-bundle.yml`) are in the git history only. The `wl`, `md` and `dz-review` formulas are deprecated in favour of `worklog`, `markdown-surgeon` and `critique`. Old tags (`wl-v*`, `md-v*`, `dz-review-v*`) are the Deno releases.
 
 ## Pre-flight Checklist
@@ -78,6 +80,11 @@ task rust:release TOOL=worklog VERSION=0.22.0 -- --dry-run
 task rust:release TOOL=worklog VERSION=0.22.0
 task rust:release TOOL=recap VERSION=0.6.0
 
+#    Then the mise bundle, from the same dist, before update-tap for the
+#    same reason. Every tool version in dist must be released already.
+task rust:release-bundle VERSION=0.11.0 -- --dry-run
+task rust:release-bundle VERSION=0.11.0
+
 # 4. Then update each formula from its release, copy it to the tap, commit
 #    and push the tap (~/bin/share/homebrew-tools, or TAP_DIR=<dir>)
 task update-tap TOOL=worklog VERSION=0.22.0
@@ -96,6 +103,7 @@ What the steps check:
 
 - **`task rust:dist`** cross-compiles the four CLIs with `cargo zigbuild` (zig and cargo-zigbuild pinned in `mise.toml`) and builds the VS Code extension. Output: `<platform>/<binary>`, the `.vsix`, `COMMIT` (the commit built) and `SHA256SUMS`.
 - **`task rust:release`** (`scripts/rust-release.sh`) refuses, listing every reason, when: not on `main`, the tree is dirty, `HEAD` is not `origin/main`, the tag exists (locally or on `origin`), the crate version differs from `VERSION`, no CHANGELOG section names the tag, `dist/COMMIT` is not `HEAD`, the dist files do not match their `SHA256SUMS`, a platform binary is missing, or the binary for this machine prints another `--version`. Then it tags `HEAD`, pushes the tag and creates the release with `<tool>-<platform>` (`.exe` on Windows), a per-tool `SHA256SUMS` and, for `critique`, the `.vsix`. `--dry-run` runs the checks and lists the assets without tagging.
+- **`task rust:release-bundle`** (`scripts/rust-release-bundle.sh`) has the same refusals about the branch, the tree, `origin/main`, the `v<VERSION>` tag and the dist, and reads each tool's version from its binary for this machine: it refuses when a version has no `<tool>-v<version>` tag on `origin`, and warns when the workspace crates its binary is built from (shared ones included, from `cargo tree`) or `Cargo.lock` changed since that tag (dist is built from `HEAD`, so a tool not released this round may ship changes under its old version). Then it tags `HEAD` `v<VERSION>`, pushes the tag and creates the release `Bundle v<VERSION>` with `<tool>-<platform>` for the four tools, a `SHA256SUMS` and notes listing each tool's version with the install lines. `--dry-run` prints the assets and the notes without tagging.
 - **`task update-tap`** (`scripts/update-homebrew-tap.sh`) downloads the release binaries, checks them against the release `SHA256SUMS`, rewrites `version`, URLs and `sha256` in `homebrew/Formula/<tool>.rb` (each `sha256` line carries a `# <platform>` comment the script relies on), copies it to the tap with the deprecated Deno formula it replaces (`wl`, `md`, `dz-review`), commits and pushes the tap. `-- --no-tap` only updates this repo's formula.
 
 Checksums always come from the downloaded release assets, never from a local build.
@@ -103,6 +111,7 @@ Checksums always come from the downloaded release assets, never from a local bui
 ### Verifying on each platform
 
 - **macOS arm64, Linux x86_64/arm64:** `brew upgrade <tool>` (or `brew install`), then `<tool> --version`; `wl --version` and `md --version` for the links.
+- **mise:** in a scratch project, `mise use mise-tools@0.11.0`, then `wl --version`, `md --version`, `recap --version`, `critique --version`.
 - **Windows:** download `<tool>-windows-x86_64.exe` from the GitHub release, rename it `<tool>.exe` and put it in a directory of the `PATH`; check `<tool> --version`.
 - **VS Code extension:** download the `.vsix` from the `critique` release and run `code --install-extension <file>.vsix`.
 
@@ -110,13 +119,14 @@ Checksums always come from the downloaded release assets, never from a local bui
 
 - Release `worklog`, `markdown-surgeon`, `recap` and `critique` as above. `task update-tap` copies `worklog.rb` + `wl.rb`, `markdown-surgeon.rb` + `md.rb`, `critique.rb` + `dz-review.rb` (and `recap.rb`) to the tap, so the deprecations land with their replacements.
 - Users migrate as described in [HOMEBREW_SETUP.md](HOMEBREW_SETUP.md#migrating-from-wl-md-and-dz-review) (uninstall the old formulas, rename `.dz-review/` state).
-- The mise bundle (`dohzya/mise-tools`) only has the Deno builds: its workflow (`release-bundle.yml`) was removed with them.
+- Publish the first Rust bundle (`task rust:release-bundle VERSION=0.11.0`) once `dohzya/mise-tools` installs the new names (`worklog`, `markdown-surgeon`, `recap`, `critique` and the `wl`/`md` links) for bundles after 0.10.0. Its former workflow (`release-bundle.yml`) was removed with the Deno builds.
 
 ## Redoing a Release
 
 ```bash
 gh release delete worklog-v0.22.0 --cleanup-tag -y   # removes the remote tag too
 git tag -d worklog-v0.22.0
+# same for a bundle: gh release delete v0.11.0 --cleanup-tag -y && git tag -d v0.11.0
 # fix, push, task rust:dist, task rust:release again
 ```
 
@@ -128,6 +138,7 @@ git tag -d worklog-v0.22.0
 | `HEAD is not origin/main`                       | Release commit not pushed (or behind)    | `git push origin main` / `git pull`                     |
 | `--version gives 'X', not Y`                    | Crate not bumped, or stale dist          | Bump `Cargo.toml`, `cargo update -w`, `task rust:dist`  |
 | `no CHANGELOG section whose heading names …`    | Section missing or tag misspelled        | Add `## [<tool>-vX.Y.Z] — YYYY-MM-DD`                   |
+| Bundle: `<tool> X is not released`              | Bundle before that tool's release        | `task rust:release TOOL=<tool> VERSION=X` first         |
 | Homebrew checksum mismatch                      | Release assets replaced after tap update | `task update-tap` again                                 |
 | `brew upgrade` shows the old version            | Tap not updated                          | `task update-tap`                                       |
 | Intel Mac: "The arm64 architecture is required" | No Intel Mac build                       | Expected; the deprecated Deno formulas stay installable |
@@ -138,7 +149,7 @@ git tag -d worklog-v0.22.0
 2. Show the scope audit to the maintainer before bumping.
 3. Run every step 0 check before any release commit.
 4. Write CHANGELOG entries from the diffs.
-5. Never tag or create a release by hand: `task rust:release` does both after its checks.
+5. Never tag or create a release by hand: `task rust:release` and `task rust:release-bundle` do both after their checks.
 
 ## Lessons Learned (REX-04vcuw)
 

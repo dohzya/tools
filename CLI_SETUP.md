@@ -15,6 +15,17 @@ brew install worklog markdown-surgeon recap critique
 
 See [HOMEBREW_SETUP.md](HOMEBREW_SETUP.md) for detailed Homebrew usage.
 
+### Via mise (macOS/Linux)
+
+The `dohzya/mise-tools` plugin installs the four tools (and the `wl` and `md` links) at the versions of a bundle release, to pin them in a project's `mise.toml`:
+
+```toml
+[tools]
+mise-tools = "X.Y.Z"
+```
+
+See [MISE_SETUP.md](MISE_SETUP.md) for the plugin installation and the bundles.
+
 ### Manual Installation (Windows, or without Homebrew)
 
 Download the binary from [GitHub Releases](https://github.com/dohzya/tools/releases):
@@ -29,7 +40,7 @@ The `critique` release also carries the VS Code extension (`.vsix`): `code --ins
 
 ### Former builds
 
-The `wl`, `md` and `dz-review` formulas, the `dohzya/mise-tools` mise bundle and the `@dohzya/tools` JSR package install the former Deno builds. They get no new releases: switch to the Rust CLIs above.
+The `wl`, `md` and `dz-review` formulas, the `@dohzya/tools` JSR package and the mise bundles up to `0.10.0` install the former Deno builds. They get no new releases: switch to the Rust CLIs above.
 
 ## Available Tools
 
@@ -143,7 +154,7 @@ brew update
 brew upgrade worklog markdown-surgeon recap critique
 ```
 
-Manual installs: download the new release binary and replace the old one.
+mise: `mise upgrade mise-tools`, or change the bundle version in `mise.toml`. Manual installs: download the new release binary and replace the old one.
 
 ## Uninstalling
 
