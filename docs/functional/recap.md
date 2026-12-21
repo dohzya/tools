@@ -4,9 +4,9 @@
 
 ```bash
 recap                         # Run all resolved sections
-recap show git-status         # Run one section by resolved section id
-recap show git-status git-log # Run several sections in the requested order
-recap --json show git-status  # Emit selected sections as JSON
+recap show status             # Run one section by resolved section id
+recap show status git-log     # Run several sections in the requested order
+recap --json show status      # Emit selected sections as JSON
 ```
 
 ## Config resolution
