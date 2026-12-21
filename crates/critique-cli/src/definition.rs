@@ -89,6 +89,26 @@ fn json(cmd: Command) -> Command {
     cmd.arg(flag("json", "Print structured JSON."))
 }
 
+fn git(help: &'static str) -> [Arg; 2] {
+    [flag("git", help), flag("diff", "Alias for --git.")]
+}
+
+fn git_review() -> [Arg; 4] {
+    let [git, diff] = git("Review only items on lines added in git diff HEAD.");
+    [
+        git,
+        diff,
+        flag(
+            "diff-conversations",
+            "Review conversations from the Git diff.",
+        ),
+        flag(
+            "list-diff-conversations",
+            "List conversations from the Git diff.",
+        ),
+    ]
+}
+
 /// The whole command tree.
 pub fn command() -> Command {
     let items = |name: &'static str, about: &'static str| {
@@ -273,15 +293,13 @@ pub fn command() -> Command {
                     "list",
                     "List matching review items without editing files.",
                 ))
-                .arg(flag(
-                    "git",
-                    "Review only items on lines added in git diff HEAD.",
-                )),
+                .args(git_review()),
         )))))
         .subcommand(files(json(context(pager(selection(
             Command::new("list")
                 .visible_aliases(["l", "ls"])
-                .about("List matching review items without editing files"),
+                .about("List matching review items without editing files")
+                .args(git("Restrict list output to lines added in git diff HEAD.")),
         ))))))
         .subcommand(
             items(
@@ -310,10 +328,7 @@ pub fn command() -> Command {
                     "template",
                     "Format --recap status with %(status).",
                 ))
-                .arg(flag(
-                    "git",
-                    "Restrict status to lines added in git diff HEAD.",
-                )),
+                .args(git("Restrict status to lines added in git diff HEAD.")),
         ))));
     Command::new("critique")
         .version(env!("CARGO_PKG_VERSION"))
@@ -359,10 +374,7 @@ pub fn command() -> Command {
                     "list",
                     "List matching review items without editing files.",
                 ))
-                .arg(flag(
-                    "git",
-                    "Review only items on lines added in git diff HEAD.",
-                )),
+                .args(git_review()),
         )))))
         .subcommand(files(selection(
             Command::new("status")
@@ -388,10 +400,7 @@ pub fn command() -> Command {
                     "template",
                     "Format --recap status with %(status).",
                 ))
-                .arg(flag(
-                    "git",
-                    "Restrict status to lines added in git diff HEAD.",
-                )),
+                .args(git("Restrict status to lines added in git diff HEAD.")),
         )))
         .subcommand(files(json(
             Command::new("check")
@@ -401,7 +410,8 @@ pub fn command() -> Command {
         .subcommand(files(json(context(pager(selection(
             Command::new("list")
                 .visible_aliases(["l", "ls"])
-                .about("List matching review items without editing files"),
+                .about("List matching review items without editing files")
+                .args(git("Restrict list output to lines added in git diff HEAD.")),
         ))))))
         .subcommand(
             items(
