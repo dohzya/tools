@@ -8,7 +8,7 @@ class Recap < Formula
   # release).
   url "https://github.com/dohzya/tools/releases/download/recap-v0.6.0/recap-darwin-arm64"
   version "0.6.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000" # darwin-arm64
+  sha256 "e97ca0c9c224b50157e2880acd551b537856e4eefb21dd57f3a396601fbb5c58" # darwin-arm64
   license "MIT"
 
   on_macos do
@@ -18,11 +18,11 @@ class Recap < Formula
   on_linux do
     on_arm do
       url "https://github.com/dohzya/tools/releases/download/recap-v0.6.0/recap-linux-arm64"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000" # linux-arm64
+      sha256 "b8ba7b262aa16855ef61015f1c9663a5792b482c47721a8f4af48c17e8e2e23d" # linux-arm64
     end
     on_intel do
       url "https://github.com/dohzya/tools/releases/download/recap-v0.6.0/recap-linux-x86_64"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000" # linux-x86_64
+      sha256 "eac094eb0c4b998de758843d48db3c713ca180b08601fbe70be6ad94d87cbfe4" # linux-x86_64
     end
   end
 

@@ -8,7 +8,7 @@ class Critique < Formula
   # release).
   url "https://github.com/dohzya/tools/releases/download/critique-v0.5.0/critique-darwin-arm64"
   version "0.5.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000" # darwin-arm64
+  sha256 "4f8be9acf3d6df3f0676d48ab870f911a9e7ba8af6e2b8272dffd6a1ffd1604a" # darwin-arm64
   license "MIT"
 
   on_macos do
@@ -18,11 +18,11 @@ class Critique < Formula
   on_linux do
     on_arm do
       url "https://github.com/dohzya/tools/releases/download/critique-v0.5.0/critique-linux-arm64"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000" # linux-arm64
+      sha256 "42f12433c74a492a20ba55c69eb2c40df957aac4dac1cd07b87262d399d5b3ac" # linux-arm64
     end
     on_intel do
       url "https://github.com/dohzya/tools/releases/download/critique-v0.5.0/critique-linux-x86_64"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000" # linux-x86_64
+      sha256 "a70e60a33205e3c5ebb791aa9ee7b7543080b062304e40f88320755ef6034601" # linux-x86_64
     end
   end
 

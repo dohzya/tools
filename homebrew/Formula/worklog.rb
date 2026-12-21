@@ -8,7 +8,7 @@ class Worklog < Formula
   # release).
   url "https://github.com/dohzya/tools/releases/download/worklog-v0.22.0/worklog-darwin-arm64"
   version "0.22.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000" # darwin-arm64
+  sha256 "b9015e5e0d534b247d4684a5f0cb8361fce3065db39cc3fc22dfd0443d944981" # darwin-arm64
   license "MIT"
 
   on_macos do
@@ -18,11 +18,11 @@ class Worklog < Formula
   on_linux do
     on_arm do
       url "https://github.com/dohzya/tools/releases/download/worklog-v0.22.0/worklog-linux-arm64"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000" # linux-arm64
+      sha256 "c509cd0ac582d449711fc33c95cb8f47a7b062c862575fab5ebcc87385543c8e" # linux-arm64
     end
     on_intel do
       url "https://github.com/dohzya/tools/releases/download/worklog-v0.22.0/worklog-linux-x86_64"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000" # linux-x86_64
+      sha256 "2cc981a7fa0c6ebca38b48c97ba309ec9c84817af0db30015c908dc82de3de5b" # linux-x86_64
     end
   end
 

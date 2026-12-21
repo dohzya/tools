@@ -8,7 +8,7 @@ class MarkdownSurgeon < Formula
   # release).
   url "https://github.com/dohzya/tools/releases/download/markdown-surgeon-v0.11.0/markdown-surgeon-darwin-arm64"
   version "0.11.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000" # darwin-arm64
+  sha256 "5521bc2066810a491a2cff530869ccf4b3d0ba6c2b1e00b78e846846de2ac6d7" # darwin-arm64
   license "MIT"
 
   on_macos do
@@ -18,11 +18,11 @@ class MarkdownSurgeon < Formula
   on_linux do
     on_arm do
       url "https://github.com/dohzya/tools/releases/download/markdown-surgeon-v0.11.0/markdown-surgeon-linux-arm64"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000" # linux-arm64
+      sha256 "7b5e84103a023c2bd83e02d4db9523431c95b58028854ade3d0c4756e78dd7c6" # linux-arm64
     end
     on_intel do
       url "https://github.com/dohzya/tools/releases/download/markdown-surgeon-v0.11.0/markdown-surgeon-linux-x86_64"
-      sha256 "0000000000000000000000000000000000000000000000000000000000000000" # linux-x86_64
+      sha256 "a0a9c724fe30a52b7cf593cb380b9bcfc9a33dad99580d37712550cd2a73660a" # linux-x86_64
     end
   end
 
