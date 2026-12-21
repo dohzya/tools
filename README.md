@@ -45,9 +45,9 @@ Manipulate large Markdown files efficiently:
 
 ```bash
 # CLI
-md outline document.md
-md read document.md "Section Title"
-md write document.md "Section" "Content"
+md outline document.md                      # sections and their ids
+md read document.md "## Section Title"      # a heading selector or a section id
+md write document.md "## Section" "Content"
 ```
 
 **Use cases:**
@@ -56,7 +56,7 @@ md write document.md "Section" "Content"
 - Updating specific sections without full file rewrites
 - Using Markdown as a lightweight database
 
-**Commands:** `outline`, `read`, `write`, `append`, `empty`, `remove`, `search`, `concat`, `meta`, `create`
+**Commands:** `outline`, `read`, `write`, `append`, `empty`, `remove`, `search`, `ref`, `resolve`, `compare`, `rank`, `concat`, `meta`, `create`
 
 ### worklog
 
@@ -65,9 +65,11 @@ Track your work progress with structured logging:
 ```bash
 # CLI
 wl init
-wl add "Implemented feature X"
-wl checkpoint "v1.0 feature complete"
-wl logs
+wl create --started "Implement feature X"     # prints the task id
+wl trace <id> "Parser implemented"
+wl checkpoint <id> "Parser done" "Fixtures need a TempDir"
+wl show <id>
+wl done <id> "Feature X shipped" "No new learning"
 ```
 
 **Use cases:**
@@ -76,7 +78,7 @@ wl logs
 - Creating checkpoints at milestones
 - Generating summaries for reports or PRs
 
-**Commands:** `init`, `add`, `trace`, `logs`, `checkpoint`, `done`, `list`, `summary`
+**Commands:** `init`, `create`, `start`, `trace`, `traces`, `show`, `checkpoint`, `done`, `list`, `status`, `summary`, `todo`, `scopes`
 
 **Activates automatically** in supported agents when `.worklog/` exists or user says "track this".
 
