@@ -1,0 +1,1 @@
+{"tool":"wl","fixture":"wl-project","args":["claude","9n3ksy","--advisor","opus"],"env":{"PATH":"./bin:/usr/bin:/bin"},"behavior":"new-spec","spec_row":"worklog.md D5","note":"--advisor after the task id reaches claude as before it (same output as claude-advisor)."}

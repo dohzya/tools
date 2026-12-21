@@ -124,6 +124,7 @@ wl run --create "Run tests" npm test   # create task on-the-fly + run
 wl claude              # uses WORKLOG_TASK_ID if already set
 wl claude <id>         # explicit task
 wl claude <id> -c      # pass Claude args after taskId
+wl codex --model o3 <id>   # --model (and --advisor on claude) also before taskId
 wl codex <id>          # launch Codex with task context
 wl agent               # auto-detect agent (CLAUDECODE=1 → claude, AGENT=codex → codex)
 wl agent <id>          # auto-detect with explicit task

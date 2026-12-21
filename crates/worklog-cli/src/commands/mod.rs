@@ -1401,6 +1401,22 @@ fn run(ctx: &mut Ctx, a: RunArgs, explicit: bool) -> Res<()> {
     agent::exit_with(out.exit_code)
 }
 
+/// The first of `tokens` (options skipped) that resolves to a task, as the
+/// task id argument would.
+fn find_task_id(ctx: &mut Ctx, tokens: &[String], git: Option<&str>) -> Option<String> {
+    let cwd = ctx.cwd.clone();
+    tokens
+        .iter()
+        .filter(|t| !t.starts_with('-'))
+        .find(|t| {
+            let ok = resolve_across_scopes(ctx, t, git).is_ok();
+            // A match in another scope moves the context there.
+            ctx.cwd.clone_from(&cwd);
+            ok
+        })
+        .cloned()
+}
+
 /// `advisor` is only given by `claude`: elsewhere `--advisor` is one of the
 /// agent arguments.
 fn agent_cmd(
@@ -1431,13 +1447,48 @@ fn agent_cmd(
         if looks_like_option {
             task_arg = None;
             rest.insert(0, f.clone());
+            // wl cannot tell whether an option it does not declare takes the
+            // next token as its value: rather than drop a task id given after
+            // one, ask for the id first.
+            if f.starts_with('-')
+                && let Some(t) = find_task_id(ctx, &rest[1..], git)
+            {
+                let mut usage = vec![t.clone()];
+                let mut skipped = false;
+                for r in &rest {
+                    if !skipped && *r == t {
+                        skipped = true;
+                    } else {
+                        usage.push(r.clone());
+                    }
+                }
+                let cmd = match fixed {
+                    Some(AgentType::Claude) => "claude",
+                    Some(AgentType::Codex) => "codex",
+                    None => "agent",
+                };
+                return fail(
+                    Code::InvalidArgs,
+                    format!(
+                        "Task id must come before agent options: wl {cmd} {}",
+                        usage.join(" ")
+                    ),
+                );
+            }
         }
     }
-    if let Some(model) = advisor.filter(|m| !m.is_empty()) {
-        let mut v = vec!["--advisor".to_string(), model];
-        v.append(&mut rest);
-        rest = v;
+    // After the id, `--model x` is a raw agent argument: putting the declared
+    // options first, where it then sits, makes `wl codex --model x <id>` and
+    // `wl codex <id> --model x` launch the same.
+    let mut declared = Vec::new();
+    if let Some(model) = a.model.filter(|m| !m.is_empty()) {
+        declared.extend(["--model".to_string(), model]);
     }
+    if let Some(model) = advisor.filter(|m| !m.is_empty()) {
+        declared.extend(["--advisor".to_string(), model]);
+    }
+    declared.append(&mut rest);
+    rest = declared;
     let id = match task_arg {
         Some(t) => resolve_across_scopes(ctx, &t, git)?,
         None => resolve_or_pick(ctx, None, a.scope.as_deref(), &root)?,

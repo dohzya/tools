@@ -118,3 +118,20 @@ fn completions_cover_the_worklog_and_wl_names() {
         "{out:?}"
     );
 }
+
+#[test]
+fn agent_refuses_a_task_id_after_an_undeclared_option() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    wl(d, &["init"]);
+    let (_, id, _) = wl(d, &["create", "Task"]);
+    let id = id.trim().to_string();
+    let (code, out, err) = wl(d, &["codex", "--foo", "bar", &id]);
+    assert_eq!((code, out.as_str()), (1, ""));
+    assert_eq!(
+        err,
+        format!(
+            "error: invalid_args\nTask id must come before agent options: wl codex {id} --foo bar\n"
+        )
+    );
+}

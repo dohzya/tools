@@ -1,0 +1,1 @@
+{"tool":"wl","fixture":"wl-project","args":["claude","--model","x","9n3ksy"],"env":{"PATH":"./bin:/usr/bin:/bin"},"behavior":"new-spec","spec_row":"worklog.md D5","note":"wl declares --model (and -m): before or after the task id, the agent gets the same --model <model>."}

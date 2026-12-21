@@ -1,0 +1,1 @@
+{"tool":"wl","fixture":"wl-project","args":["codex","--foo","bar"],"env":{"PATH":"./bin:/usr/bin:/bin","WORKLOG_TASK_ID":"cq3984"},"behavior":"new-spec","spec_row":"worklog.md D5","note":"An undeclared option followed by arguments that are not task ids: all are passed to the agent, the task comes from WORKLOG_TASK_ID."}

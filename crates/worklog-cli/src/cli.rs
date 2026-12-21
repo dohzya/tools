@@ -230,7 +230,11 @@ pub struct AgentArgs {
     /// Target specific scope
     #[arg(long, value_name = "scope")]
     pub scope: Option<String>,
-    /// [taskId] [agent args...]
+    /// Model to pass to the agent (as --model)
+    #[arg(short, long, value_name = "model")]
+    pub model: Option<String>,
+    /// [taskId] [agent args...]: the task id must come before the options
+    /// wl does not declare
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     pub args: Vec<String>,
 }

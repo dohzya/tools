@@ -1,0 +1,1 @@
+{"tool":"wl","fixture":"wl-project","args":["codex","-m","x","9n3ksy"],"env":{"PATH":"./bin:/usr/bin:/bin"},"behavior":"new-spec","spec_row":"worklog.md D5","note":"-m is the short form of the wl --model option: the agent gets --model <model>."}

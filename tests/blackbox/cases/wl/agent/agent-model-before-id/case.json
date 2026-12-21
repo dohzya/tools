@@ -1,0 +1,1 @@
+{"tool":"wl","fixture":"wl-project","args":["agent","--model","x","9n3ksy"],"env":{"PATH":"./bin:/usr/bin:/bin","CLAUDECODE":"1"},"behavior":"new-spec","spec_row":"worklog.md D5","note":"wl agent declares --model too and passes it to the detected agent."}
