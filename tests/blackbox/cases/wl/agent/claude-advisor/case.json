@@ -1,0 +1,8 @@
+{
+  "tool": "wl",
+  "fixture": "wl-project",
+  "args": ["claude", "--advisor", "opus", "9n3ksy"],
+  "env": { "PATH": "./bin:/usr/bin:/bin" },
+  "behavior": "parity",
+  "note": "Written by hand from the Deno behaviour (fdc0d79: --advisor <model> is forwarded after the context)."
+}

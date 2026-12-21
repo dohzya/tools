@@ -1,0 +1,6 @@
+stub-claude argc=4
+ARG: --append-system-prompt
+ARG: # Current Worktask Context
+ARG: --advisor
+ARG: m
+TASK=cq3984ojmyg5s21oujzleuats

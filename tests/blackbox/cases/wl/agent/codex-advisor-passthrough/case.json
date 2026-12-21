@@ -1,0 +1,9 @@
+{
+  "tool": "wl",
+  "fixture": "wl-project",
+  "args": ["codex", "--advisor", "m"],
+  "env": { "PATH": "./bin:/usr/bin:/bin", "WORKLOG_TASK_ID": "cq3984" },
+  "behavior": "new-spec",
+  "spec_row": "worklog.md D5",
+  "note": "--advisor is a wl claude option only: elsewhere it is passed to the agent like any other option (the Deno build refused options it did not declare)."
+}

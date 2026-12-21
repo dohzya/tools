@@ -81,7 +81,9 @@ fn json_flag(c: &Command) -> bool {
         Command::Ready(a) => a.json,
         Command::Start(a) => a.json,
         Command::Run(a) => a.json,
-        Command::Claude(a) | Command::Codex(a) | Command::Agent(a) => a.json,
+        Command::Claude(ClaudeArgs { agent: a, .. }) | Command::Codex(a) | Command::Agent(a) => {
+            a.json
+        }
         Command::Update(a) => a.json,
         Command::Trace(a) => a.json,
         Command::Traces(a) => match &a.command {
@@ -210,9 +212,9 @@ fn run_command(
         }
         Command::Start(a) => start(ctx, a, explicit, &pal),
         Command::Run(a) => run(ctx, a, explicit),
-        Command::Claude(a) => agent_cmd(ctx, a, explicit, Some(AgentType::Claude)),
-        Command::Codex(a) => agent_cmd(ctx, a, explicit, Some(AgentType::Codex)),
-        Command::Agent(a) => agent_cmd(ctx, a, explicit, None),
+        Command::Claude(c) => agent_cmd(ctx, c.agent, c.advisor, explicit, Some(AgentType::Claude)),
+        Command::Codex(a) => agent_cmd(ctx, a, None, explicit, Some(AgentType::Codex)),
+        Command::Agent(a) => agent_cmd(ctx, a, None, explicit, None),
         Command::AgentInstructions(_) | Command::Completions { .. } => Ok(()),
         Command::Update(a) => update(ctx, a, explicit, &pal),
         Command::Trace(a) => trace_cmd(ctx, a, explicit),
@@ -1399,7 +1401,15 @@ fn run(ctx: &mut Ctx, a: RunArgs, explicit: bool) -> Res<()> {
     agent::exit_with(out.exit_code)
 }
 
-fn agent_cmd(ctx: &mut Ctx, a: AgentArgs, explicit: bool, fixed: Option<AgentType>) -> Res<()> {
+/// `advisor` is only given by `claude`: elsewhere `--advisor` is one of the
+/// agent arguments.
+fn agent_cmd(
+    ctx: &mut Ctx,
+    a: AgentArgs,
+    advisor: Option<String>,
+    explicit: bool,
+    fixed: Option<AgentType>,
+) -> Res<()> {
     let (_, root) = scope_context(ctx, a.scope.as_deref(), explicit)?;
     let git = root_for_ids(a.scope.as_deref(), &root);
     let mut args = a.args.clone();
@@ -1423,10 +1433,8 @@ fn agent_cmd(ctx: &mut Ctx, a: AgentArgs, explicit: bool, fixed: Option<AgentTyp
             rest.insert(0, f.clone());
         }
     }
-    if fixed == Some(AgentType::Claude)
-        && let Some(model) = a.advisor.as_ref().filter(|m| !m.is_empty())
-    {
-        let mut v = vec!["--advisor".to_string(), model.clone()];
+    if let Some(model) = advisor.filter(|m| !m.is_empty()) {
+        let mut v = vec!["--advisor".to_string(), model];
         v.append(&mut rest);
         rest = v;
     }

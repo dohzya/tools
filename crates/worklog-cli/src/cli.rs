@@ -43,7 +43,7 @@ pub enum Command {
     /// Execute a command with WORKLOG_TASK_ID set in environment
     Run(RunArgs),
     /// Launch Claude with task context injected via system prompt
-    Claude(AgentArgs),
+    Claude(ClaudeArgs),
     /// Launch Codex with task context injected via developer instructions
     Codex(AgentArgs),
     /// Auto-detect AI agent and launch with task context
@@ -230,12 +230,19 @@ pub struct AgentArgs {
     /// Target specific scope
     #[arg(long, value_name = "scope")]
     pub scope: Option<String>,
-    /// Advisor model to pass to Claude
-    #[arg(long, value_name = "model")]
-    pub advisor: Option<String>,
     /// [taskId] [agent args...]
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     pub args: Vec<String>,
+}
+
+/// `claude`: [`AgentArgs`] and the options only the claude CLI knows.
+#[derive(Debug, Args)]
+pub struct ClaudeArgs {
+    /// Advisor model to pass to Claude
+    #[arg(long, value_name = "model")]
+    pub advisor: Option<String>,
+    #[command(flatten)]
+    pub agent: AgentArgs,
 }
 
 /// `agent-instructions`

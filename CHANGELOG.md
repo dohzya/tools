@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **worklog:** The interactive task picker (no task id given, on a terminal) filters the tasks as you type.
 - **worklog:** `wl run` exits with the status of the command it ran (it always exited 0), after printing `Ran task <id> (exit code: N)` as before. `wl run --create <name> <cmd>` creates the task and runs the command (it always failed with `Create task function not available`).
 - **worklog:** `wl claude <id> -- <args>` (and `codex`, `agent`) passes the arguments after `--` to the agent; they were dropped.
+- **worklog:** `wl claude`, `wl codex` and `wl agent` pass the options they do not declare to the agent, also before the task id (`wl codex --model x`); the Deno build refused them. `--advisor <model>` stays a `wl claude` option.
 - **worklog:** `wl list <pattern>` lists the tasks tagged with the pattern together with those of the scope it names (by path or id) and of the scopes whose entry carries the tag; when any task had the tag, the scope was ignored.
 - **worklog:** `wl todo set <task> <todo> text=...` renames the todo (it stored a `[text:: ...]` field), and an unknown `status=` value is `invalid_args` (it printed `todo updated` and changed nothing).
 - **worklog:** `wl import` and `wl scopes assign` copy the whole index entry of a task, so its tags, links and parent are kept (imported subtasks were listed as top-level tasks).
