@@ -6,9 +6,84 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+## [worklog-v0.22.0] — 2026-12-21
+
 ### Migration
 
-- The CLIs are now Rust binaries, installed by new Homebrew formulas: `worklog` (also links `wl`), `markdown-surgeon` (also links `md`), `recap` (same name) and `critique`, which is `dz-review` renamed. The `wl`, `md` and `dz-review` formulas are deprecated: `brew uninstall wl md dz-review`, then `brew install worklog markdown-surgeon critique`. No Intel Mac build; Windows binaries are on the GitHub releases. Release tags follow the new names (`worklog-vX.Y.Z`...).
+- **worklog:** `wl` is ported to Rust. It is installed by the new Homebrew formula `worklog`, whose `worklog` binary comes with a `wl` link; the `wl` formula (the Deno build) is deprecated: `brew uninstall wl`, then `brew install worklog`. Builds for macOS arm64 and Linux x86_64/arm64 (no Intel Mac build); the Windows binary is on the GitHub release. Release tags are now `worklog-vX.Y.Z`. Existing `.worklog/` directories are read and written as before.
+- The Deno implementation and the JSR package `@dohzya/tools` (last version 0.11.1) are no longer maintained and were removed from the repository: no new JSR or Deno binary releases.
+
+### Changed
+
+- **worklog:** A native binary: commands start much faster than the Deno build.
+- **worklog:** `--version` prints `worklog X.Y.Z` (it printed `wl X.Y.Z`). Help and shell completions come from another CLI library, so their text differs (regenerate installed completions); `completions` also supports `elvish` and `powershell`.
+- **worklog:** Concurrent commands no longer lose updates: each command holds an exclusive lock on the worklogs it writes (`<worklog>/.lock`, released by the system if the process dies), waiting up to 10 s, then failing with `io_error`. The Deno build only locked `todo set`.
+- **worklog:** The interactive task picker (no task id given, on a terminal) filters the tasks as you type.
+- **worklog:** `wl run` exits with the status of the command it ran (it always exited 0), after printing `Ran task <id> (exit code: N)` as before. `wl run --create <name> <cmd>` creates the task and runs the command (it always failed with `Create task function not available`).
+- **worklog:** `wl claude <id> -- <args>` (and `codex`, `agent`) passes the arguments after `--` to the agent; they were dropped.
+- **worklog:** `wl list <pattern>` lists the tasks tagged with the pattern together with those of the scope it names (by path or id) and of the scopes whose entry carries the tag; when any task had the tag, the scope was ignored.
+- **worklog:** `wl todo set <task> <todo> text=...` renames the todo (it stored a `[text:: ...]` field), and an unknown `status=` value is `invalid_args` (it printed `todo updated` and changed nothing).
+- **worklog:** `wl import` and `wl scopes assign` copy the whole index entry of a task, so its tags, links and parent are kept (imported subtasks were listed as top-level tasks).
+- **worklog:** Scopes are scanned in name order, so `scopes list` and the scoped listings are in the same order on every machine (it was the file system's order).
+- **worklog:** `wl meta <id>`, which lists the metadata of a task, no longer rewrites its file (it added `metadata: {}`).
+- **plugins:** The `wl` and `md` wrappers of the skills run the installed `worklog` and `markdown-surgeon` binaries instead of the JSR package through Deno; the review workflow skill names `critique`.
+- **worklog:** The example of a good learning in the `checkpoint --agent` and `done --agent` synthesis prompt no longer mentions Deno.
+
+### Fixed
+
+- **worklog:** A scope created by `scopes add`, `scopes sync-worktrees` or `scopes export` got an index without `version`, and the next command "migrated" it, replacing every task name with its description and clearing `started_at`. New scope indexes carry their version, and the migration only touches real v1 entries (those without a name).
+- **worklog:** `wl traces update` rewrites only the heading of the trace; it rewrote the whole task file, losing `cancelled_at`, unknown frontmatter keys and the blank lines between entries.
+- **worklog:** `--purge-ttl 0` is `invalid_args`, a `--worklog-dir` whose parent does not exist is created by `init` and `not_initialized` for the other commands, and `-C` to a missing directory is `io_error`: all three crashed with a stack trace.
+
+## [markdown-surgeon-v0.11.0] — 2026-12-21
+
+### Migration
+
+- **markdown-surgeon:** `md` is ported to Rust. It is installed by the new Homebrew formula `markdown-surgeon`, whose `markdown-surgeon` binary comes with an `md` link (`--version` still prints `md X.Y.Z`); the `md` formula (the Deno build) is deprecated: `brew uninstall md`, then `brew install markdown-surgeon`. Builds for macOS arm64 and Linux x86_64/arm64 (no Intel Mac build); the Windows binary is on the GitHub release. Release tags are now `markdown-surgeon-vX.Y.Z`.
+- The Deno implementation and the JSR package `@dohzya/tools` (last version 0.11.1) are no longer maintained and were removed from the repository: no new JSR or Deno binary releases.
+
+### Added
+
+- **markdown-surgeon:** `md compare <A> <B>` compares two MRFI references and `md rank <TARGET> <CANDIDATE>...` (`--stdin` for more candidates, one per line) orders candidates by proximity to a target, both without reading a document and with `--json`. The verdicts go `same`, `likely`, `possible`, `incomparable`, `unrelated`; an invalid reference is the verdict `invalid`, not a failure. `md agent-instructions` describes them.
+
+### Changed
+
+- **markdown-surgeon:** A native binary: commands start much faster than the Deno build. Help and shell completions come from another CLI library, so their text differs (regenerate installed completions); `completions` also supports `elvish` and `powershell`.
+- **markdown-surgeon:** Breaking: headings and sections follow CommonMark instead of a line regex. CRLF and CR files have headings (they had none); setext headings (`Title` then `===` or `---`) count, so a text line right above `---` is an H2, not followed by a rule; `#` headings may be indented by 1 to 3 spaces, and a lone `#` is a heading with an empty title; `#` followed by a no-break space, lines indented by 4 spaces or more and headings inside HTML blocks, comments or `<pre>` are not headings; a code fence closes only with the same character, at least as long and without info string, and an inline ``` opens none. Section ids are computed as before, but a heading that appears or disappears shifts the ids of the later headings with the same level and title.
+- **markdown-surgeon:** Frontmatter is a `---` block on line 1, closed by `---` or `...` (a `...`-closed block was plain Markdown); a `---` block elsewhere is plain Markdown.
+- **markdown-surgeon:** Breaking: `md meta` edits the frontmatter in place: comments, quoting, anchors, key order and the rest of the block are kept (it re-serialized the whole block). It refuses to write, with `parse_error`, a frontmatter it cannot parse, one that is not a mapping or that has duplicate keys (they were read as `{}`, then overwritten), an edit that would not read back as intended, and an edit inside an anchored mapping aliased elsewhere. A missing parent of a key path is always created as a mapping (`a.0` gives `{a: {"0": v}}`), and an index past the end of a sequence is an error. Deleting the last key removes the block and one blank line after it.
+- **markdown-surgeon:** `md write` with the current body is a no-op, blank lines around the body ignored (it forced a blank line after the heading, and `write ""` emptied a one-blank-line body).
+- **markdown-surgeon:** `md write` and `md append` read one trailing line ending of their content as the end of its last line, not as an empty line; `append` leaves exactly one blank line before the new text (none in an empty file, which got a leading blank line), ends text appended at the end of the file with a line ending, adds a blank line before a setext heading that follows, counts the inserted lines in its report, separator included, and always reports the id of a created section (it could print `-`).
+- **markdown-surgeon:** Edits keep the dominant line ending of a CRLF or CR file and convert the inserted text to it; `md read` prints such a section with LF line endings.
+- **markdown-surgeon:** `md ref` and `md resolve` read CRLF and CR files like LF ones (headings found, offsets and hashes on the normalized text), so converting the line endings of a file alone no longer changes the evidence of its references.
+
+## [recap-v0.6.0] — 2026-12-21
+
+### Migration
+
+- **recap:** `recap` is ported to Rust. The Homebrew formula keeps its name (`brew upgrade recap`) and now installs the Rust build. Builds for macOS arm64 and Linux x86_64/arm64 (no Intel Mac build); the Windows binary is on the GitHub release.
+- The Deno implementation and the JSR package `@dohzya/tools` (last version 0.11.1) are no longer maintained and were removed from the repository: no new JSR or Deno binary releases.
+
+### Changed
+
+- **recap:** A native binary: it starts much faster than the Deno build. Help and shell completions come from another CLI library, so their text differs (regenerate installed completions); `completions` also supports `elvish` and `powershell`.
+- **recap:** `dotenv:` files are loaded, as documented (they were parsed but never used): in order, the first file wins for a variable and the system environment wins over the files; `${VAR}` in `value:` looks in the section `env:`, then the system environment, then the files, and the file variables are exported to every command. Relative paths are resolved against the run directory (`-C`); a missing file is ignored.
+- **recap:** A relative section `cwd:` is resolved against the run directory (`-C`, like `git -C`) instead of the process working directory.
+- **recap:** `ref:` can reference the sections of every ancestor level, the built-in defaults included, nearest level first (only the direct parent level before); `ref: "*"` still expands the direct parent list only.
+- **recap:** A `sections:` list replaces the parent's sections only when it defines at least one entry that is not an alias; an alias-only or empty list left no section at all. Its aliases are registered in any case.
+- **recap:** Shell sections run through `sh -c` (the Deno build used its own cross-platform shell), with stdin closed.
+- **recap:** `max_lines` must be an integer (a decimal number was accepted).
+
+### Fixed
+
+- **recap:** A section `cwd:` naming a missing directory is a section error (`[id] error: Failed to launch command because the cwd does not exist (...)`); the whole command crashed.
+- **recap:** Config errors of `config show` and `config files` print `recap error: <message>` and exit 1, instead of a stack trace.
+
+## [critique-v0.5.0] — 2026-12-21
+
+### Migration
+
+- **critique:** `dz-review` is ported to Rust and renamed `critique`. It is installed by the new Homebrew formula `critique`; the `dz-review` formula (the Deno build) is deprecated: `brew uninstall dz-review`, then `brew install critique`. Builds for macOS arm64 and Linux x86_64/arm64 (no Intel Mac build); the Windows binary is on the GitHub release. Release tags are now `critique-vX.Y.Z`. The VS Code extension is attached to the release as a `.vsix` (`code --install-extension <file>.vsix`).
 - **critique:** reads nothing named after dz-review. Rename the project state by hand: `.dz-review/` → `.critique/`, `.dz-review-ignore` → `.critique-ignore` (same formats, review ids are kept), and the variables `DZ_REVIEW_STATE_DIR` → `CRITIQUE_STATE_DIR`, `DZ_REVIEW_IGNORE_FILE` → `CRITIQUE_IGNORE_FILE`.
 - The Deno implementation and the JSR package `@dohzya/tools` (last version 0.11.1) are no longer maintained and were removed from the repository: no new JSR or Deno binary releases.
 
@@ -30,8 +105,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
-- **plugins:** The `wl` and `md` wrappers of the skills run the installed `worklog` and `markdown-surgeon` binaries instead of the JSR package through Deno; the review workflow skill names `critique`.
-- **worklog:** The example of a good learning in the `checkpoint --agent` and `done --agent` synthesis prompt no longer mentions Deno.
+- **critique:** A native binary: commands start much faster than the Deno build. Help and shell completions come from another CLI library, so their text differs (regenerate installed completions); `completions` also supports `elvish` and `powershell`.
+- **critique:** `now --date` accepts ISO 8601 dates only (`2026-12-21`, `2026-12-21 10:00`, `2026-12-21T10:00:00+01:00`...); the Deno build also took the other forms JavaScript's `Date` parses, such as `Dec 21 2026`.
+- **critique:** `critique review` reads all its answers from stdin before showing the first item: it works driven by a script or a pipe, but on a terminal it is not interactive yet (the Deno build prompted line by line).
 - **vscode:** Hover and go-to-definition on a `ref:` target resolve its file through the same core as `critique ref list`: a bare path (`x.md:3`) is relative to the Git root of the workspace, as for the CLI run there (it was relative to the document's folder; `./` and `../` still are, and outside Git so are bare paths), and an untitled document resolves against the workspace folder (it gave a path relative to nothing). The Git root is the workspace's, also for a document outside it (another root of a multi-root workspace, a file of another repository): there a bare path resolves against the workspace's Git root too, as for `critique` run from the workspace (it was the document's folder). `.\x.md` and `..\x.md` stay relative to the document's folder, as `./x.md` and `../x.md`. A path starting with `\` (`\x.md`, `\\server\share\x.md`) is absolute and kept as written, as in the CLI on Windows (it was relative to the document's folder). The hover excerpt is cut and limited by the core too: a target with lone-CR line endings now shows one line per line (it showed one long line).
 - **critique:** A `ref:` target path starting with `.\` or `..\` is relative to the document's folder, as `./` and `../` (in a Git repo it was relative to the Git root).
 - **critique:** A `ref:` target path starting with a drive letter and a separator (`C:/x.md`, `C:\x.md`) is absolute on every platform, as the VS Code extension reads it; on Unix it was joined to the document's folder (`ref list --json` showed `<dir>/C:/x.md` as `targetFile`).
