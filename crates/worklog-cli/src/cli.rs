@@ -231,7 +231,7 @@ pub struct AgentArgs {
     #[arg(long, value_name = "scope")]
     pub scope: Option<String>,
     /// Model to pass to the agent (as --model)
-    #[arg(short, long, value_name = "model")]
+    #[arg(long, value_name = "model")]
     pub model: Option<String>,
     /// [taskId] [agent args...]: the task id must come before the options
     /// wl does not declare

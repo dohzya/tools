@@ -1,5 +1,5 @@
 stub-codex argc=4
-ARG: --model
+ARG: -m
 ARG: x
 ARG: -c
 ARG: developer_instructions="# Current Worktask Context\n\nYou are working on the fol

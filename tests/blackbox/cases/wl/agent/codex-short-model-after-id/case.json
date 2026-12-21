@@ -1,0 +1,1 @@
+{"tool":"wl","fixture":"wl-project","args":["codex","9n3ksy","-m","x"],"env":{"PATH":"./bin:/usr/bin:/bin"},"behavior":"new-spec","spec_row":"worklog.md D5","note":"-m is not a wl option: after the task id it is passed to the agent as given."}

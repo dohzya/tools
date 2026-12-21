@@ -39,7 +39,7 @@ wl codex  [taskId] [args...]    # Always use Codex
 wl agent  [taskId] [args...]    # Auto-detect from env (error if plain terminal)
 ```
 
-`--model <model>` (`-m`) is a `wl` option passed to the agent as `--model <model>`, and so is `--advisor <model>` on `wl claude`: they can come before or after the task id. Other options are passed to the agent as given; the task id must come before them.
+`--model <model>` is a `wl` option passed to the agent as `--model <model>`, and so is `--advisor <model>` on `wl claude`: they can come before or after the task id. Other options are passed to the agent as given; the task id must come before them (a leading `--` passes every argument to the agent).
 
 ### Flags on create / checkpoint / done
 

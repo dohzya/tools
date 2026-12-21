@@ -1,0 +1,17 @@
+{
+  "tool": "wl",
+  "fixture": "wl-project",
+  "args": [
+    "codex",
+    "-m",
+    "x",
+    "9n3ksy"
+  ],
+  "env": {
+    "PATH": "./bin:/usr/bin:/bin",
+    "WORKLOG_TASK_ID": "cq3984"
+  },
+  "behavior": "new-spec",
+  "spec_row": "worklog.md D5",
+  "note": "wl declares --model only: -m is an option wl does not declare (claude has no -m), so a task id after it is invalid_args, as with --foo. WORKLOG_TASK_ID is set so the id would otherwise be silently replaced."
+}

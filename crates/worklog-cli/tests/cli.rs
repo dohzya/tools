@@ -131,7 +131,7 @@ fn agent_refuses_a_task_id_after_an_undeclared_option() {
     assert_eq!(
         err,
         format!(
-            "error: invalid_args\nTask id must come before agent options: wl codex {id} --foo bar\n"
+            "error: invalid_args\nTask id must come before agent options: wl codex {id} --foo bar (or start with -- to pass every argument to the agent)\n"
         )
     );
 }

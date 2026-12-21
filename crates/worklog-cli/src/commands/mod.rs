@@ -1470,7 +1470,8 @@ fn agent_cmd(
                 return fail(
                     Code::InvalidArgs,
                     format!(
-                        "Task id must come before agent options: wl {cmd} {}",
+                        "Task id must come before agent options: wl {cmd} {} \
+                         (or start with -- to pass every argument to the agent)",
                         usage.join(" ")
                     ),
                 );
