@@ -52,14 +52,14 @@ Manipulate Markdown files surgically by section.
 # Show document outline
 md outline document.md
 
-# Read a specific section
-md read document.md "Section Title"
+# Read a specific section (heading selector or section id)
+md read document.md "## Section Title"
 
 # Write to a section
-md write document.md "Section Title" "New content"
+md write document.md "## Section Title" "New content"
 
-# Search across files
-md search "pattern" docs/
+# Search a file
+md search document.md "pattern"
 ```
 
 See the [markdown-surgeon skill](plugins/tools/skills/markdown-surgeon/SKILL.md) for complete command reference.
@@ -72,14 +72,17 @@ Track work progress with append-only logs and checkpoints.
 # Initialize worklog
 wl init
 
-# Add entry
-wl add "Working on feature X"
+# Create and start a task (prints its id)
+wl create --started "Working on feature X"
 
-# Create checkpoint
-wl checkpoint "Checkpoint name"
+# Add a trace
+wl trace <id> "Parser implemented"
 
-# View logs
-wl logs
+# Create a checkpoint
+wl checkpoint <id> "Changes" "Learnings"
+
+# View the task
+wl show <id>
 ```
 
 See the [worklog skill](plugins/tools/skills/worklog/SKILL.md) for complete command reference.

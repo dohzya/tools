@@ -61,8 +61,8 @@ critique --version
 
 ```bash
 md outline README.md
-md read README.md installation
-md write README.md installation "New installation instructions"
+md read README.md "## Installation"
+md write README.md "## Installation" "New installation instructions"
 ```
 
 ### worklog (wl)
