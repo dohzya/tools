@@ -50,13 +50,13 @@ Shared crates (`dz-cli-support`, `dz-encodings`, `md-manipulator`) reach several
 
 ## CHANGELOG
 
-`CHANGELOG.md`, one section per release date, its heading naming every tag released that day:
+`CHANGELOG.md`, one section per tool release, its heading naming the tag and the date; entries not released yet wait under `## Unreleased`:
 
 ```markdown
-## [worklog-v0.22.0 / recap-v0.6.0] — 2026-12-18
+## [worklog-v0.22.0] — 2026-12-21
 ```
 
-`task rust:release` uses the section whose heading names the tag as the GitHub release notes, and refuses to run without one. Write entries from the actual diffs (`git show <hash>`), never from commit subjects alone.
+Entries name the tool they are about (`- **worklog:** ...`). `task rust:release` uses the section whose heading names the tag as the GitHub release notes, and refuses to run without one. Sections before the Rust port (`## [wl-v0.21.1 / dz-review-v0.4.2] — 2026-10-16`) named every tag released on one date. Write entries from the actual diffs (`git show <hash>`), never from commit subjects alone.
 
 ## Steps
 
@@ -145,7 +145,7 @@ git tag -d worklog-v0.22.0
 
 ## Agent Rules
 
-1. Trace the release in the worklog task (`wl trace <id>`), never `wl add`.
+1. Trace the release in the worklog task (`wl trace <id>`).
 2. Show the scope audit to the maintainer before bumping.
 3. Run every step 0 check before any release commit.
 4. Write CHANGELOG entries from the diffs.
