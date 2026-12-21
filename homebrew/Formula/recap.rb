@@ -28,6 +28,10 @@ class Recap < Formula
 
   def install
     bin.install File.basename(stable.url) => "recap"
+    # The download keeps the mode of brew's cache (not executable) until the
+    # cleaner runs after install: make it executable to generate completions.
+    chmod 0555, bin/"recap"
+    generate_completions_from_executable(bin/"recap", "completions")
   end
 
   test do

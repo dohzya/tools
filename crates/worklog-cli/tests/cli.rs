@@ -95,3 +95,26 @@ fn task_files_keep_their_bytes_when_only_a_trace_is_added() {
     );
     assert!(text.ends_with("first\n\n\n# Checkpoints\n"), "{text:?}");
 }
+
+/// Homebrew and mise install `wl` as a link to `worklog`.
+#[test]
+fn completions_cover_the_worklog_and_wl_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let (code, zsh, _) = wl(dir.path(), &["completions", "zsh"]);
+    assert_eq!(code, 0);
+    assert_eq!(zsh.lines().next(), Some("#compdef worklog wl"));
+    let (_, bash, _) = wl(dir.path(), &["completions", "bash"]);
+    // The completion function bash calls for `wl tr<Tab>`.
+    let script = r#"eval "$1"; f=$(complete -p wl | sed -E 's/.* -F ([^ ]+) .*/\1/'); COMP_WORDS=(wl tr); COMP_CWORD=1; "$f" wl tr wl; printf '%s\n' "${COMPREPLY[@]}""#;
+    let Ok(out) = std::process::Command::new("bash")
+        .args(["-c", script, "_", &bash])
+        .output()
+    else {
+        return; // no bash
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "trace\ntraces\n",
+        "{out:?}"
+    );
+}

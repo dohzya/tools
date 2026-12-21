@@ -216,7 +216,9 @@ pub fn dispatch(command: Command, env: &mut Env<'_>) -> Res {
         ),
         Command::Completions { shell } => {
             let mut cmd = crate::command();
-            clap_complete::generate(shell, &mut cmd, "md", env.stdout);
+            let script =
+                dz_cli_support::completions::generate(shell, &mut cmd, "markdown-surgeon", "md");
+            let _ = env.stdout.write_all(script.as_bytes());
             Ok(())
         }
     }

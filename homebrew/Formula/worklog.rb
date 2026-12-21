@@ -31,6 +31,14 @@ class Worklog < Formula
   def install
     bin.install File.basename(stable.url) => "worklog"
     bin.install_symlink "worklog" => "wl"
+    # The download keeps the mode of brew's cache (not executable) until the
+    # cleaner runs after install: make it executable to generate completions.
+    chmod 0555, bin/"worklog"
+    generate_completions_from_executable(bin/"worklog", "completions")
+    # bash-completion and fish load a script by the command name typed; zsh
+    # reads both names from its #compdef line.
+    bash_completion.install_symlink "worklog" => "wl"
+    fish_completion.install_symlink "worklog.fish" => "wl.fish"
   end
 
   test do

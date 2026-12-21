@@ -180,9 +180,8 @@ fn run_command(
     }
     if let Command::Completions { shell } = &command {
         let mut cmd = <Cli as clap::CommandFactory>::command();
-        let mut buf = Vec::new();
-        clap_complete::generate(*shell, &mut cmd, "worklog", &mut buf);
-        let _ = ctx.out.write_all(&buf);
+        let script = dz_cli_support::completions::generate(*shell, &mut cmd, "worklog", "wl");
+        let _ = ctx.out.write_all(script.as_bytes());
         return Ok(());
     }
     if let Some(v) = purge_ttl {

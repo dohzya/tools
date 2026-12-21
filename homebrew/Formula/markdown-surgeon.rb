@@ -31,6 +31,14 @@ class MarkdownSurgeon < Formula
   def install
     bin.install File.basename(stable.url) => "markdown-surgeon"
     bin.install_symlink "markdown-surgeon" => "md"
+    # The download keeps the mode of brew's cache (not executable) until the
+    # cleaner runs after install: make it executable to generate completions.
+    chmod 0555, bin/"markdown-surgeon"
+    generate_completions_from_executable(bin/"markdown-surgeon", "completions")
+    # bash-completion and fish load a script by the command name typed; zsh
+    # reads both names from its #compdef line.
+    bash_completion.install_symlink "markdown-surgeon" => "md"
+    fish_completion.install_symlink "markdown-surgeon.fish" => "md.fish"
   end
 
   test do

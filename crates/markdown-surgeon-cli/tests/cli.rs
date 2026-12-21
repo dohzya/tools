@@ -243,14 +243,24 @@ fn usage_errors_exit_with_2_and_help_with_0() {
     assert!(help.stdout.contains("concat"));
 }
 
+/// Homebrew and mise install `md` as a link to `markdown-surgeon`.
 #[test]
-fn completions_are_generated_for_the_md_name() {
+fn completions_cover_the_markdown_surgeon_and_md_names() {
     let dir = tempfile::tempdir().unwrap();
-    let r = md(dir.path(), &["completions", "bash"], "");
+    let r = md(dir.path(), &["completions", "zsh"], "");
     assert_eq!(r.code, 0);
-    assert!(
-        r.stdout.contains("_md()"),
-        "{}",
-        &r.stdout[..80.min(r.stdout.len())]
+    assert_eq!(
+        r.stdout.lines().next(),
+        Some("#compdef markdown-surgeon md")
     );
+    let bash = md(dir.path(), &["completions", "bash"], "").stdout;
+    // The completion function bash calls for `md ou<Tab>`.
+    let script = r#"eval "$1"; f=$(complete -p md | sed -E 's/.* -F ([^ ]+) .*/\1/'); COMP_WORDS=(md ou); COMP_CWORD=1; "$f" md ou md; printf '%s\n' "${COMPREPLY[@]}""#;
+    let Ok(out) = std::process::Command::new("bash")
+        .args(["-c", script, "_", &bash])
+        .output()
+    else {
+        return; // no bash
+    };
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "outline\n", "{out:?}");
 }

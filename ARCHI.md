@@ -13,7 +13,7 @@ A Cargo workspace (`crates/`) plus the VS Code extension (`packages/vscode/dz-re
 | `worklog-core`         | core             | Worklog model, formats, prompts and agent command lines                                 |
 | `critique-core`        | core             | Review syntax scanner, item ids, reference map, timestamps, agent states                |
 | `critique-wasm`        | facade           | wasm-bindgen API over `critique-core` for the VS Code extension (UTF-16 positions here) |
-| `dz-cli-support`       | CLI support      | Pager, agent instructions, colors, JSON output                                          |
+| `dz-cli-support`       | CLI support      | Pager, agent instructions, completions, colors, JSON output                             |
 | `markdown-surgeon-cli` | CLI (`md`)       | Commands over `md-manipulator`                                                          |
 | `worklog-cli`          | CLI (`wl`)       | Commands, git scopes, agent launchers over `worklog-core`                               |
 | `recap-cli`            | CLI (`recap`)    | Context snapshot                                                                        |

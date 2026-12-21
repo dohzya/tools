@@ -121,7 +121,7 @@ See the [markdown review workflow skill](plugins/tools/skills/markdown-review-wo
 
 ## Shell Completions
 
-The CLI tools support tab completion for bash, zsh, and fish (`<tool> completions <shell>`).
+The CLI tools support tab completion for bash, zsh, fish, elvish and PowerShell (`<tool> completions <shell>`); the `worklog` and `markdown-surgeon` scripts also complete their `wl` and `md` links. The Homebrew formulas install the bash, zsh and fish ones: the lines below are for the other installs.
 
 ### Fish
 

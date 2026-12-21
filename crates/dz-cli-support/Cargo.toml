@@ -1,6 +1,6 @@
 [package]
 name = "dz-cli-support"
-description = "Shared CLI helpers: pager, agent instructions, colors and JSON output."
+description = "Shared CLI helpers: pager, agent instructions, completions, colors and JSON output."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,3 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+clap.workspace = true
+clap_complete = "4.6.11"
+
+[dev-dependencies]
+tempfile = "3.27.0"

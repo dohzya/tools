@@ -24,6 +24,8 @@ brew install worklog markdown-surgeon recap critique
 | `recap`            | `recap`                         |
 | `critique`         | `critique`                      |
 
+The formulas also install the bash, zsh and fish completions of these commands, the `wl` and `md` links included.
+
 ## Migrating from `wl`, `md` and `dz-review`
 
 The former formulas `wl`, `md` and `dz-review` installed the Deno builds. They are deprecated and conflict with their replacements:
