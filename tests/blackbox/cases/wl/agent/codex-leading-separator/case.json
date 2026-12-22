@@ -1,0 +1,1 @@
+{"tool":"wl","fixture":"wl-project","args":["codex","--","--foo","9n3ksy"],"env":{"PATH":"./bin:/usr/bin:/bin","WORKLOG_TASK_ID":"cq3984"},"behavior":"new-spec","spec_row":"worklog.md D5","note":"A leading -- passes every argument to the agent, even one that is a task id; the task comes from WORKLOG_TASK_ID."}

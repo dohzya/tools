@@ -4,6 +4,7 @@
 
 use clap::{Args, Parser, Subcommand};
 use clap_complete::Shell;
+use std::ffi::OsString;
 
 /// Worklog - Track work progress with traces and checkpoints
 #[derive(Debug, Parser)]
@@ -910,4 +911,22 @@ pub struct SyncArgs {
     /// Preview changes without applying
     #[arg(long = "dry-run")]
     pub dry_run: bool,
+}
+
+/// Puts back the `--` clap drops when it comes before every agent argument
+/// (`wl codex -- --foo`): it tells the command that none is a task id. The
+/// trailing arguments end `argv`, so a dropped `--` is right before them.
+pub fn keep_leading_separator(mut cli: Cli, argv: &[OsString]) -> Cli {
+    if let Some(
+        Command::Claude(ClaudeArgs { agent: a, .. }) | Command::Codex(a) | Command::Agent(a),
+    ) = &mut cli.command
+        && !a.args.is_empty()
+        && argv
+            .len()
+            .checked_sub(a.args.len() + 1)
+            .is_some_and(|i| argv[i] == "--")
+    {
+        a.args.insert(0, "--".to_string());
+    }
+    cli
 }

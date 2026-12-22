@@ -55,6 +55,7 @@ where
             return code;
         }
     };
+    let parsed = cli::keep_leading_separator(parsed, &args);
     commands::dispatch(parsed, io.stdout, io.stderr, ports)
 }
 

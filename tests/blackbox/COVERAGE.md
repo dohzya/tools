@@ -6,7 +6,7 @@ Counts come from `--help` of the Deno reference (rough: option lines include inh
 | ----------- | ----------------------------------------------------------------------- | ------------ | ------------------ | ---------------------------------------------------------------------------- |
 | `md`        | 13                                                                      | ~60          | 249                | done except MRFI (`ref`, `resolve`, `--mrfi`, `-x/--strict/--force` on refs) |
 | `recap`     | 5 (`show`, `config show/files`, `init`, `agent-instructions`)           | ~10          | 51                 | done (builtins `status`, `git-log`, `git-ops`, `git-stash`, config layers)   |
-| `wl`        | ~45                                                                     | ~350         | 538                | done (Rust port, see [`docs/specs/worklog.md`](../../docs/specs/worklog.md)) |
+| `wl`        | ~45                                                                     | ~350         | 539                | done (Rust port, see [`docs/specs/worklog.md`](../../docs/specs/worklog.md)) |
 | `dz-review` | ~28 (+ `review/status/list/diff/timestamp` aliases under root and `me`) | ~170         | 0                  | backlog                                                                      |
 
 ## wl backlog (~45 commands)
@@ -114,3 +114,4 @@ Not covered: `--help`/`--version`/`completions`; error message text beyond the f
 - 2026-12-21: `--advisor` is a `wl claude` option only, as in the Deno build. `agent/claude-advisor` (parity, written by hand from the Deno behaviour of fdc0d79) pins it; `agent/codex-advisor-passthrough` and `agent/agent-advisor-claude` (D5, new-spec, hand-written) pin that `codex` and `agent` pass it to the agent like any other option. Total: 528 cases (489 parity, 39 new-spec).
 - 2026-12-21 (later): `wl claude`, `codex` and `agent` declare `--model` , so `wl codex --model x <id>` no longer passes the id to the agent and picks another task. 9 new D5 cases (new-spec, hand-written): `--model` before and after the id for `codex`, `claude` and `agent` (`agent/*-model-*-id`), `claude-advisor-after-id`, `err-codex-option-before-id` (an undeclared option before a task id is `invalid_args`) and `codex-option-passthrough-no-id`. Total: 537 cases (489 parity, 48 new-spec).
 - 2026-12-21 (later still): `-m` is no longer a wl option (claude has no `-m`): `codex-short-model-before-id` became `err-codex-short-model-before-id` (`invalid_args`, like `--foo`) and `codex-short-model-after-id` pins the pass-through after the id. Total: 538 cases (489 parity, 49 new-spec).
+- 2026-12-22: `codex-leading-separator` pins the leading `--` (`wl codex -- --foo <id>` passes both to codex). Total: 539 cases (489 parity, 50 new-spec).
