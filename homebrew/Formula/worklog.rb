@@ -6,9 +6,9 @@ class Worklog < Formula
   # "formula requires at least a URL"). scripts/update-homebrew-tap.sh rewrites
   # the version, the URLs and the sha256 (placeholders before the first
   # release).
-  url "https://github.com/dohzya/tools/releases/download/worklog-v0.22.0/worklog-darwin-arm64"
-  version "0.22.0"
-  sha256 "b9015e5e0d534b247d4684a5f0cb8361fce3065db39cc3fc22dfd0443d944981" # darwin-arm64
+  url "https://github.com/dohzya/tools/releases/download/worklog-v0.22.1/worklog-darwin-arm64"
+  version "0.22.1"
+  sha256 "93a9ad17c364a2fc9e70e0cb5cfa86f6f553a18d70f9868e2dfea528c52176ec" # darwin-arm64
   license "MIT"
 
   on_macos do
@@ -17,12 +17,12 @@ class Worklog < Formula
 
   on_linux do
     on_arm do
-      url "https://github.com/dohzya/tools/releases/download/worklog-v0.22.0/worklog-linux-arm64"
-      sha256 "c509cd0ac582d449711fc33c95cb8f47a7b062c862575fab5ebcc87385543c8e" # linux-arm64
+      url "https://github.com/dohzya/tools/releases/download/worklog-v0.22.1/worklog-linux-arm64"
+      sha256 "c8a2a7ea3851db3eba0c4c8462fb81f7245a7df8574fbff69f472d97bb23a9e3" # linux-arm64
     end
     on_intel do
-      url "https://github.com/dohzya/tools/releases/download/worklog-v0.22.0/worklog-linux-x86_64"
-      sha256 "2cc981a7fa0c6ebca38b48c97ba309ec9c84817af0db30015c908dc82de3de5b" # linux-x86_64
+      url "https://github.com/dohzya/tools/releases/download/worklog-v0.22.1/worklog-linux-x86_64"
+      sha256 "da7a4c2fd8ba119a5479a8b519d5e76df4f8ad6a441782abc16a17fe68a32969" # linux-x86_64
     end
   end
 

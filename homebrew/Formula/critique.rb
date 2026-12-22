@@ -6,9 +6,9 @@ class Critique < Formula
   # "formula requires at least a URL"). scripts/update-homebrew-tap.sh rewrites
   # the version, the URLs and the sha256 (placeholders before the first
   # release).
-  url "https://github.com/dohzya/tools/releases/download/critique-v0.5.0/critique-darwin-arm64"
-  version "0.5.0"
-  sha256 "4f8be9acf3d6df3f0676d48ab870f911a9e7ba8af6e2b8272dffd6a1ffd1604a" # darwin-arm64
+  url "https://github.com/dohzya/tools/releases/download/critique-v0.5.1/critique-darwin-arm64"
+  version "0.5.1"
+  sha256 "a7108d519a2f78dd0962f20f60d627154b7212513d401cc89d957054d0a5a2a9" # darwin-arm64
   license "MIT"
 
   on_macos do
@@ -17,12 +17,12 @@ class Critique < Formula
 
   on_linux do
     on_arm do
-      url "https://github.com/dohzya/tools/releases/download/critique-v0.5.0/critique-linux-arm64"
-      sha256 "42f12433c74a492a20ba55c69eb2c40df957aac4dac1cd07b87262d399d5b3ac" # linux-arm64
+      url "https://github.com/dohzya/tools/releases/download/critique-v0.5.1/critique-linux-arm64"
+      sha256 "51cd55b05ba8b0b3c0cbcc1d048b7cadfd5d7eee3cba64376b58417486165a70" # linux-arm64
     end
     on_intel do
-      url "https://github.com/dohzya/tools/releases/download/critique-v0.5.0/critique-linux-x86_64"
-      sha256 "a70e60a33205e3c5ebb791aa9ee7b7543080b062304e40f88320755ef6034601" # linux-x86_64
+      url "https://github.com/dohzya/tools/releases/download/critique-v0.5.1/critique-linux-x86_64"
+      sha256 "5aed27e83b1991bc2aecb528bc87565650c9afd302b0383e18fba9ada570f481" # linux-x86_64
     end
   end
 
