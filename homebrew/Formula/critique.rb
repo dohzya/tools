@@ -26,8 +26,6 @@ class Critique < Formula
     end
   end
 
-  conflicts_with "dz-review", because: "dz-review is the former Deno build of critique"
-
   def install
     bin.install File.basename(stable.url) => "critique"
     # The download keeps the mode of brew's cache (not executable) until the

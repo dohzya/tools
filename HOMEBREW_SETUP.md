@@ -28,7 +28,7 @@ The formulas also install the bash, zsh and fish completions of these commands, 
 
 ## Migrating from `wl`, `md` and `dz-review`
 
-The former formulas `wl`, `md` and `dz-review` installed the Deno builds. They are deprecated and conflict with their replacements:
+The former formulas `wl`, `md` and `dz-review` installed the Deno builds. They are deprecated. `wl` and `md` conflict with their replacements, which install the same commands; `dz-review` can stay next to `critique` until you no longer need it:
 
 ```bash
 brew uninstall wl md dz-review
@@ -122,7 +122,7 @@ export PATH="/home/linuxbrew/.linuxbrew/bin:$PATH"   # Linux
 
 ### `Cannot install worklog because conflicting formulae are installed`
 
-The deprecated formula is still installed: `brew uninstall wl` (or `md`, `dz-review`), then install again.
+The deprecated formula is still installed: `brew uninstall wl` (or `md`), then install again.
 
 ### SHA256 checksum mismatch
 

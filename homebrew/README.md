@@ -11,7 +11,7 @@ Source of the formulas of the `dohzya/tools` tap ([dohzya/homebrew-tools](https:
 | `wl`, `md`         | `wl`, `md`                      | Deno build, deprecated              |
 | `dz-review`        | `dz-review`                     | Deno build, deprecated (`critique`) |
 
-The Rust formulas download the release binaries for macOS arm64 and Linux x86_64/arm64; on an Intel Mac `depends_on arch: :arm64` stops the install with an explicit message. They conflict with the deprecated formula they replace.
+The Rust formulas download the release binaries for macOS arm64 and Linux x86_64/arm64; on an Intel Mac `depends_on arch: :arm64` stops the install with an explicit message. `worklog` and `markdown-surgeon` conflict with the deprecated formula they replace (`wl`, `md`: same commands); `critique` can be installed next to `dz-review`.
 
 ## Usage
 
