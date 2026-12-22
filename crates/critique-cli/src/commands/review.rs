@@ -1,7 +1,7 @@
 //! `review`: interactive loop over items, one stdin line per answer, read
 //! after its prompt is shown (a terminal or a pipe alike).
 
-use crate::args::{Options, Result};
+use crate::args::{Options, Result, err};
 use crate::commands::list::{display_id, emit_paged, slash};
 use crate::ctx::Ctx;
 use crate::files;
@@ -91,6 +91,19 @@ fn next_pending(items: &[ReviewItem], current: usize) -> Option<usize> {
     })
 }
 
+/// Writes the reviewed `text`, unless `file` is no longer the `initial` text
+/// the answers were given on: the prompts wait for minutes, and writing would
+/// drop what an editor saved in the meantime.
+fn save(ctx: &mut Ctx<'_>, file: &str, initial: &str, text: &str) -> Result<()> {
+    if ctx.read_file(file)? != initial {
+        return err(format!(
+            "{file} changed during the review: its answers were not applied, run review again"
+        ));
+    }
+    ctx.host.write(file, text)?;
+    Ok(())
+}
+
 /// Returns `true` when the user quit.
 fn process_file(
     ctx: &mut Ctx<'_>,
@@ -126,7 +139,7 @@ fn process_file(
             .collect::<Vec<_>>(),
     )?;
     let items: Vec<ReviewItem> = selected.iter().map(|(_, i)| i.clone()).collect();
-    let mut text = initial;
+    let mut text = initial.clone();
     let mut delta: isize = 0;
     let mut changed = false;
     let mut index = 0;
@@ -157,7 +170,7 @@ fn process_file(
         let action = match answer {
             Answer::Quit => {
                 if changed {
-                    ctx.host.write(file, &text)?;
+                    save(ctx, file, &initial, &text)?;
                 }
                 return Ok(true);
             }
@@ -203,7 +216,7 @@ fn process_file(
         index += 1;
     }
     if changed {
-        ctx.host.write(file, &text)?;
+        save(ctx, file, &initial, &text)?;
     }
     Ok(false)
 }
