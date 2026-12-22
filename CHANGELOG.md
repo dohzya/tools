@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+## [worklog-v0.22.1] — 2026-12-22
+
+### Fixed
+
+- **worklog:** `wl codex -- <args>` (and `claude`, `agent`) passes every argument to the agent, as the `Task id must come before agent options` error suggests: the leading `--` was dropped, so an argument could still be read as a task id.
+
+## [critique-v0.5.1] — 2026-12-22
+
+### Changed
+
+- **critique:** The Homebrew formula no longer conflicts with the deprecated `dz-review` one: both can be installed.
+
+### Fixed
+
+- **critique:** `critique review` no longer overwrites a file changed on disk while it waits for answers, for instance saved by an editor: it leaves the file as it is and fails (`<file> changed during the review`). The answers given for that file are not applied.
+
 ## [worklog-v0.22.0] — 2026-12-21
 
 ### Migration

@@ -253,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "critique-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "worklog-cli"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "clap",
  "clap_complete",
